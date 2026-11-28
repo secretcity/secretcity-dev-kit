@@ -1,0 +1,37 @@
+_min_copier_version: "9.19.1"
+_answers_file: .copier-answers.yml
+# Printed once, after the copy. Copier makes a folder, not a Git repository.
+_message_after_copy: |
+  Your app is copied to {{ _copier_conf.dst_path }}. Next, run these one at a time:
+
+    cd {{ _copier_conf.dst_path }}
+    git init -b main
+    vp install
+    vp run kit:init -- --id <slug> --repository <owner/repo> --name "<Display name>" --tile <letter>
+    vp run ready
+
+  The last command should pass on the untouched copy. Then read AGENTS.md and docs/first-deploy.md.
+# `.claude/skills` is a relative symlink to `skills/`; keep it a link instead of copying the folder twice.
+_preserve_symlinks: true
+_exclude:
+  - .git
+  - .git/**
+  - "**/.git/**"
+  - copier.yml
+  # The kit's brand notice covers the kit's own assets, not the apps made from it.
+  - NOTICE.md
+  - "~*"
+  - "*.py[co]"
+  - __pycache__
+  - .svn
+  - .alchemy
+  - .DS_Store
+  - .vite-hooks
+  - .cloudflare
+  - "**/.cloudflare"
+  - node_modules
+  - "**/node_modules"
+  - dist
+  - "**/dist"
+  - .dev.vars
+  - "**/.dev.vars"

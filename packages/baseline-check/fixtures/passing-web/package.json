@@ -1,0 +1,16 @@
+{
+  "name": "demo-app",
+  "private": true,
+  "scripts": {
+    "dev": "vp -C apps/web exec cf dev",
+    "build": "vp -C apps/web exec cf build",
+    "deploy": "vp -C apps/web exec cf deploy",
+    "preview:deploy": "vp -C apps/web exec cf previews deploy",
+    "preview:verify": "vp -C apps/web run preview:verify",
+    "test": "vp run -r test",
+    "typecheck": "vp run worker:typecheck",
+    "infra:plan": "vp exec alchemy plan --stage prod",
+    "infra:deploy": "vp exec alchemy deploy --stage prod"
+  },
+  "devDependencies": { "alchemy": "catalog:", "effect": "catalog:" }
+}

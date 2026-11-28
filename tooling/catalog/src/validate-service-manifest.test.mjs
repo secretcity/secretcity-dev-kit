@@ -1,0 +1,262 @@
+import { expect, test } from "vite-plus/test";
+import {
+  getGitHubRepositoryCoordinate,
+  parseServiceManifest,
+  serviceManifestWarnings,
+  validateServiceManifest,
+} from "./validate-service-manifest.mjs";
+
+const validManifest = {
+  schemaVersion: 2,
+  id: "secretcity-dev-kit",
+  repository: "secretcity/secretcity-dev-kit",
+  lifecycle: "active",
+  template: { id: "secretcity-dev-kit", version: "0.2.0" },
+  brand: { name: "Agent dev kit", tile: "a" },
+  cloudflare: { configPath: "cloudflare.config.ts", deploymentOwner: "workers-builds" },
+};
+
+test("service manifest validation accepts the strict v2 shape, with or without secrets", () => {
+  expect(validateServiceManifest(validManifest, process.cwd())).toEqual([]);
+  expect(
+    validateServiceManifest(
+      {
+        ...validManifest,
+        secrets: { provider: "doppler", project: "secretcity-dev-kit", config: "dev" },
+      },
+      process.cwd(),
+    ),
+  ).toEqual([]);
+});
+
+test("service manifest validation rejects a tile that is not one lowercase letter", () => {
+  const errors = validateServiceManifest(
+    { ...validManifest, brand: { name: "Finance", tile: "Fi" } },
+    process.cwd(),
+  );
+  expect(errors).toContain("service.brand.tile must be one lowercase letter a-z.");
+});
+
+test("service manifest validation rejects unexpected keys and credential-shaped values", () => {
+  const errors = validateServiceManifest(
+    {
+      ...validManifest,
+      unexpected: true,
+      secrets: { provider: "doppler", project: "dp.st.abc=secret", config: "dev" },
+    },
+    process.cwd(),
+  );
+
+  expect(errors).toContain("service.unexpected is not a recognized field.");
+  expect(errors).toContain("service.secrets.project must be a name, never a credential value.");
+});
+
+test("service manifest validation rejects an absolute Cloudflare config path", () => {
+  const errors = validateServiceManifest(
+    {
+      ...validManifest,
+      cloudflare: {
+        ...validManifest.cloudflare,
+        configPath: "/etc/cloudflare.config.ts",
+      },
+    },
+    process.cwd(),
+  );
+
+  expect(errors).toContain("service.cloudflare.configPath must be a relative path.");
+});
+
+test("service manifest parsing rejects duplicate YAML keys", () => {
+  const parsed = parseServiceManifest("schemaVersion: 1\nschemaVersion: 2\n");
+
+  expect(parsed.manifest).toBeUndefined();
+  expect(parsed.errors).toHaveLength(1);
+});
+
+test("GitHub origin parsing supports HTTPS and SSH coordinates", () => {
+  expect(getGitHubRepositoryCoordinate("https://github.com/owner/repository.git")).toBe(
+    "owner/repository",
+  );
+  expect(getGitHubRepositoryCoordinate("git@github.com:owner/repository.git")).toBe(
+    "owner/repository",
+  );
+  expect(getGitHubRepositoryCoordinate("https://example.com/owner/repository")).toBeUndefined();
+});
+
+const validV3 = {
+  schemaVersion: 3,
+  id: "secretcity-dev-kit",
+  app: "kit",
+  kind: "web",
+  repository: "secretcity/secretcity-dev-kit",
+  lifecycle: "active",
+  baseline: { version: "0.5.0" },
+  brand: { name: "Agent dev kit", tile: "a" },
+  cloudflare: { configPath: "cloudflare.config.ts", deploymentOwner: "workers-builds" },
+};
+
+test("schema 3 accepts the baseline identity record, with or without doppler and template", () => {
+  expect(validateServiceManifest(validV3, process.cwd())).toEqual([]);
+  expect(serviceManifestWarnings(validV3)).toEqual([]);
+  expect(
+    validateServiceManifest(
+      {
+        ...validV3,
+        doppler: { project: "kit", config: "dev" },
+        template: { id: "secretcity-dev-kit", version: "0.5.0" },
+      },
+      process.cwd(),
+    ),
+  ).toEqual([]);
+});
+
+test("schema 3 lets a headless service omit brand", () => {
+  const { brand: _brand, ...withoutBrand } = validV3;
+  expect(validateServiceManifest({ ...withoutBrand, kind: "service" }, process.cwd())).toEqual([]);
+});
+
+test("schema 3 requires a brand for a web app", () => {
+  const { brand: _brand, ...withoutBrand } = validV3;
+  expect(validateServiceManifest(withoutBrand, process.cwd())).toContain(
+    "service.brand is required for a web app.",
+  );
+});
+
+test("schema 3 rejects a bad app id, kind, lifecycle, baseline version and stray keys", () => {
+  const errors = validateServiceManifest(
+    {
+      ...validV3,
+      app: "Finance_App",
+      kind: "worker",
+      lifecycle: "paused",
+      baseline: { version: "latest" },
+      extra: 1,
+    },
+    process.cwd(),
+  );
+  expect(errors).toEqual(
+    expect.arrayContaining([
+      "service.app must be a lowercase kebab-case app id.",
+      "service.kind must be web or service.",
+      "service.lifecycle must be incubating, active, or deprecated.",
+      "service.baseline.version must be a semantic version.",
+      "service.extra is not a recognized field.",
+    ]),
+  );
+});
+
+test("schemas 1 and 2 still validate but warn that they are deprecated", () => {
+  expect(validateServiceManifest(validManifest, process.cwd())).toEqual([]);
+  expect(serviceManifestWarnings(validManifest)[0]).toContain("deprecated");
+  const v1 = { schemaVersion: 1, id: "old", repository: "secretcity/old" };
+  expect(validateServiceManifest(v1, process.cwd())).toEqual([]);
+  expect(serviceManifestWarnings(v1)).toHaveLength(1);
+});
+
+test("an unknown schema version is rejected", () => {
+  expect(validateServiceManifest({ ...validManifest, schemaVersion: 4 }, process.cwd())).toContain(
+    "service.schemaVersion must be 3 (1 and 2 are deprecated).",
+  );
+});
+
+test("schema 3 accepts alchemy.external for bindings another stack owns", () => {
+  expect(
+    validateServiceManifest(
+      {
+        ...validV3,
+        alchemy: {
+          external: [
+            {
+              binding: "CATALOG_DB",
+              owner: "Pond (infra/pond)",
+              reason: "The Pond owns the catalog.",
+            },
+            { binding: "LAKE", owner: "Pond (infra/pond)" },
+          ],
+        },
+      },
+      process.cwd(),
+    ),
+  ).toEqual([]);
+  expect(validateServiceManifest({ ...validV3, alchemy: {} }, process.cwd())).toEqual([]);
+});
+
+test("schema 3 rejects a malformed alchemy.external", () => {
+  const errorsFor = (alchemy) => validateServiceManifest({ ...validV3, alchemy }, process.cwd());
+  expect(errorsFor({ external: "LAKE" })).toContain("service.alchemy.external must be a list.");
+  expect(errorsFor({ other: [] })).toContain("service.alchemy.other is not a recognized field.");
+  expect(errorsFor({ external: [{ binding: "LAKE" }] })).toContain(
+    "service.alchemy.external[0].owner must be a non-empty string.",
+  );
+  expect(errorsFor({ external: [{ binding: "", owner: "Pond" }] })).toContain(
+    "service.alchemy.external[0].binding must be a non-empty string.",
+  );
+  expect(errorsFor({ external: [{ binding: "LAKE", owner: "Pond", extra: 1 }] })).toContain(
+    "service.alchemy.external[0].extra is not a recognized field.",
+  );
+  expect(errorsFor({ external: [{ binding: "LAKE", owner: "Pond", reason: 3 }] })).toContain(
+    "service.alchemy.external[0].reason must be a string when set.",
+  );
+  expect(
+    errorsFor({
+      external: [
+        { binding: "LAKE", owner: "Pond" },
+        { binding: "LAKE", owner: "Pond" },
+      ],
+    }),
+  ).toContain('service.alchemy.external[1].binding "LAKE" is listed twice.');
+  expect(errorsFor([])).toContain("service.alchemy must be an object.");
+});
+
+test("the frame block is optional, may be empty, and takes one origin for the dock", () => {
+  const withFrame = (frame) => validateServiceManifest({ ...validV3, frame }, process.cwd());
+  expect(withFrame({ dockOrigin: "", atlasUrl: "" })).toEqual([]);
+  expect(
+    withFrame({ dockOrigin: "https://os.example.test", atlasUrl: "https://atlas.example.test" }),
+  ).toEqual([]);
+  for (const dockOrigin of [
+    "https://os.example.test/chat",
+    "https://*.example.test",
+    "http://os.example.test",
+    "http://localhost:8787",
+    "*",
+  ]) {
+    expect(withFrame({ dockOrigin, atlasUrl: "" }), dockOrigin).toEqual([
+      "service.frame.dockOrigin must be one origin (https, a host that is not local, an optional port, nothing after it) or empty.",
+    ]);
+  }
+  expect(withFrame({ dockOrigin: "", atlasUrl: "atlas" })).toEqual([
+    "service.frame.atlasUrl must be an https address or empty.",
+  ]);
+  expect(withFrame({ dockOrigin: "" })).toEqual(["service.frame.atlasUrl is required."]);
+  expect(withFrame({ dockOrigin: "", atlasUrl: "", extra: 1 })).toEqual([
+    "service.frame.extra is not a recognized field.",
+  ]);
+});
+
+test("the frame block takes the assistant panel as origin and an optional lock", () => {
+  const withFrame = (frame) => validateServiceManifest({ ...validV3, frame }, process.cwd());
+  expect(withFrame({ assistant: { origin: "" }, atlasUrl: "" })).toEqual([]);
+  expect(
+    withFrame({
+      assistant: { origin: "https://assistant.example.test", enabled: false },
+      atlasUrl: "",
+    }),
+  ).toEqual([]);
+  expect(withFrame({ assistant: { origin: "", enabled: "no" }, atlasUrl: "" })).toEqual([
+    "service.frame.assistant.enabled must be true or false, or left out.",
+  ]);
+  expect(withFrame({ assistant: { origin: "http://localhost:8787" }, atlasUrl: "" })).toEqual([
+    "service.frame.assistant.origin must be one origin (https, a host that is not local, an optional port, nothing after it) or empty.",
+  ]);
+  expect(withFrame({ assistant: { enabled: true }, atlasUrl: "" })).toEqual([
+    "service.frame.assistant.origin is required.",
+  ]);
+  expect(withFrame({ assistant: { origin: "", title: "x" }, atlasUrl: "" })).toEqual([
+    "service.frame.assistant.title is not a recognized field.",
+  ]);
+  // Both the panel block and the older key: the older key is refused.
+  expect(withFrame({ assistant: { origin: "" }, dockOrigin: "", atlasUrl: "" })).toEqual([
+    "service.frame.dockOrigin is not a recognized field.",
+  ]);
+});

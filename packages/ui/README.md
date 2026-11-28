@@ -1,0 +1,19 @@
+# @secretcity/ui
+
+The design system as code: tokens, the Kumo theme, shared wrappers and the chart palette. [`docs/design-system.md`](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/design-system.md) has the rules and [`docs/kumo.md`](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/kumo.md) explains the theme.
+
+| Export                                     | What it is                                                                                                |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `@secretcity/ui/tokens.css`                | Generated. Colour variables per mode, scale, fonts and type classes                                       |
+| `@secretcity/ui/tailwind-theme.css`        | Generated. Tailwind utilities for the tokens; removes off-brand palettes and shadows                      |
+| `@secretcity/ui/secretcity-theme.css`      | Kumo's tokens mapped to the design system under `data-theme="secretcity"`                                 |
+| `@secretcity/ui/design-system/tokens.json` | The design system's tokens, the source for the generated files                                            |
+| `@secretcity/ui/secretcity-overrides.css`  | The Kumo rules a variable cannot express: no shadows, focus ring, motion, navigation type, the badge font |
+| `@secretcity/ui/secretcity-components.css` | App patterns: `.card`, `.data-table`, `.asset-table`, `.inverse-band`, `.num`                             |
+| `@secretcity/ui`                           | `BrandButton`, `palette`, `slotFor`, `colorToken`, `COLOR_TOKENS`, and the shell below                    |
+
+Frame and profile components, all props-driven and free of fetching: `AppFrame` (the three-column, three-row frame: the left rail and the assistant panel on the right are Kumo's `Sidebar`, with 64px header and footer rows across all three columns; the panel is one frame from the origin in the frame settings, and `assistantEnabled={false}` leaves it out), `PrimarySidebar`, `ApplicationLogo`, `ApplicationBrand`, `SectionSubnav`, `CurrentUserMenu`, `Avatar` (24, 32, 48, 96px, initials), `ProfileSection`, `ProfileFieldRow`, `ProfileLinkList`, `EmptyState`, `Callout`, `NoticeBand` (the optional band under the header row). Navigation helpers: `plainNavLink`, `NavLinkRenderer`, `groupPrimaryNav`, `visiblePrimaryNav`, `isCurrentPrimaryItem`. Assistant panel: `AssistantPanel`, `assistantPanelState`, `AssistantToolCall` and `AssistantApproval` (for an assistant's own page), `ASSISTANT_PANEL_WIDTH`, `DOCK_READY_TIMEOUT_MS`, `frameMemoryKey`, `nextDockConnection`, `dockContextMessage`, `readDockFrameMessage`. People helpers: `nameToShow`, `initialsOf`. Colour and icons: `contrastRatio`, `COLOR_MODES`, `parseColorMode`, `ICON_KEYS`, `CLOUDFLARE_PRODUCT_MARKS`. The app's stylesheet must `@source` this package's `src` so Tailwind sees their classes (the template's `style.css` does).
+
+Badges, standard forms and icons: `HealthBadge`, `SeverityBadge`, `GoodScaleBadge`, `LifecycleBadge`, `VersionBadge`, `VersionChange`, `CountBadge`, `KindBadge`, `InfoBadge`, `ChangeBadge`, `AbsentBadge`, `NeedsYouBadge` (Kumo's `Badge` with the colours fixed), and `TextAdded`, `TextRemoved`, `ChangedBlock` for changes in text; `AssetRef`, `Value`, `Duration`, `Time` and `AssetTable` (the one row grid); `AssetIcon` over the icon registry (`src/icon-registry.ts`: Cloudflare product glyphs, glyphs by kind). The kit ships no third-party logos; an app that holds the right to use a product icon adds it in `src/cloudflare-product-icons.ts`.
+
+Regenerate after editing `design-system/tokens.json`: `vp run tokens:generate`. It also rewrites the token tables in `docs/design-system.md`; `vp run tokens:check` fails on drift.

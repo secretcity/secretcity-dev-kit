@@ -1,0 +1,60 @@
+{
+  "name": "secretcity-dev-kit",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "ready": "vp run cf:types && vp check && vp run tokens:check && vp run brand:check && vp run frame:check && vp run -r test && vp run worker:typecheck && vp run build && vp run catalog:validate && vp run baseline:check && vp run create-app:check-template && vp run baseline:portable",
+    "dev": "vp run infra:dev:migrate && vp -C apps/web exec cf dev",
+    "dev:cloudflare": "vp run dev",
+    "build": "vp -C apps/web exec cf build",
+    "test": "vp run -r test",
+    "tokens:generate": "node tooling/design-system/generate-tokens.mjs",
+    "tokens:check": "node tooling/design-system/generate-tokens.mjs --check",
+    "brand:generate": "node tooling/brand/generate-brand.mjs",
+    "brand:check": "node tooling/brand/generate-brand.mjs --check",
+    "frame:generate": "node tooling/kit/sync-frame-settings.mjs",
+    "frame:check": "node tooling/kit/sync-frame-settings.mjs --check",
+    "baseline:check": "node packages/baseline-check/bin/baseline-check.mjs apps/web",
+    "create-app:sync-template": "node tooling/kit/sync-create-app-template.mjs",
+    "create-app:check-template": "node tooling/kit/sync-create-app-template.mjs --check",
+    "baseline:portable": "node tooling/kit/check-portable.mjs",
+    "baseline:sync-migrations": "node tooling/kit/sync-baseline-migrations.mjs",
+    "kit:init": "node tooling/kit/init-app.mjs",
+    "catalog:validate": "node tooling/catalog/src/validate-service-manifest.mjs",
+    "preview:status": "node tooling/preview-status.mjs",
+    "cf:types": "vp -C apps/web exec cf workers types --include-runtime",
+    "deploy": "vp run infra:deploy",
+    "state:bootstrap": "node tooling/kit/deploy.mjs state-bootstrap",
+    "state:export": "node tooling/kit/deploy.mjs state-export",
+    "preview:deploy": "vp -C apps/web exec cf previews deploy",
+    "typecheck": "vp run worker:typecheck",
+    "worker:typecheck": "vp -C apps/web exec tsc --noEmit -p worker/tsconfig.json && vp -C packages/app-worker exec tsc --noEmit -p tsconfig.json && vp -C packages/baseline-check exec tsc --noEmit -p tsconfig.json && vp -C packages/create-app exec tsc --noEmit -p tsconfig.json",
+    "infra:dev:migrate": "node tooling/kit/migrate-local-d1.mjs",
+    "infra:plan": "vp run catalog:validate && node tooling/kit/deploy.mjs plan --stage prod",
+    "infra:deploy": "vp run catalog:validate && node tooling/kit/deploy.mjs deploy --stage prod",
+    "prepare": "vp config"
+  },
+  "devDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "@secretcity/app-worker": "workspace:*",
+    "@types/node": "catalog:",
+    "alchemy": "catalog:",
+    "effect": "catalog:",
+    "vite-plus": "catalog:",
+    "yaml": "catalog:"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.18.0",
+      "onFail": "download"
+    }
+  },
+  "engines": {
+    "node": "24.21.0"
+  },
+  "packageManager": "pnpm@12.18.0"
+}

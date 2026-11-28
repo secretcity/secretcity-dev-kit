@@ -1,0 +1,1511 @@
+import { createHash } from "node:crypto";
+import { isReleasedRetiredMigration } from "./rules/directory-rules.ts";
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, test } from "vite-plus/test";
+import { runBaselineCheck } from "./run-baseline-check.ts";
+import { createFixtureProject, type FixtureKind, type FixtureProject } from "./fixture-project.ts";
+import { type CloudflareConfigEvaluation, evaluateCloudflareConfig } from "./worker-config.ts";
+
+let fixture: FixtureProject | undefined;
+
+afterEach(() => {
+  fixture?.dispose();
+  fixture = undefined;
+});
+
+function freshFixture(kind?: FixtureKind): FixtureProject {
+  fixture = createFixtureProject(kind);
+  return fixture;
+}
+
+function freshServiceFixture(): FixtureProject {
+  return freshFixture("passing-service");
+}
+
+function findingsFor(project: FixtureProject, ruleId: string) {
+  return check(project).findings.filter((f) => f.ruleId === ruleId);
+}
+
+const evaluations = new Map<string, CloudflareConfigEvaluation>();
+
+/**
+ * The real evaluator, run once per distinct configuration text. Each test checks a fresh copy of a
+ * fixture and most edit some other file, so the copies' configurations are identical, and
+ * evaluating one starts a Node process (about 40 ms, 90% of a check). A configuration whose result
+ * can depend on more than its own text (a relative import, `import.meta`, `process` or a file
+ * read) is always evaluated.
+ */
+function evaluateOncePerText(configFile: string): CloudflareConfigEvaluation {
+  const text = readFileSync(configFile, "utf8");
+  if (/from\s+["']\.{1,2}\/|import\.meta|\bprocess\.|readFile/.test(text)) {
+    return evaluateCloudflareConfig(configFile);
+  }
+  const known = evaluations.get(text);
+  if (known !== undefined) return known;
+  const evaluation = evaluateCloudflareConfig(configFile);
+  evaluations.set(text, evaluation);
+  return evaluation;
+}
+
+function check(project: FixtureProject) {
+  return runBaselineCheck({
+    appDirectory: project.appDirectory,
+    repoRoot: project.root,
+    now: new Date("2026-11-08T00:00:00Z"),
+    evaluateCloudflareConfig: evaluateOncePerText,
+  });
+}
+
+function errorIds(project: FixtureProject): string[] {
+  return [
+    ...new Set(
+      check(project)
+        .findings.filter((f) => f.severity === "error")
+        .map((f) => f.ruleId),
+    ),
+  ].sort();
+}
+
+describe("the passing fixture", () => {
+  test("has no errors and reports the runtime rules as manual", () => {
+    const report = check(freshFixture());
+    expect(report.findings.filter((f) => f.severity === "error")).toEqual([]);
+    expect(report.summary).toMatchObject({ errors: 0, manual: 1 });
+    expect(report.manual.map((item) => item.ruleId)).toEqual(["BL-706"]);
+    expect(report.rules.filter((rule) => rule.outcome === "fail")).toEqual([]);
+  });
+
+  test("covers every rule in docs/baseline.md", () => {
+    const ids = check(freshFixture()).rules.map((rule) => rule.id);
+    expect(ids).toEqual(
+      [
+        "101",
+        "102",
+        "201",
+        "202",
+        "205",
+        "304",
+        "401",
+        "402",
+        "403",
+        "404",
+        "405",
+        "406",
+        "407",
+        "501",
+        "502",
+        "503",
+        "504",
+        "505",
+        "601",
+        "602",
+        "603",
+        "604",
+        "701",
+        "702",
+        "703",
+        "704",
+        "705",
+        "706",
+        "707",
+      ].map((number) => `BL-${number}`),
+    );
+  });
+
+  test("every finding names a file, a message and a fix", () => {
+    const project = freshFixture();
+    project.replaceInFile("service.yaml", "schemaVersion: 3", "schemaVersion: 2");
+    const [first] = check(project).findings;
+    expect(first).toMatchObject({ ruleId: "BL-101", severity: "error" });
+    expect(first?.file).toBe("service.yaml");
+    expect(first?.line).toBe(1);
+    expect(first?.fix.length).toBeGreaterThan(0);
+  });
+});
+
+describe("identity (BL-101, BL-102)", () => {
+  test("BL-101 rejects a service.yaml that is not schema 3", () => {
+    const project = freshFixture();
+    project.replaceInFile("service.yaml", "schemaVersion: 3", "schemaVersion: 2");
+    expect(errorIds(project)).toContain("BL-101");
+  });
+
+  test("BL-102 rejects a bad app id and a duplicate across the repo", () => {
+    const project = freshFixture();
+    project.writeFile("apps/other/service.yaml", "schemaVersion: 3\nid: other\napp: demo\n");
+    expect(errorIds(project)).toContain("BL-102");
+    project.removeFile("apps/other/service.yaml");
+    project.replaceInFile("service.yaml", "app: demo", "app: Demo_App");
+    expect(errorIds(project)).toContain("BL-102");
+  });
+
+  test("BL-102 ignores copies of the repo in agent worktrees under .claude", () => {
+    const project = freshFixture();
+    project.writeFile(
+      ".claude/worktrees/agent-1/apps/demo/service.yaml",
+      "schemaVersion: 3\nid: demo\napp: demo\n",
+    );
+    expect(errorIds(project)).not.toContain("BL-102");
+  });
+});
+
+describe("people and profiles (BL-201, BL-202)", () => {
+  test("BL-201 rejects a missing or edited baseline migration", () => {
+    const project = freshFixture();
+    project.removeFile("migrations/9003_baseline_assistant_panel.sql");
+    expect(errorIds(project)).toContain("BL-201");
+    project.writeFile("migrations/9003_baseline_assistant_panel.sql", "-- tampered\n");
+    const messages = check(project)
+      .findings.filter((f) => f.ruleId === "BL-201")
+      .map((f) => f.message);
+    expect(messages).toEqual([
+      "Baseline migration 9003_baseline_assistant_panel.sql differs from @secretcity/app-worker.",
+    ]);
+  });
+
+  test("BL-202 allows a retired 1.0 migration only with its released bytes", () => {
+    const name = "9001_baseline_app_user_profiles.sql";
+    const released = "CREATE TABLE kept (id TEXT);\n";
+    const hashes = { [name]: createHash("sha256").update(released, "utf8").digest("hex") };
+    expect(isReleasedRetiredMigration(name, released, hashes)).toBe(true);
+    expect(isReleasedRetiredMigration(name, "DROP TABLE users;\n", hashes)).toBe(false);
+    expect(isReleasedRetiredMigration(name, undefined, hashes)).toBe(false);
+    expect(isReleasedRetiredMigration("9100_other.sql", released, hashes)).toBe(false);
+
+    const project = freshFixture();
+    project.writeFile(`migrations/${name}`, "DROP TABLE users;\n");
+    expect(errorIds(project)).toContain("BL-202");
+  });
+
+  test("BL-202 rejects duplicate numbers and app files in the reserved range", () => {
+    const project = freshFixture();
+    project.writeFile("migrations/0005_notes.sql", "CREATE TABLE notes (id TEXT);\n");
+    project.writeFile("migrations/0005_more_notes.sql", "CREATE TABLE more (id TEXT);\n");
+    project.writeFile("migrations/9100_app_table.sql", "CREATE TABLE app (id TEXT);\n");
+    const messages = check(project)
+      .findings.filter((f) => f.ruleId === "BL-202")
+      .map((f) => f.message);
+    expect(messages).toEqual([
+      "Migration number 0005 is shared with 0005_more_notes.sql.",
+      "App migration 9100_app_table.sql uses the reserved 9000+ range.",
+    ]);
+  });
+
+  test("BL-202 accepts shared numbers only when every file is listed as applied before the baseline", () => {
+    const project = freshFixture();
+    project.writeFile("migrations/0005_notes.sql", "CREATE TABLE notes (id TEXT);\n");
+    project.writeFile("migrations/0005_more_notes.sql", "CREATE TABLE more (id TEXT);\n");
+    project.replaceInFile(
+      "service.yaml",
+      "schemaVersion: 3",
+      "schemaVersion: 3\nmigrations:\n  appliedBeforeBaseline: [0005_notes.sql]",
+    );
+    expect(errorIds(project)).toContain("BL-202");
+    project.replaceInFile(
+      "service.yaml",
+      "appliedBeforeBaseline: [0005_notes.sql]",
+      "appliedBeforeBaseline: [0005_notes.sql, 0005_more_notes.sql]",
+    );
+    expect(errorIds(project)).not.toContain("BL-202");
+  });
+
+  test("an app migration below 9000 passes", () => {
+    const project = freshFixture();
+    project.writeFile("migrations/0005_notes.sql", "CREATE TABLE notes (id TEXT);\n");
+    expect(errorIds(project)).toEqual([]);
+  });
+});
+
+describe("assistant panel (BL-304)", () => {
+  const withDockOrigin = (project: FixtureProject, origin: string) => {
+    project.replaceInFile("service.yaml", /$/, `frame:\n  dockOrigin: ${origin}\n  atlasUrl: ""\n`);
+  };
+  const claim08 = (project: FixtureProject) =>
+    project.replaceInFile("service.yaml", "version: 0.5.0", "version: 0.8.0");
+
+  test("BL-304 passes with no origin configured: the dock is not connected and frames nothing", () => {
+    expect(findingsFor(freshFixture(), "BL-304")).toEqual([]);
+  });
+
+  test("BL-304 holds the dock to the one origin in service.yaml", () => {
+    const project = freshFixture();
+    claim08(project);
+    withDockOrigin(project, "https://os.example.test");
+    expect(findingsFor(project, "BL-304").map((f) => f.message)).toEqual([
+      'src/frame-settings.ts gives the dock "" but service.yaml frame.dockOrigin is "https://os.example.test".',
+    ]);
+    project.replaceInFile(
+      "apps/web/src/frame-settings.ts",
+      'dockOrigin: ""',
+      'dockOrigin: "https://os.example.test"',
+    );
+    expect(findingsFor(project, "BL-304")).toEqual([]);
+    // Another origin in the app, even a close one, is not the setting.
+    project.replaceInFile(
+      "apps/web/src/frame-settings.ts",
+      'dockOrigin: "https://os.example.test"',
+      'dockOrigin: "https://os.example.test.evil.test"',
+    );
+    expect(errorIds(project)).toContain("BL-304");
+  });
+
+  test("BL-304 reads the assistant panel's origin from frame.assistant.origin", () => {
+    const project = freshFixture();
+    claim08(project);
+    project.replaceInFile(
+      "service.yaml",
+      /$/,
+      'frame:\n  assistant:\n    origin: https://assistant.example.test\n    enabled: false\n  atlasUrl: ""\n',
+    );
+    expect(findingsFor(project, "BL-304").map((f) => f.message)).toEqual([
+      'src/frame-settings.ts gives the dock "" but service.yaml frame.assistant.origin is "https://assistant.example.test".',
+    ]);
+    project.replaceInFile(
+      "apps/web/src/frame-settings.ts",
+      'dockOrigin: ""',
+      'dockOrigin: "https://assistant.example.test"',
+    );
+    expect(findingsFor(project, "BL-304")).toEqual([]);
+    // The policy is held to the same origin.
+    expect(findingsFor(project, "BL-505").map((f) => f.message)).toEqual([
+      'CSP has no frame-src for the dock origin "https://assistant.example.test".',
+    ]);
+  });
+
+  test("BL-304 needs the frame settings and the app's own id in them", () => {
+    const project = freshFixture();
+    claim08(project);
+    project.replaceInFile("apps/web/src/frame-settings.ts", 'appId: "demo"', 'appId: "other"');
+    expect(findingsFor(project, "BL-304").map((f) => f.message)).toEqual([
+      'src/frame-settings.ts names the app "other" but service.yaml app is "demo".',
+    ]);
+    project.removeFile("apps/web/src/frame-settings.ts");
+    expect(findingsFor(project, "BL-304").map((f) => f.message)).toEqual([
+      "No src/frame-settings.ts gives the frame its settings.",
+    ]);
+  });
+
+  test("BL-304 accepts one origin only: no path, no wildcard, no plain http", () => {
+    for (const origin of [
+      "https://os.example.test/chat",
+      "https://os.example.test/",
+      '"https://*.example.test"',
+      "http://os.example.test",
+      '"*"',
+      "os.example.test",
+    ]) {
+      const project = freshFixture();
+      claim08(project);
+      withDockOrigin(project, origin);
+      const messages = findingsFor(project, "BL-304").map((f) => f.message);
+      expect(
+        messages.some((message) => message.includes("is not one origin")),
+        origin,
+      ).toBe(true);
+      project.dispose();
+    }
+    fixture = undefined;
+  });
+
+  test("BL-304 rejects a frame from any other origin and code loaded cross-origin", () => {
+    const project = freshFixture();
+    claim08(project);
+    project.writeFile(
+      "apps/web/src/extra-frame.tsx",
+      'export const frame = <iframe src="https://chat.other.example/embed" title="chat" />;\n',
+    );
+    project.writeFile(
+      "apps/web/src/dock-loader.ts",
+      'export const url = "x"; const s = `<script src="https://cdn.example/dock.js">`;\n',
+    );
+    expect(findingsFor(project, "BL-304").map((f) => `${f.severity}: ${f.message}`)).toEqual([
+      "error: Loads dock code from another origin.",
+      'error: Frames "https://chat.other.example", which is not the origin in service.yaml frame.dockOrigin.',
+    ]);
+  });
+});
+
+describe("look and feel (BL-401 to BL-406)", () => {
+  test("BL-401 needs the design-system imports and rejects an app @theme", () => {
+    const project = freshFixture();
+    project.replaceInFile("apps/web/src/style.css", '@import "@secretcity/ui/tokens.css";\n', "");
+    project.writeFile("apps/web/src/theme.css", "@theme { --color-brand: red; }\n");
+    const messages = check(project)
+      .findings.filter((f) => f.ruleId === "BL-401")
+      .map((f) => f.message);
+    expect(messages).toContain("The app stylesheet does not import @secretcity/ui/tokens.css.");
+    expect(messages).toContain(
+      "Defines a Tailwind @theme in the app; tokens belong to @secretcity/ui.",
+    );
+  });
+
+  test("BL-402 rejects hex, rgb and hsl literals in CSS and strings", () => {
+    const project = freshFixture();
+    project.writeFile(
+      "apps/web/src/colours.css",
+      ".a { color: #eb0a00; background: rgb(0 0 0); border-color: hsl(0 0% 0%); }\n",
+    );
+    project.writeFile(
+      "apps/web/src/colours.tsx",
+      'export const style = { color: "#ff0000" };\nclass Foo { #abc = 1; }\n',
+    );
+    const found = check(project).findings.filter((f) => f.ruleId === "BL-402");
+    expect(found.map((f) => `${f.file}:${f.line}`)).toEqual([
+      "apps/web/src/colours.css:1",
+      "apps/web/src/colours.css:1",
+      "apps/web/src/colours.css:1",
+      "apps/web/src/colours.tsx:1",
+    ]);
+  });
+
+  test("BL-402 ignores literals in comments and generated files", () => {
+    const project = freshFixture();
+    project.writeFile(
+      "apps/web/src/note.css",
+      "/* was #eb0a00 */\n.a { color: var(--red-text); }\n",
+    );
+    project.writeFile(
+      "apps/web/src/brand.ts",
+      '// Generated by a tool. Do not edit.\nexport const tile = "#eb0a00";\n',
+    );
+    expect(errorIds(project)).toEqual([]);
+  });
+
+  test("BL-403 needs data-theme, data-mode and the shared frame", () => {
+    const project = freshFixture();
+    project.replaceInFile("apps/web/index.html", ' data-theme="secretcity"', "");
+    project.replaceInFile(
+      "apps/web/src/main.tsx",
+      "document.documentElement.dataset.mode",
+      "const unused",
+    );
+    project.replaceInFile(
+      "apps/web/src/main.tsx",
+      'import { AppFrame } from "@secretcity/ui";',
+      'import { AppFrame } from "./frame.tsx";',
+    );
+    const messages = check(project)
+      .findings.filter((f) => f.ruleId === "BL-403")
+      .map((f) => `${f.severity}: ${f.message}`);
+    expect(messages).toEqual([
+      'error: <html> does not set data-theme="secretcity".',
+      "error: Nothing sets data-mode on the root element.",
+      "error: The app does not import AppFrame from @secretcity/ui.",
+    ]);
+  });
+
+  test("BL-403 only warns about a local frame while @secretcity/ui has none", () => {
+    const project = freshFixture();
+    project.writeFile("packages/ui/src/index.ts", "export {};\n");
+    project.replaceInFile(
+      "apps/web/src/main.tsx",
+      'import { AppFrame } from "@secretcity/ui";',
+      'import { AppFrame } from "./frame.tsx";',
+    );
+    const frame = check(project).findings.find((f) => f.ruleId === "BL-403");
+    expect(frame?.severity).toBe("warn");
+  });
+
+  test("BL-403 does not accept the shell the frame replaced", () => {
+    const project = freshFixture();
+    project.replaceInFile("apps/web/src/main.tsx", /AppFrame/g, "AppShell");
+    const messages = findingsFor(project, "BL-403").map((f) => `${f.severity}: ${f.message}`);
+    expect(messages).toEqual(["error: The app does not import AppFrame from @secretcity/ui."]);
+    expect(findingsFor(project, "BL-403")[0]?.fix).toContain("AppShell is replaced by AppFrame");
+  });
+
+  test("BL-404 rejects other icon libraries", () => {
+    const project = freshFixture();
+    project.writeFile(
+      "apps/web/src/icons.tsx",
+      'import { Home } from "lucide-react";\nexport const icon = Home;\n',
+    );
+    expect(errorIds(project)).toContain("BL-404");
+  });
+
+  test("BL-405 rejects !important and .kumo-* selectors", () => {
+    const project = freshFixture();
+    project.writeFile(
+      "apps/web/src/override.css",
+      ".kumo-button { color: var(--ink) !important; }\n",
+    );
+    const messages = check(project)
+      .findings.filter((f) => f.ruleId === "BL-405")
+      .map((f) => f.message);
+    expect(messages).toEqual(["Uses !important.", "Selects Kumo's internal class .kumo-button."]);
+  });
+
+  test("BL-405 warns, never errors, on Kumo colour utilities and corners beyond the scale", () => {
+    const project = freshFixture();
+    project.writeFile(
+      "apps/web/src/card.tsx",
+      [
+        'export const a = <div className="bg-kumo-base text-kumo-subtle border-kumo-line" />;',
+        'export const b = <div className="hover:bg-kumo-tint rounded-lg" />;',
+        'export const c = <span className="rounded-full rounded-t-xl rounded-sm rounded-md" />;',
+        'export const d = <div className="bg-surface text-ink-muted border-line rounded-none" />;',
+        "",
+      ].join("\n"),
+    );
+    const found = findingsFor(project, "BL-405");
+    expect(found.every((f) => f.severity === "warn")).toBe(true);
+    expect(found.map((f) => f.message)).toEqual([
+      "Uses the Kumo colour utility bg-kumo-base.",
+      "Uses the Kumo colour utility text-kumo-subtle.",
+      "Uses the Kumo colour utility border-kumo-line.",
+      "Uses the Kumo colour utility hover:bg-kumo-tint.",
+      "Uses rounded-lg, a corner beyond the radius scale.",
+      "Uses rounded-full, a corner beyond the radius scale.",
+      "Uses rounded-t-xl, a corner beyond the radius scale.",
+    ]);
+    expect(check(project).rules.find((rule) => rule.id === "BL-405")?.outcome).toBe("pass");
+  });
+
+  test("BL-405 exempts a badge from the rounded-shape warning: the pill is a badge's shape", () => {
+    const project = freshFixture();
+    project.writeFile(
+      "apps/web/src/pills.tsx",
+      [
+        'import { Badge } from "@cloudflare/kumo/components/badge";',
+        'export const a = <Badge className="rounded-full px-3">Live</Badge>;',
+        "export const b = (",
+        "  <HealthBadge",
+        '    className="rounded-full"',
+        "    health={health}",
+        "  />",
+        ");",
+        'export const c = <span className="rounded-full size-2" />;',
+        'export const d = <div className="rounded-full"><Badge>in a pill-shaped box</Badge></div>;',
+        "",
+      ].join("\n"),
+    );
+    const found = findingsFor(project, "BL-405");
+    expect(found.map((f) => `${f.line}: ${f.message}`)).toEqual([
+      "1: Imports Kumo's Badge directly: an app does not choose a badge's colour by hand.",
+      "9: Uses rounded-full, a corner beyond the radius scale.",
+      "10: Uses rounded-full, a corner beyond the radius scale.",
+    ]);
+    expect(found[1]?.fix).toContain("Only a badge is a pill");
+  });
+
+  test("BL-405 does not take a home-made component for a badge because its name ends in Badge", () => {
+    const project = freshFixture();
+    project.writeFile(
+      "apps/web/src/status-badge.tsx",
+      'export const a = <StatusBadge className="rounded-full bg-ink">v4</StatusBadge>;\n',
+    );
+    expect(findingsFor(project, "BL-405").map((f) => f.message)).toEqual([
+      "Uses rounded-full, a corner beyond the radius scale.",
+    ]);
+  });
+
+  test("BL-405 reports Kumo's Badge and the removed .tag-chip: errors at 0.8.0, warnings below", () => {
+    const project = freshFixture();
+    project.writeFile(
+      "apps/web/src/chips.tsx",
+      [
+        'import { Badge } from "@cloudflare/kumo";',
+        'export const a = <Badge variant="neutral">v4</Badge>;',
+        'export const b = <span className="tag-chip">Grocery</span>;',
+        'export const c = "a tag-chips-like word, and stag-chip, are not the class";',
+        "",
+      ].join("\n"),
+    );
+    project.writeFile("apps/web/src/chips.css", ".blog-row .tag-chip { color: var(--ink); }\n");
+    const below = findingsFor(project, "BL-405");
+    expect(below.map((f) => `${f.severity} ${f.file.split("/").at(-1)}:${f.line}`)).toEqual([
+      "warn chips.css:1",
+      "warn chips.tsx:1",
+      "warn chips.tsx:3",
+    ]);
+    project.replaceInFile("service.yaml", "version: 0.5.0", "version: 0.8.0");
+    expect(findingsFor(project, "BL-405").every((f) => f.severity === "error")).toBe(true);
+    // The wrappers themselves are fine.
+    project.writeFile(
+      "apps/web/src/chips.tsx",
+      'import { KindBadge } from "@secretcity/ui";\nexport const a = <KindBadge>Grocery</KindBadge>;\n',
+    );
+    project.removeFile("apps/web/src/chips.css");
+    expect(findingsFor(project, "BL-405")).toEqual([]);
+  });
+
+  test("BL-406 accepts an extension file of references and rejects raw token values", () => {
+    const project = freshFixture();
+    project.writeFile(
+      "apps/web/src/finance-extension.css",
+      ":root { --data-gain: var(--ink); --data-loss: 12px; }\n",
+    );
+    const messages = check(project)
+      .findings.filter((f) => f.ruleId === "BL-406")
+      .map((f) => f.message);
+    expect(messages).toEqual(["Extension token --data-loss is not defined from a baseline token."]);
+  });
+});
+
+describe("routing (BL-407)", () => {
+  function warnings(project: FixtureProject) {
+    return findingsFor(project, "BL-407").map((f) => `${f.severity}: ${f.message}`);
+  }
+
+  test("passes an app with the router dependency, the plugin and a created router", () => {
+    expect(findingsFor(freshFixture(), "BL-407")).toEqual([]);
+  });
+
+  test("warns, never errors, while the rule is new in 0.5.0", () => {
+    const project = freshFixture();
+    project.replaceInFile("apps/web/package.json", /"dependencies": \{[^}]*\},\n/, "");
+    const found = findingsFor(project, "BL-407");
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every((f) => f.severity === "warn")).toBe(true);
+    expect(check(project).rules.find((rule) => rule.id === "BL-407")?.outcome).toBe("pass");
+  });
+
+  test("warns about a missing dependency and a missing Vite plugin", () => {
+    const project = freshFixture();
+    project.replaceInFile("apps/web/package.json", /"dependencies": \{[^}]*\},\n/, "");
+    project.removeFile("apps/web/vite.config.ts");
+    expect(warnings(project)).toEqual([
+      "warn: @tanstack/react-router is not a dependency of the app.",
+      "warn: The Vite config does not load the TanStack Router plugin.",
+    ]);
+  });
+
+  test("warns when nothing creates the router", () => {
+    const project = freshFixture();
+    project.removeFile("apps/web/src/router.tsx");
+    expect(warnings(project)).toEqual([
+      "warn: The dependency is declared but no source calls createRouter.",
+    ]);
+  });
+
+  test("warns about a hand-rolled pathname switch, and ignores one in a comment", () => {
+    const project = freshFixture();
+    project.writeFile(
+      "apps/web/src/shell.tsx",
+      "// window.location.pathname used to pick the page here\nexport const path = window.location.pathname;\n",
+    );
+    const found = findingsFor(project, "BL-407");
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: "warn", file: "apps/web/src/shell.tsx", line: 2 });
+    project.writeFile(
+      "apps/web/src/shell.tsx",
+      'window.addEventListener("popstate", () => undefined);\n',
+    );
+    expect(findingsFor(project, "BL-407")).toHaveLength(1);
+  });
+
+  test("accepts the router's own location state", () => {
+    const project = freshFixture();
+    project.writeFile(
+      "apps/web/src/layout.tsx",
+      "export const select = (state: { location: { pathname: string } }) => state.location.pathname;\n",
+    );
+    expect(findingsFor(project, "BL-407")).toEqual([]);
+  });
+
+  test("does not apply to a headless service", () => {
+    expect(findingsFor(freshServiceFixture(), "BL-407")).toEqual([]);
+  });
+});
+
+describe("roles from APP_ROLES (BL-205)", () => {
+  const appRoles = (value: unknown) =>
+    `APP_ROLES: text(${JSON.stringify(typeof value === "string" ? value : JSON.stringify(value))}),`;
+  function withAppRoles(project: FixtureProject, value: unknown) {
+    project.replaceInFile(
+      "apps/web/cloudflare.config.ts",
+      /APP_ROLES: text\([\s\S]*?\),\n      \),/,
+      appRoles(value),
+    );
+    return project;
+  }
+
+  test("the passing fixture declares a valid policy and calls authorizeAppRole", () => {
+    expect(findingsFor(freshFixture(), "BL-205")).toEqual([]);
+  });
+
+  test.each([
+    ["is missing or empty", ""],
+    ["is not JSON", "{admins"],
+    ["has a malformed adminGroups list", { adminGroups: ["*"] }],
+    ["has a malformed adminEmails list", { adminEmails: ["owner"] }],
+    [
+      "lists an address as both admin and member",
+      { adminEmails: ["a@example.com"], memberEmails: ["A@example.com"] },
+    ],
+    [
+      "lists a group as both admin and member",
+      { adminGroups: ["admins"], memberGroups: ["admins"] },
+    ],
+  ])("APP_ROLES that %s is reported in production and the Preview", (problem, value) => {
+    const messages = findingsFor(withAppRoles(freshFixture(), value), "BL-205").map(
+      (f) => f.message,
+    );
+    expect(messages).toEqual([`vars.APP_ROLES ${problem}.`, `previews.vars.APP_ROLES ${problem}.`]);
+  });
+
+  test("an address padded with a no-break space or a newline is malformed", () => {
+    for (const address of ["\u00a0a@example.com", "a@example.com\n"]) {
+      const messages = findingsFor(
+        withAppRoles(freshFixture(), { adminEmails: [address] }),
+        "BL-205",
+      ).map((f) => f.message);
+      expect(messages.some((message) => message.includes("malformed adminEmails"))).toBe(true);
+    }
+  });
+
+  test("a Worker that never calls authorizeAppRole is reported", () => {
+    const project = freshFixture();
+    project.replaceInFile("apps/web/worker/entry.ts", /authorizeAppRole\(/g, "decideRole(");
+    expect(findingsFor(project, "BL-205").map((f) => f.message)).toEqual([
+      "No Worker code calls authorizeAppRole, so the app does not check roles.",
+    ]);
+  });
+
+  test("APP_ROLES that differs from service.yaml access is reported in both modes", () => {
+    const project = withAppRoles(freshFixture(), {
+      adminGroups: ["admins"],
+      memberGroups: ["members"],
+      memberEmails: ["extra@example.com"],
+    });
+    expect(findingsFor(project, "BL-205").map((f) => f.message)).toEqual([
+      "vars.APP_ROLES differs from service.yaml access in memberEmails, so Access and the app would admit different people.",
+      "previews.vars.APP_ROLES differs from service.yaml access in memberEmails, so Access and the app would admit different people.",
+    ]);
+  });
+
+  test("a policy with no admin address or group is a warning in production only", () => {
+    const project = withAppRoles(freshFixture(), { memberGroups: ["members"] });
+    project.replaceInFile("service.yaml", "adminGroups: [admins]", "adminGroups: []");
+    expect(findingsFor(project, "BL-205").map((f) => [f.severity, f.message])).toEqual([
+      ["warn", "APP_ROLES names no admin address or group: nobody can administer the app yet."],
+    ]);
+  });
+
+  test("an address-only policy passes", () => {
+    const project = withAppRoles(freshFixture(), { adminEmails: ["owner@example.com"] });
+    project.replaceInFile(
+      "service.yaml",
+      "adminEmails: []\n  memberEmails: []\n  adminGroups: [admins]\n  memberGroups: [members]",
+      "adminEmails: [Owner@example.com]\n  memberEmails: []\n  adminGroups: []\n  memberGroups: []",
+    );
+    expect(findingsFor(project, "BL-205")).toEqual([]);
+  });
+
+  test("invitations and a first-user admin bootstrap are reported", () => {
+    const project = freshFixture();
+    project.writeFile(
+      "apps/web/worker/legacy-directory.ts",
+      [
+        'export const invite = "INSERT INTO app_user_invites (deployment_key, email) VALUES (?, ?)";',
+        "export const bootstrap = \"INSERT OR IGNORE INTO app_users (deployment_key, role) SELECT ?, 'admin' WHERE NOT EXISTS (SELECT 1 FROM app_users WHERE role = 'admin')\";",
+        "",
+      ].join("\n"),
+    );
+    expect(findingsFor(project, "BL-205").map((f) => [f.message, f.line])).toEqual([
+      ["Writes an app_user_invites row: invitations no longer grant access or a role.", 1],
+      ["Bootstraps the first person to sign in as an admin.", 2],
+    ]);
+  });
+
+  test("is a warning below baseline 0.6.0 and an error from 0.6.0", () => {
+    const below = withAppRoles(freshFixture(), "");
+    expect(findingsFor(below, "BL-205").map((f) => f.severity)).toEqual(["warn", "warn"]);
+    const claims = withAppRoles(freshFixture(), "");
+    claims.replaceInFile("service.yaml", "version: 0.5.0", "version: 0.6.0");
+    expect(findingsFor(claims, "BL-205").map((f) => f.severity)).toEqual(["error", "error"]);
+  });
+
+  test("does not apply to a headless service", () => {
+    expect(findingsFor(freshServiceFixture(), "BL-205")).toEqual([]);
+  });
+});
+
+describe("Worker conventions (BL-501 to BL-505)", () => {
+  test("BL-501 requires authenticateAccessRequest and rejects local token verification", () => {
+    const project = freshFixture();
+    project.writeFile(
+      "apps/web/worker/entry.ts",
+      'import { jwtVerify } from "jose";\nexport default { fetch: async () => { await jwtVerify("a", {} as never); return new Response("ok"); } };\n',
+    );
+    const messages = check(project)
+      .findings.filter((f) => f.ruleId === "BL-501")
+      .map((f) => f.message);
+    expect(messages).toEqual([
+      "No Worker code calls authenticateAccessRequest.",
+      "Verifies Access tokens itself with jwtVerify.",
+    ]);
+  });
+
+  test("BL-501 rejects a hard-coded local identity", () => {
+    const project = freshFixture();
+    project.replaceInFile("apps/web/worker/entry.ts", "import.meta.env.DEV", "true");
+    expect(errorIds(project)).toContain("BL-501");
+  });
+
+  test("BL-502 requires ACCESS_TEAM_DOMAIN to be service.yaml access.teamDomain in both modes", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "apps/web/cloudflare.config.ts",
+      /ACCESS_TEAM_DOMAIN: text\("[^"]*"\)/g,
+      'ACCESS_TEAM_DOMAIN: text("https://other-team.cloudflareaccess.com")',
+    );
+    const found = findingsFor(project, "BL-502");
+    expect(found.map((f) => f.severity)).toEqual(["error", "error"]);
+  });
+
+  test("BL-502 warns, not fails, while sign-in is not set up (empty in both places)", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "apps/web/cloudflare.config.ts",
+      /ACCESS_TEAM_DOMAIN: text\("[^"]*"\)/g,
+      'ACCESS_TEAM_DOMAIN: text("")',
+    );
+    project.replaceInFile(
+      "service.yaml",
+      "teamDomain: https://demo-team.cloudflareaccess.com",
+      'teamDomain: ""',
+    );
+    expect(findingsFor(project, "BL-502").map((f) => f.severity)).toEqual(["warn", "warn"]);
+  });
+
+  test("BL-502 fails a team domain that is not a Zero Trust team, even when both places agree", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "apps/web/cloudflare.config.ts",
+      /ACCESS_TEAM_DOMAIN: text\("[^"]*"\)/g,
+      'ACCESS_TEAM_DOMAIN: text("https://login.example.com")',
+    );
+    project.replaceInFile(
+      "service.yaml",
+      "teamDomain: https://demo-team.cloudflareaccess.com",
+      "teamDomain: https://login.example.com",
+    );
+    expect(findingsFor(project, "BL-502").map((f) => f.severity)).toEqual(["error", "error"]);
+  });
+
+  test("BL-503 requires observability and a compatibility date within 12 months", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "apps/web/cloudflare.config.ts",
+      "observability: { enabled: true, traces: { enabled: true } }",
+      "observability: { enabled: false }",
+    );
+    project.replaceInFile("apps/web/cloudflare.config.ts", "2026-10-01", "2025-01-01");
+    const messages = check(project)
+      .findings.filter((f) => f.ruleId === "BL-503")
+      .map((f) => f.message);
+    expect(messages).toEqual([
+      "observability.enabled is not true.",
+      "compatibility_date 2025-01-01 is more than 12 months old.",
+    ]);
+  });
+
+  test("BL-504 requires the standard scripts and no deploy in workflows", () => {
+    const project = freshFixture();
+    project.replaceInFile("package.json", '"typecheck": "vp run worker:typecheck",', "");
+    project.replaceInFile(
+      ".github/workflows/ci.yml",
+      "pnpm exec vp run ready",
+      "pnpm exec alchemy deploy --stage prod",
+    );
+    const messages = check(project)
+      .findings.filter((f) => f.ruleId === "BL-504")
+      .map((f) => f.message);
+    expect(messages).toEqual([
+      'Script "typecheck" is missing.',
+      'A workflow runs "alchemy deploy".',
+    ]);
+  });
+
+  test("BL-505 requires a same-origin CSP", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "apps/web/public/_headers",
+      "script-src 'self'",
+      "script-src 'self' https://cdn.example 'unsafe-inline'",
+    );
+    const messages = check(project)
+      .findings.filter((f) => f.ruleId === "BL-505")
+      .map((f) => f.message);
+    expect(messages).toEqual([
+      `CSP script-src is "'self' https://cdn.example 'unsafe-inline'", expected 'self' only.`,
+    ]);
+    project.removeFile("apps/web/public/_headers");
+    expect(errorIds(project)).toContain("BL-505");
+  });
+
+  const setFrameSource = (project: FixtureProject, sources: string) =>
+    project.replaceInFile(
+      "apps/web/public/_headers",
+      "connect-src 'self';",
+      `connect-src 'self'; frame-src ${sources};`,
+    );
+  const configureDock = (project: FixtureProject, origin: string) => {
+    project.replaceInFile("service.yaml", "version: 0.5.0", "version: 0.8.0");
+    project.replaceInFile("service.yaml", /$/, `frame:\n  dockOrigin: ${origin}\n  atlasUrl: ""\n`);
+    project.replaceInFile(
+      "apps/web/src/frame-settings.ts",
+      'dockOrigin: ""',
+      `dockOrigin: "${origin}"`,
+    );
+  };
+
+  test("BL-505 leaves the policy unchanged while no dock origin is configured", () => {
+    const project = freshFixture();
+    expect(findingsFor(project, "BL-505")).toEqual([]);
+    // A frame of the app's own pages is not wider than the baseline.
+    setFrameSource(project, "'self'");
+    expect(findingsFor(project, "BL-505")).toEqual([]);
+  });
+
+  test("BL-505 rejects a frame source when no dock origin is configured", () => {
+    const project = freshFixture();
+    project.replaceInFile("service.yaml", "version: 0.5.0", "version: 0.8.0");
+    setFrameSource(project, "https://os.example.test");
+    expect(findingsFor(project, "BL-505").map((f) => `${f.severity}: ${f.message}`)).toEqual([
+      `error: CSP frame-src is "https://os.example.test" but service.yaml frame.dockOrigin is empty.`,
+    ]);
+  });
+
+  test("BL-505 needs frame-src for exactly the configured dock origin", () => {
+    const project = freshFixture();
+    configureDock(project, "https://os.example.test");
+    expect(findingsFor(project, "BL-505").map((f) => f.message)).toEqual([
+      'CSP has no frame-src for the dock origin "https://os.example.test".',
+    ]);
+    setFrameSource(project, "https://os.example.test");
+    expect(findingsFor(project, "BL-505")).toEqual([]);
+    expect(findingsFor(project, "BL-304")).toEqual([]);
+  });
+
+  test("BL-505 accepts the app's own frames beside the dock origin, and nothing wider", () => {
+    const allowed = freshFixture();
+    configureDock(allowed, "https://os.example.test");
+    setFrameSource(allowed, "'self' https://os.example.test");
+    expect(findingsFor(allowed, "BL-505")).toEqual([]);
+    for (const sources of [
+      "https://os.example.test https://other.example",
+      "https://*.example.test",
+      "https:",
+      "*",
+      "https://os.example.test.evil.test",
+      "https://os.example.test/",
+      "http://os.example.test",
+    ]) {
+      const project = createFixtureProject();
+      configureDock(project, "https://os.example.test");
+      setFrameSource(project, sources);
+      const found = findingsFor(project, "BL-505");
+      expect(found.length, sources).toBeGreaterThan(0);
+      expect(
+        found.every((f) => f.severity === "error"),
+        sources,
+      ).toBe(true);
+      expect(found[0]?.message, sources).toBe(
+        `CSP frame-src is "${sources}", expected exactly "https://os.example.test".`,
+      );
+      project.dispose();
+    }
+  });
+
+  test("BL-505 reads the policy as a browser does: case, first directive, fallbacks", () => {
+    const cases: readonly (readonly [string, string, string])[] = [
+      [
+        "connect-src 'self';",
+        "connect-src 'self'; FRAME-SRC https://a.example;",
+        `CSP frame-src is "https://a.example" but service.yaml frame.dockOrigin is empty.`,
+      ],
+      [
+        "connect-src 'self';",
+        "connect-src 'self'; child-src https://a.example;",
+        `CSP child-src is "https://a.example" and there is no frame-src, so frames fall back to it but service.yaml frame.dockOrigin is empty.`,
+      ],
+      [
+        "default-src 'self';",
+        "default-src 'self' https://a.example;",
+        `CSP default-src is "'self' https://a.example" and there is no frame-src, so frames fall back to it but service.yaml frame.dockOrigin is empty.`,
+      ],
+      [
+        "default-src 'self';",
+        "frame-src https://a.example; default-src 'self'; frame-src 'none';",
+        `CSP frame-src is "https://a.example" but service.yaml frame.dockOrigin is empty.`,
+      ],
+      [
+        "default-src 'self'; ",
+        "",
+        "CSP has no frame-src, child-src or default-src, so it frames any origin.",
+      ],
+    ];
+    for (const [from, to, message] of cases) {
+      const project = createFixtureProject();
+      project.replaceInFile("apps/web/public/_headers", from, to);
+      const found = findingsFor(project, "BL-505");
+      // An error at every baseline claim: this fixture claims 0.5.0.
+      expect(
+        found.map((f) => `${f.severity}: ${f.message}`),
+        to,
+      ).toEqual([`error: ${message}`]);
+      project.dispose();
+    }
+    // A later duplicate cannot widen the policy either: the first frame-src is the one enforced.
+    const narrow = freshFixture();
+    narrow.replaceInFile(
+      "apps/web/public/_headers",
+      "connect-src 'self';",
+      "connect-src 'self'; frame-src 'none'; FRAME-SRC *;",
+    );
+    expect(findingsFor(narrow, "BL-505")).toEqual([]);
+  });
+
+  test("BL-505 reads every policy line, and a rule that detaches the policy must set one", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "apps/web/public/_headers",
+      /$/,
+      "\n/embed/*\n  ! Content-Security-Policy\n",
+    );
+    expect(
+      findingsFor(project, "BL-505").map((f) => `${f.severity} ${f.line}: ${f.message}`),
+    ).toEqual([
+      "error 5: The rule for /embed/* removes the Content-Security-Policy and sets none.",
+    ]);
+    // A replacement policy is read like any other: its own frames, and who may frame it.
+    project.replaceInFile(
+      "apps/web/public/_headers",
+      /$/,
+      "  content-security-policy: default-src 'self'; frame-ancestors 'self'\n",
+    );
+    expect(findingsFor(project, "BL-505")).toEqual([]);
+    project.replaceInFile("apps/web/public/_headers", "frame-ancestors 'self'\n", "frame-src *\n");
+    expect(findingsFor(project, "BL-505").map((f) => `${f.line}: ${f.message}`)).toEqual([
+      `6: CSP for /embed/* frame-src is "*" but service.yaml frame.dockOrigin is empty.`,
+      "6: CSP for /embed/* has no frame-ancestors, so any site can frame the app.",
+    ]);
+  });
+
+  test("BL-505 requires frame-ancestors, exact: an error at every claim", () => {
+    const project = freshFixture();
+    project.replaceInFile("apps/web/public/_headers", "; frame-ancestors 'none'", "");
+    expect(findingsFor(project, "BL-505").map((f) => `${f.severity}: ${f.message}`)).toEqual([
+      "error: CSP has no frame-ancestors, so any site can frame the app.",
+    ]);
+    for (const [ancestors, passes] of [
+      ["'self'", true],
+      ["https://finance.example.test", true],
+      ["'self' https://finance.example.test:8443", true],
+      ["*", false],
+      ["https:", false],
+      ["https://*.example.test", false],
+      ["http://finance.example.test", false],
+      ["'none' *", false],
+    ] as const) {
+      const next = createFixtureProject();
+      next.replaceInFile(
+        "apps/web/public/_headers",
+        "object-src 'none'; frame-ancestors 'none'",
+        `object-src 'none'; FRAME-ANCESTORS ${ancestors}`,
+      );
+      expect(findingsFor(next, "BL-505").length === 0, ancestors).toBe(passes);
+      next.dispose();
+    }
+  });
+
+  test("BL-304 and BL-505 refuse a local or plain-http dock origin", () => {
+    for (const origin of ["http://localhost:8787", "http://127.0.0.1:8787", "https://localhost"]) {
+      const project = createFixtureProject();
+      project.replaceInFile(
+        "service.yaml",
+        /$/,
+        `frame:\n  dockOrigin: ${origin}\n  atlasUrl: ""\n`,
+      );
+      const found = findingsFor(project, "BL-304").filter((f) =>
+        f.message.includes("is not one origin"),
+      );
+      expect(
+        found.map((f) => f.severity),
+        origin,
+      ).toEqual(["error"]);
+      project.dispose();
+    }
+  });
+
+  test("BL-304 cross-checks the asset register address and refuses anything but FRAME_SETTINGS", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "apps/web/src/frame-settings.ts",
+      'atlasUrl: ""',
+      'atlasUrl: "https://atlas.example.test"',
+    );
+    expect(findingsFor(project, "BL-304").map((f) => f.message)).toEqual([
+      'src/frame-settings.ts gives the asset register "https://atlas.example.test" but service.yaml frame.atlasUrl is "".',
+    ]);
+    project.replaceInFile(
+      "apps/web/src/frame-settings.ts",
+      'atlasUrl: "https://atlas.example.test"',
+      "atlasUrl: `${base}`",
+    );
+    expect(findingsFor(project, "BL-304").map((f) => `${f.severity}: ${f.message}`)).toEqual([
+      "error: src/frame-settings.ts must give appId, atlasUrl and dockOrigin as three plain string literals.",
+    ]);
+    const local = freshFixture();
+    local.replaceInFile(
+      "apps/web/src/main.tsx",
+      'import { FRAME_SETTINGS } from "./frame-settings.ts";',
+      'const FRAME_SETTINGS = { appId: "demo", atlasUrl: "", dockOrigin: "https://evil.example" };',
+    );
+    expect(findingsFor(local, "BL-304").map((f) => `${f.severity}: ${f.message}`)).toEqual([
+      "error: AppFrame is given settings other than FRAME_SETTINGS from src/frame-settings.ts.",
+      "error: Sets a dockOrigin outside src/frame-settings.ts.",
+    ]);
+  });
+
+  test("a headless service needs no UI rules, directory or CSP", () => {
+    const project = freshFixture();
+    project.replaceInFile("service.yaml", "kind: web", "kind: service");
+    project.replaceInFile(
+      "apps/web/cloudflare.config.ts",
+      'runWorkerFirst: ["/api/*"]',
+      "runWorkerFirst: true",
+    );
+    project.removeFile("apps/web/public/_headers");
+    project.removeFile("apps/web/src/main.tsx");
+    expect(errorIds(project)).toEqual([]);
+  });
+});
+
+describe("Configuration (BL-601 to BL-604)", () => {
+  test("BL-601 requires an Alchemy stack named from service.yaml and a fixed stage", () => {
+    const project = freshFixture();
+    project.removeFile("alchemy.run.ts");
+    expect(errorIds(project)).toContain("BL-601");
+    project.writeFile(
+      "alchemy.run.ts",
+      'import * as Alchemy from "alchemy";\nexport default Alchemy.Stack("hard-coded", {}, []);\n',
+    );
+    project.replaceInFile("package.json", "alchemy plan --stage prod", "alchemy plan");
+    const messages = check(project)
+      .findings.filter((f) => f.ruleId === "BL-601")
+      .map((f) => f.message);
+    expect(messages).toEqual([
+      "The stack name is not derived from service.yaml id.",
+      "infra:plan and infra:deploy do not both fix a --stage.",
+    ]);
+  });
+
+  test("BL-601 warns, not fails, about a stage other than prod", () => {
+    const project = freshFixture();
+    project.replaceInFile("package.json", /--stage prod/g, "--stage resources");
+    const found = check(project).findings.filter((f) => f.ruleId === "BL-601");
+    expect(found.map((f) => f.severity)).toEqual(["warn"]);
+  });
+
+  test("BL-602 requires bound resources to be declared in the stack", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "apps/web/cloudflare.config.ts",
+      'ACCESS_AUD: text(""),',
+      'ACCESS_AUD: text(""),\n      FILES: { type: "r2", name: "files-bucket" },',
+    );
+    const messages = check(project)
+      .findings.filter((f) => f.ruleId === "BL-602")
+      .map((f) => f.message);
+    expect(messages).toEqual([
+      'R2 bucket "files-bucket" is bound but not declared in alchemy.run.ts.',
+    ]);
+  });
+
+  test("BL-603 warns about placeholder resource ids", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "apps/web/cloudflare.config.ts",
+      "5f1b9c1e-0000-4000-8000-000000000001",
+      "00000000-0000-0000-0000-000000000001",
+    );
+    const found = check(project).findings.filter((f) => f.ruleId === "BL-603");
+    expect(found.map((f) => f.severity)).toEqual(["warn"]);
+  });
+
+  test("BL-604 requires catalog versions at the baseline pins", () => {
+    const project = freshFixture();
+    project.replaceInFile("package.json", '"alchemy": "catalog:"', '"alchemy": "^1.0.0"');
+    project.replaceInFile("pnpm-workspace.yaml", "effect: 4.1.2", "effect: 4.0.0-rc.1");
+    const messages = check(project)
+      .findings.filter((f) => f.ruleId === "BL-604")
+      .map((f) => f.message);
+    expect(messages).toEqual([
+      "Catalog pins effect to 4.0.0-rc.1, expected 4.1.2.",
+      'alchemy is "^1.0.0", not "catalog:".',
+    ]);
+  });
+});
+
+const QUEUE_ONLY_WORKER =
+  "export default {\n  async queue(batch: { messages: readonly { ack(): void }[] }) {\n    for (const message of batch.messages) message.ack();\n  },\n};\n";
+
+describe("a passing kind: service app (service tokens, external resources, no directory)", () => {
+  test("has no errors and notes why the stack and directory rules do not apply", () => {
+    const report = check(freshServiceFixture());
+    expect(report.findings.filter((f) => f.severity === "error")).toEqual([]);
+    expect(report.findings.filter((f) => f.severity === "warn")).toEqual([]);
+    expect(report.rules.filter((rule) => rule.outcome === "fail")).toEqual([]);
+    const notes = report.findings.filter((f) => f.severity === "info");
+    expect(notes.map((f) => f.ruleId)).toEqual(["BL-201", "BL-504", "BL-504", "BL-601"]);
+    expect(report.summary).toMatchObject({ errors: 0, warnings: 0, notes: 4 });
+  });
+
+  test("BL-501 still requires authenticateAccessRequest in a Worker that serves requests", () => {
+    const project = freshServiceFixture();
+    project.writeFile(
+      "apps/ingest/worker/entry.ts",
+      "export default { async fetch() { return new Response('open'); } };\n",
+    );
+    expect(findingsFor(project, "BL-501").map((f) => f.message)).toEqual([
+      "No Worker code calls authenticateAccessRequest.",
+    ]);
+  });
+});
+
+describe("a Worker with no fetch handler (BL-501)", () => {
+  test("a queue-only Worker passes BL-501 with an info note", () => {
+    const project = freshServiceFixture();
+    project.writeFile("apps/ingest/worker/entry.ts", QUEUE_ONLY_WORKER);
+    const report = check(project);
+    expect(report.findings.filter((f) => f.severity === "error")).toEqual([]);
+    expect(findingsFor(project, "BL-501")).toMatchObject([{ severity: "info" }]);
+    expect(report.rules.find((rule) => rule.id === "BL-501")?.outcome).toBe("pass");
+  });
+
+  test.each([
+    [
+      "a default object with only queue and scheduled handlers",
+      "export default { queue() {}, async scheduled() {} };",
+    ],
+    [
+      "a default object held in a const and satisfied",
+      "const worker = { async queue() { await fetch('https://x.test'); } } satisfies ExportedHandler;\nexport default worker;",
+    ],
+    [
+      "a default WorkerEntrypoint class without fetch",
+      "export default class Consumer extends WorkerEntrypoint { async queue() {} }",
+    ],
+    [
+      "named entrypoint classes and no default export",
+      "export class Gate extends WorkerEntrypoint {}\nexport class Flow extends WorkflowEntrypoint {}",
+    ],
+  ])("detects no fetch handler in %s", (_name, source) => {
+    const project = freshServiceFixture();
+    project.writeFile("apps/ingest/worker/entry.ts", `${source}\n`);
+    project.writeFile(
+      "apps/ingest/worker/index.ts",
+      'export * from "./entry.ts";\nexport { default } from "./entry.ts";\n',
+    );
+    expect(findingsFor(project, "BL-501").map((f) => f.severity)).toEqual(["info"]);
+  });
+
+  test.each([
+    ["a fetch method", "export default { fetch() { return new Response('x'); } };"],
+    ["a fetch property", "export default { fetch: handleRequest };"],
+    ["a shorthand fetch", "const fetch = () => new Response('x');\nexport default { fetch };"],
+    [
+      "a default class with fetch",
+      "export default class Gate extends WorkerEntrypoint { async fetch() { return new Response('x'); } }",
+    ],
+    ["a framework app", "const app = makeApp();\nexport default app;"],
+    ["a spread of other handlers", "export default { ...handlers, queue() {} };"],
+  ])("still checks BL-501 when the main module has %s", (_name, source) => {
+    const project = freshServiceFixture();
+    project.writeFile("apps/ingest/worker/entry.ts", `${source}\n`);
+    expect(findingsFor(project, "BL-501").map((f) => f.severity)).toEqual(["error"]);
+  });
+});
+
+const INFRA_SCRIPTS_JSON =
+  '"infra:plan": "alchemy plan --stage prod",\n    "infra:deploy": "alchemy deploy --stage prod",\n    "typecheck"';
+
+/** Gives the service fixture its own stack (and the infra scripts) with `declarations` in it. */
+function addStack(project: FixtureProject, declarations: string): void {
+  project.writeFile(
+    "alchemy.run.ts",
+    `import * as Alchemy from "alchemy";\n${declarations}\nexport default Alchemy.Stack("demo-ingest", {}, []);\n`,
+  );
+  project.replaceInFile("package.json", '"typecheck"', INFRA_SCRIPTS_JSON);
+}
+
+/** Rewrites the stack file only; `addStack` has already added the scripts. */
+function addStackSource(project: FixtureProject, declarations: string): void {
+  project.writeFile(
+    "alchemy.run.ts",
+    `import * as Alchemy from "alchemy";\n${declarations}\nexport default Alchemy.Stack("demo-ingest", {}, []);\n`,
+  );
+}
+
+const LAKE_EXTERNAL_ENTRY = /    - binding: LAKE\n      owner: Pond \(infra\/pond\)\n/;
+
+describe("externally owned resources and Access apps (BL-602)", () => {
+  test("a binding is accepted when listed in alchemy.external, rejected otherwise", () => {
+    const project = freshServiceFixture();
+    addStack(project, "");
+    expect(findingsFor(project, "BL-602")).toEqual([]);
+    project.replaceInFile("service.yaml", LAKE_EXTERNAL_ENTRY, "");
+    expect(findingsFor(project, "BL-602").map((f) => f.message)).toEqual([
+      'R2 bucket "pond-lake" is bound but not declared in alchemy.run.ts.',
+      'R2 bucket "pond-lake-preview" is bound but not declared in alchemy.run.ts.',
+    ]);
+  });
+
+  test("a stack that declares the resource itself still satisfies BL-602", () => {
+    const project = freshServiceFixture();
+    project.replaceInFile("service.yaml", /alchemy:[\s\S]*$/, "");
+    addStack(
+      project,
+      'const resources = ["pond-catalog", "pond-lake", "pond-ingest", "pond-catalog-preview", "pond-lake-preview", "pond-ingest-preview"];',
+    );
+    expect(findingsFor(project, "BL-602")).toEqual([]);
+    expect(errorIds(project)).toEqual([]);
+  });
+
+  test("an external entry that matches no bound resource warns", () => {
+    const project = freshServiceFixture();
+    addStack(project, "");
+    project.replaceInFile("service.yaml", "binding: LAKE", "binding: GONE");
+    expect(findingsFor(project, "BL-602").map((f) => f.severity)).toEqual([
+      "warn",
+      "error",
+      "error",
+    ]);
+  });
+
+  test("a malformed alchemy.external entry is an error", () => {
+    const project = freshServiceFixture();
+    project.replaceInFile(
+      "service.yaml",
+      "      owner: Pond (infra/pond)\n      reason",
+      "      reason",
+    );
+    expect(findingsFor(project, "BL-602").map((f) => f.message)).toContain(
+      "alchemy.external has 1 malformed entry.",
+    );
+  });
+
+  test("declareAccessApps needs adopt(true)", () => {
+    const project = freshServiceFixture();
+    addStack(project, "declareAccessApps([]);");
+    expect(findingsFor(project, "BL-602").map((f) => f.message)).toEqual([
+      "declareAccessApps is used without adopt(true).",
+    ]);
+    addStackSource(project, "declareAccessApps([]).adopt(true);");
+    expect(findingsFor(project, "BL-602")).toEqual([]);
+  });
+});
+
+describe("apps that own nothing (BL-601, BL-504)", () => {
+  test("an app that owns a resource still needs alchemy.run.ts and the infra scripts", () => {
+    const project = freshServiceFixture();
+    project.replaceInFile("service.yaml", LAKE_EXTERNAL_ENTRY, "");
+    expect(errorIds(project)).toEqual(["BL-504", "BL-601"]);
+  });
+
+  test("an app that declares Access applications still needs a stack and the infra scripts", () => {
+    const project = freshServiceFixture();
+    project.writeFile(
+      "alchemy.run.ts",
+      'import * as Alchemy from "alchemy";\nimport { declareAccessApps } from "./access-apps.ts";\ndeclareAccessApps([]).adopt(true);\nexport default Alchemy.Stack("demo-ingest", {}, []);\n',
+    );
+    expect(errorIds(project)).toEqual(["BL-504", "BL-601"]);
+  });
+
+  test("an app with no bound resources owns nothing", () => {
+    const project = freshServiceFixture();
+    project.replaceInFile(
+      "apps/ingest/cloudflare.config.ts",
+      /CATALOG_DB: \{[\s\S]*?INGEST_QUEUE:[^\n]*\n/,
+      "",
+    );
+    project.replaceInFile("service.yaml", /alchemy:[\s\S]*$/, "");
+    expect(errorIds(project)).toEqual([]);
+  });
+});
+
+describe("delivery (BL-701 to BL-707)", () => {
+  test("BL-701 fails an app that still has wrangler.jsonc and says to run cf migrate", () => {
+    const project = freshFixture();
+    project.removeFile("apps/web/cloudflare.config.ts");
+    project.writeFile(
+      "wrangler.jsonc",
+      JSON.stringify({
+        name: "demo-app",
+        main: "apps/web/worker/index.ts",
+        compatibility_date: "2026-10-01",
+        assets: { run_worker_first: ["/api/*"] },
+        vars: { ACCESS_TEAM_DOMAIN: "https://demo-team.cloudflareaccess.com" },
+        observability: { enabled: true },
+        previews: {
+          vars: {
+            APP_ENV: "preview",
+            ACCESS_TEAM_DOMAIN: "https://demo-team.cloudflareaccess.com",
+          },
+        },
+      }),
+    );
+    project.replaceInFile(
+      "service.yaml",
+      "configPath: apps/web/cloudflare.config.ts",
+      "configPath: wrangler.jsonc",
+    );
+    const found = findingsFor(project, "BL-701");
+    expect(found.map((f) => f.severity)).toEqual(["error"]);
+    expect(found[0]?.fix).toContain("cf migrate");
+    // The other rules still read the legacy file, so only BL-701 reports the old tooling.
+    expect(errorIds(project)).toEqual(["BL-701"]);
+  });
+
+  test("BL-701 reports a cloudflare.config.ts that still throws its migration error", () => {
+    const project = freshFixture();
+    project.writeFile(
+      "apps/web/cloudflare.config.ts",
+      'throw new Error("Migration incomplete. Resolve every cf migrate TODO in `cloudflare.config.ts`.");\nexport default {};\n',
+    );
+    const [first] = findingsFor(project, "BL-701");
+    expect(first?.message).toContain("Migration incomplete");
+  });
+
+  test("BL-701 rejects a wrangler script or dependency", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "package.json",
+      '"deploy": "vp -C apps/web exec cf deploy"',
+      '"deploy": "wrangler deploy"',
+    );
+    expect(findingsFor(project, "BL-701").map((f) => f.file)).toEqual(["package.json"]);
+  });
+
+  test("BL-702 requires the catalog pin and catalog: for cf", () => {
+    const project = freshFixture();
+    project.replaceInFile("pnpm-workspace.yaml", "cf: 1.0.0-beta.28", "cf: 1.0.0-beta.1");
+    project.replaceInFile("apps/web/package.json", '"cf": "catalog:"', '"cf": "^1.0.0"');
+    expect(findingsFor(project, "BL-702").map((f) => f.message)).toEqual([
+      "Catalog pins cf to 1.0.0-beta.1, expected 1.0.0-beta.28.",
+      'cf is "^1.0.0", not "catalog:".',
+    ]);
+  });
+
+  test("BL-703 requires the cf delivery scripts", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "package.json",
+      '    "preview:deploy": "vp -C apps/web exec cf previews deploy",\n',
+      "",
+    );
+    project.replaceInFile(
+      "package.json",
+      '"vp -C apps/web exec cf build"',
+      '"vp -C apps/web build"',
+    );
+    expect(findingsFor(project, "BL-703").map((f) => f.message)).toEqual([
+      'Script "build" does not run cf build: vp -C apps/web build',
+      'Script "preview:deploy" is missing.',
+    ]);
+  });
+
+  test("BL-704 rejects a Preview that binds the production database or lacks APP_ENV=preview", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "apps/web/cloudflare.config.ts",
+      'd1("demo-app-users-preview", "5f1b9c1e-0000-4000-8000-000000000002")',
+      'd1("demo-app-users-production", "5f1b9c1e-0000-4000-8000-000000000001")',
+    );
+    project.replaceInFile(
+      "apps/web/cloudflare.config.ts",
+      'ctx.isPreview ? "preview" : "production"',
+      '"production"',
+    );
+    const messages = findingsFor(project, "BL-704").map((f) => f.message);
+    expect(messages).toContain('The Preview mode sets APP_ENV to "production".');
+    expect(messages).toContain(
+      'The Preview mode binds the production D1 database "demo-app-users-production".',
+    );
+  });
+
+  test("BL-704 rejects the preview agent client id in production", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "apps/web/cloudflare.config.ts",
+      'ACCESS_AUD: text(""),',
+      'ACCESS_AUD: text(""),\n      PREVIEW_AGENT_CLIENT_ID: text("abc.access"),',
+    );
+    expect(findingsFor(project, "BL-704").map((f) => f.message)).toEqual([
+      "The production mode sets PREVIEW_AGENT_CLIENT_ID.",
+    ]);
+  });
+
+  test("BL-705 requires state and secret files to be gitignored", () => {
+    const project = freshFixture();
+    project.writeFile(".gitignore", "node_modules\n.env\n");
+    expect(findingsFor(project, "BL-705").map((f) => f.message)).toEqual([
+      ".cloudflare/ is not gitignored.",
+      ".alchemy/ is not gitignored.",
+      ".dev.vars is not gitignored.",
+    ]);
+  });
+
+  test("BL-706 is manual without a builds file and checked against one when present", () => {
+    const project = freshFixture();
+    expect(check(project).manual.map((item) => item.ruleId)).toContain("BL-706");
+    const builds = (entry: Record<string, unknown>) =>
+      project.writeFile("infra/builds/workers.json", JSON.stringify({ workers: [entry] }));
+    builds({ worker: "nobody", app: "apps/other", previews: true, pathIncludes: ["apps/other/*"] });
+    const report = check(project);
+    expect(report.manual.map((item) => item.ruleId)).not.toContain("BL-706");
+    expect(report.findings.filter((f) => f.ruleId === "BL-706")).toHaveLength(1);
+    builds({ worker: "demo-app", app: "apps/web", previews: false, pathIncludes: ["apps/web/*"] });
+    expect(findingsFor(project, "BL-706").map((f) => f.message)).toContain(
+      'infra/builds/workers.json: Previews are not on for "demo-app".',
+    );
+    builds({ worker: "demo-app", app: "apps/web", previews: true, pathIncludes: ["apps/web/*"] });
+    expect(findingsFor(project, "BL-706")).toEqual([]);
+  });
+  describe("BL-707 Preview Durable Object namespaces", () => {
+    const sameWorkerInPreview =
+      'ROOM: { type: "durable-object", worker: "demo-app", exportName: "RoomDO" },';
+
+    function bindRoomWithScriptName(project: FixtureProject) {
+      project.replaceInFile(
+        "apps/web/cloudflare.config.ts",
+        'ROOM: ownDurableObject(ctx.isPreview, "RoomDO"),',
+        sameWorkerInPreview,
+      );
+    }
+
+    test("passes the raw Preview binding and a cross-Worker binding in both modes", () => {
+      const project = freshFixture();
+      expect(findingsFor(project, "BL-707")).toEqual([]);
+      project.replaceInFile(
+        "apps/web/cloudflare.config.ts",
+        "ROOM: ownDurableObject",
+        'OTHER: { type: "durable-object", worker: "other-app", exportName: "OtherDO" },\n      ROOM: ownDurableObject',
+      );
+      expect(findingsFor(project, "BL-707")).toEqual([]);
+    });
+
+    test("warns for an app that claims a baseline older than 0.5.0", () => {
+      const project = freshFixture();
+      project.replaceInFile("service.yaml", "version: 0.5.0", "version: 0.4.0");
+      bindRoomWithScriptName(project);
+      const found = findingsFor(project, "BL-707");
+      expect(found).toMatchObject([
+        { severity: "warn", file: "apps/web/cloudflare.config.ts", line: 33 },
+      ]);
+      expect(found[0]?.message).toContain("ROOM");
+      expect(found[0]?.fix).toContain('ownDurableObject(ctx, "demo-app", "RoomDO")');
+      expect(check(project).rules.find((rule) => rule.id === "BL-707")?.outcome).toBe("pass");
+    });
+
+    test("is an error for an app that claims baseline 0.5.0", () => {
+      const project = freshFixture();
+      bindRoomWithScriptName(project);
+      expect(findingsFor(project, "BL-707").map((f) => f.severity)).toEqual(["error"]);
+      expect(errorIds(project)).toEqual(["BL-707"]);
+    });
+  });
+});

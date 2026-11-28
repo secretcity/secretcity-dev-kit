@@ -1,0 +1,49 @@
+# The app's identity record (docs/baseline.md). Run `vp run kit:init` to set it for a new app; it
+# also renames the Worker and D1 databases and regenerates the brand tile.
+schemaVersion: 3
+id: secretcity-dev-kit
+app: kit
+kind: web
+repository: secretcity/secretcity-dev-kit
+lifecycle: active
+baseline:
+  version: 1.0.0
+brand:
+  name: "secretcity dev kit"
+  tile: d
+  family: secretcity.dev
+# Sign-in (docs/baseline.md, Sign-in). Cloudflare Access signs people in; the Worker checks the
+# Access token and then these lists. `vp run deploy` declares the Access application from the same
+# lists, so the Access gate and the app's own check agree.
+access:
+  # Your Zero Trust team domain: https://<team>.cloudflareaccess.com (Zero Trust, Settings, Custom
+  # pages shows the team name). Empty: every API request is refused with 503 until it is set.
+  teamDomain: ""
+  # Addresses that are admins and members. These are committed with the repository: in a public
+  # repository they are public.
+  adminEmails: []
+  memberEmails: []
+  # Optional: your identity provider's groups, when it sends them. The default One-time PIN sign-in
+  # sends none, so leave these empty to decide by address only.
+  adminGroups: []
+  memberGroups: []
+cloudflare:
+  configPath: apps/web/cloudflare.config.ts
+  deploymentOwner: workers-builds
+# The frame's settings (docs/design-system.md, The frame). Files that carry them and must match:
+# src/frame-settings.ts (the three values as plain string literals), src/assistant-setting.ts (the
+# assistant lock) and frame-src in public/_headers. In the kit, `vp run frame:generate` writes all
+# three. In a monorepo app there is no such script: edit them by hand. baseline-check BL-304 and
+# BL-505 hold the origin and the policy together.
+frame:
+  # The assistant panel: a bolt-on AI assistant docked on the right of every page (docs/assistant.md).
+  assistant:
+    # The one origin the panel frames, such as https://assistant.example.com: https, not a local
+    # host. Empty: the panel says "Not connected", renders no frame, and the Content Security
+    # Policy is unchanged.
+    origin: ""
+    # Leave out to let an admin turn the panel on or off (Admin, Assistant). true or false locks it
+    # in code for every environment, and the admin switch shows as locked.
+    # enabled: false
+  # The asset register's address, such as https://assets.example.com. Empty: asset names render without a link.
+  atlasUrl: ""

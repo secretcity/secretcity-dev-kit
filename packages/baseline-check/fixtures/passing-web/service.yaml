@@ -1,0 +1,20 @@
+schemaVersion: 3
+access:
+  teamDomain: https://demo-team.cloudflareaccess.com
+  adminEmails: []
+  memberEmails: []
+  adminGroups: [admins]
+  memberGroups: [members]
+id: demo-app
+app: demo
+kind: web
+repository: secretcity/demo
+lifecycle: incubating
+baseline:
+  version: 0.5.0
+brand:
+  name: Demo
+  tile: d
+cloudflare:
+  configPath: apps/web/cloudflare.config.ts
+  deploymentOwner: workers-builds

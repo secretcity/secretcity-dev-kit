@@ -1,0 +1,25 @@
+{
+  "name": "@secretcity/create-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Vite+ generator (vp create) that writes a baseline app into a monorepo that vendors the secretcity baseline.",
+  "license": "MIT",
+  "bin": "./bin/index.ts",
+  "type": "module",
+  "exports": {
+    ".": "./src/template.ts"
+  },
+  "scripts": {
+    "dev": "node bin/index.ts"
+  },
+  "dependencies": {
+    "bingo": "catalog:",
+    "yaml": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "@secretcity/design-system-tooling",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vp test run"
+  },
+  "devDependencies": {
+    "vite-plus": "catalog:"
+  }
+}

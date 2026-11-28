@@ -1,0 +1,13 @@
+{
+  "name": "demo-ingest",
+  "private": true,
+  "scripts": {
+    "dev": "vp -C apps/ingest exec cf dev",
+    "build": "vp -C apps/ingest exec cf build",
+    "deploy": "vp -C apps/ingest exec cf deploy",
+    "preview:deploy": "vp -C apps/ingest exec cf previews deploy",
+    "test": "vp run -r test",
+    "typecheck": "vp run worker:typecheck"
+  },
+  "devDependencies": { "cf": "catalog:" }
+}

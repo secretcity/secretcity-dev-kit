@@ -1,0 +1,11 @@
+{
+  "name": "web",
+  "private": true,
+  "scripts": {
+    "dev": "cf dev",
+    "test": "vp test run",
+    "preview:verify": "preview-verify --app-dir . --url \"$PREVIEW_URL\""
+  },
+  "dependencies": { "@tanstack/react-router": "catalog:" },
+  "devDependencies": { "@tanstack/router-plugin": "catalog:", "cf": "catalog:" }
+}

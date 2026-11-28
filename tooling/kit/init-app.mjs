@@ -1,0 +1,134 @@
+// Gives a fresh copy of the kit its own identity, in one step, before anything is deployed.
+//   vp run kit:init -- --id chores --repository you/chores --name Chores --tile c [--app chores] [--family "you.dev"]
+//
+// Rewrites service.yaml (schema 3), package.json, the Worker and D1 names in apps/web/cloudflare.config.ts, the page title and
+// description in index.html, then regenerates the brand tile. Run it once, then `vp run ready`.
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+const root = new URL("../../", import.meta.url);
+const read = (path) => readFileSync(new URL(path, root), "utf8");
+const write = (path, contents) => writeFileSync(new URL(path, root), contents);
+
+/** The Worker configuration `kit:init` renames resources in. */
+const WORKER_CONFIG_PATH = "apps/web/cloudflare.config.ts";
+
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const APP_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const REPOSITORY = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9_.-]+$/;
+
+/** Validates the options and returns the new identity. */
+export function parseIdentity(argv) {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      id: { type: "string" },
+      app: { type: "string" },
+      repository: { type: "string" },
+      name: { type: "string" },
+      tile: { type: "string" },
+      family: { type: "string" },
+      description: { type: "string" },
+    },
+    strict: true,
+  });
+  const problems = [];
+  if (!values.id || !SLUG.test(values.id))
+    problems.push("--id must be a lowercase slug, e.g. chores");
+  if (values.app !== undefined && !APP_ID.test(values.app)) {
+    problems.push("--app must be a lowercase kebab-case app id, e.g. chores");
+  }
+  if (!values.repository || !REPOSITORY.test(values.repository)) {
+    problems.push("--repository must be a GitHub owner/repository coordinate");
+  }
+  if (!values.name?.trim()) problems.push("--name must be the app's display name");
+  if (!values.tile || !/^[a-z]$/.test(values.tile))
+    problems.push("--tile must be one lowercase letter");
+  if (problems.length > 0) throw new Error(`kit:init: ${problems.join("; ")}.`);
+  return {
+    id: values.id,
+    // the app id; differs from the stack id only where a live stack predates the naming rules.
+    app: values.app ?? values.id,
+    repository: values.repository,
+    name: values.name.trim(),
+    tile: values.tile,
+    family: values.family?.trim() ?? "",
+    description:
+      values.description?.trim() ?? `${values.name.trim()}, built on Cloudflare Workers.`,
+  };
+}
+
+const yamlString = (value) => JSON.stringify(value);
+
+/** Returns every rewritten file as [path, contents]. Pure, so tests can check it. */
+export function rewriteFiles(identity, files) {
+  const previousId = /^id: (.+)$/m.exec(files["service.yaml"])?.[1]?.trim();
+  if (!previousId) throw new Error("kit:init: service.yaml has no id.");
+
+  const brandLines = [`  name: ${yamlString(identity.name)}`, `  tile: ${identity.tile}`];
+  if (identity.family) brandLines.push(`  family: ${yamlString(identity.family)}`);
+  const service = files["service.yaml"]
+    .replace(/^id: .+$/m, `id: ${identity.id}`)
+    .replace(/^app: .+$/m, `app: ${identity.app}`)
+    .replace(/^repository: .+$/m, `repository: ${identity.repository}`)
+    .replace(/^lifecycle: .+$/m, "lifecycle: incubating")
+    .replace(/^brand:\n(?: {2}.+\n)+/m, `brand:\n${brandLines.join("\n")}\n`);
+
+  const pkg = JSON.parse(files["package.json"]);
+  pkg.name = identity.id;
+  pkg.version = "0.0.0";
+
+  // Resources keep the stack id.
+  const workerConfig = files[WORKER_CONFIG_PATH].replaceAll(previousId, identity.id);
+
+  const html = files["apps/web/index.html"]
+    .replace(/<title>.*<\/title>/, `<title>${escapeHtml(identity.name)}</title>`)
+    .replace(
+      /(<meta\s+name="description"\s+content=")[^"]*(")/,
+      `$1${escapeHtml(identity.description)}$2`,
+    );
+
+  return [
+    ["service.yaml", service],
+    ["package.json", `${JSON.stringify(pkg, null, 2)}\n`],
+    [WORKER_CONFIG_PATH, workerConfig],
+    ["apps/web/index.html", html],
+  ];
+}
+
+function escapeHtml(value) {
+  return value.replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
+}
+
+function run() {
+  // `vp run kit:init -- --id …` passes the `--` separator through; drop it.
+  const argv = process.argv.slice(2);
+  const identity = parseIdentity(argv[0] === "--" ? argv.slice(1) : argv);
+  const paths = ["service.yaml", "package.json", WORKER_CONFIG_PATH, "apps/web/index.html"];
+  const files = Object.fromEntries(paths.map((path) => [path, read(path)]));
+  for (const [path, contents] of rewriteFiles(identity, files)) write(path, contents);
+  // Lay the rewritten files out the way `vp check` expects.
+  execFileSync("vp", ["fmt", ...paths], { cwd: fileURLToPath(root), stdio: "inherit" });
+  execFileSync(
+    process.execPath,
+    [fileURLToPath(new URL("tooling/brand/generate-brand.mjs", root))],
+    {
+      stdio: "inherit",
+    },
+  );
+  // The frame settings carry the app's id: regenerate them from the rewritten service.yaml.
+  execFileSync(
+    process.execPath,
+    [fileURLToPath(new URL("tooling/kit/sync-frame-settings.mjs", root))],
+    {
+      stdio: "inherit",
+    },
+  );
+  console.log(
+    `Initialised ${identity.name} (${identity.id}). Next: vp run ready, then docs/first-deploy.md.`,
+  );
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) run();

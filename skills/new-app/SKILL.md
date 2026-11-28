@@ -1,0 +1,41 @@
+---
+name: new-app
+description: Starts a new web app (kind web, has a UI) from the secretcity-dev-kit and prepares what a person needs to take it live. Use when asked to create, scaffold or bootstrap an app. Not for a headless Worker (use new-service), not for adding a feature to an existing app, not for bringing an existing app onto the baseline (use align-app).
+---
+
+# Start a new app from the kit
+
+The kit is the reference implementation of the baseline ([`docs/baseline.md`](../../docs/baseline.md)). A new app inherits identity, sign-in, roles and look and feel; your work is what makes the app different. There are two doors, and both write the same template app: **inside a monorepo that vendors the baseline** use `vp create app`; **in its own repository** use Copier.
+
+## Procedure
+
+1. Ask the person for the app slug (`id`), the display name, the tile letter and, for a standalone app, the repository (`owner/repo`). The tile is one lowercase letter, different from their other apps.
+2. **Monorepo** (`packages/create-app` is vendored and registered in the root `vite.config.ts`): `vp create app -- --name <slug> --tile <letter> --description "<one line>"`. It writes `apps/<slug>` and prints the follow-ups (add `--kind service` for a headless Worker; see `new-service`; `--app` only when the app id must differ from the slug, and `--title` for a display name that is not the capitalised slug). Then `vp install` and go to step 4. [`packages/create-app/README.md`](../../packages/create-app/README.md) lists the options.
+3. **Standalone**: find the latest release tag (`git ls-remote --tags --sort=-v:refname https://github.com/secretcity/secretcity-dev-kit.git | head -3`) and copy it: `copier copy --vcs-ref <tag> https://github.com/secretcity/secretcity-dev-kit.git <dir>`. In the copy: `vp install`, then `vp run kit:init -- --id <slug> --repository <owner/repo> --name "<Name>" --tile <letter>` (`--app <app-id>` only when it must differ from the slug). Later kit releases arrive with `copier update`.
+4. `vp run ready`. Expect it to pass on the untouched app before you change anything.
+5. Build the feature. Use `add-page` and `add-resource` for the parts. The profile page already shows who the person is in the app and keeps only app-local preferences; the app keeps no people list of its own, because roles come from the `service.yaml` `access` lists.
+6. Prepare the handover for the person (below). Every deploy is the person's action.
+7. Prepare the first deploy: `vp run infra:plan`, then give the person the plan and the steps of [`docs/first-deploy.md`](../../docs/first-deploy.md).
+8. `vp run ready` again, then deliver it with `ship-change`: a pull request, a verified Preview and one review request. Report which checks ran and what you could not test.
+
+## What you prepare for the person
+
+Put these in the pull request description or a handover note.
+
+- **Who may sign in**: the `service.yaml` `access` lists (`adminEmails`, `memberEmails`) give the roles, read by `readSignInSettings` into `APP_ROLES` and into the Access policy. Say which addresses the app starts with. Group lists (`adminGroups`, `memberGroups`) are optional and only match when people sign in through an identity provider that sends groups.
+- **Access application**: `alchemy.run.ts` declares it (sign-in by One-time PIN, the `access` lists as its policy), and `vp run deploy` creates it and writes its AUD to `apps/web/deployment.json`. Nothing to hand over beyond the deploy.
+- **Workers Builds trigger**: the settings table in [`docs/first-deploy.md`](../../docs/first-deploy.md) step 4, with the Worker name filled in, declared in the repository's triggers file where it has one (BL-706).
+- **Alchemy stack**: stack name is `service.yaml` `id`, stage `prod` (BL-601); the scripts `infra:plan` and `deploy` already fix it. The `deploy` skill hands the deploy over.
+
+## Done when
+
+- `vp run ready` passes, which includes `baseline-check` with 0 errors.
+- The handover lists the roles and groups, the Access hostname and the Workers Builds trigger.
+- Nothing was deployed or registered by you.
+
+## Never
+
+- Never build a local people list or invitations; the `service.yaml` `access` lists own roles.
+- Never edit `packages/app-worker`, `packages/ui` or the baseline migrations to suit one app; report the defect instead.
+- Never run `vp run deploy`, or put secrets in `cloudflare.config.ts` or `VITE_*` variables.
+- Never reuse a tile letter, or change the app `id` after the first deploy.

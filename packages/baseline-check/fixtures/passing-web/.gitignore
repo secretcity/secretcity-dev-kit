@@ -1,0 +1,4 @@
+.cloudflare/
+.alchemy/
+.dev.vars
+.env

@@ -1,0 +1,107 @@
+import { expect, test } from "vite-plus/test";
+import { parseIdentity, rewriteFiles } from "./init-app.mjs";
+
+// The kit's files as a fresh copy has them. A fixture, not the files on disk: an app built from the
+// kit renames its own resources, and this test must keep passing there.
+const files = {
+  "service.yaml": `schemaVersion: 3
+id: secretcity-dev-kit
+app: kit
+kind: web
+repository: secretcity/secretcity-dev-kit
+lifecycle: active
+baseline:
+  version: 0.5.0
+brand:
+  name: "Agent dev kit"
+  tile: a
+cloudflare:
+  configPath: apps/web/cloudflare.config.ts
+  deploymentOwner: workers-builds
+`,
+  "package.json": `${JSON.stringify({ name: "secretcity-dev-kit", private: true }, null, 2)}\n`,
+  "apps/web/cloudflare.config.ts": `export default defineConfig(() => ({
+  worker: {
+    name: "secretcity-dev-kit",
+    env: {
+      DB: bindings.d1({ name: "secretcity-dev-kit-users-production" }),
+    },
+  },
+}));
+`,
+  "apps/web/index.html": `<!doctype html>
+<html lang="en">
+  <head>
+    <title>Agent dev kit</title>
+    <meta name="application-name" content="Agent dev kit" />
+  </head>
+</html>
+`,
+};
+
+test("kit:init renames the service, Worker, D1 databases, title and brand together", () => {
+  const identity = parseIdentity([
+    "--id",
+    "chores",
+    "--repository",
+    "you/chores",
+    "--name",
+    "Chores",
+    "--tile",
+    "c",
+  ]);
+  const out = Object.fromEntries(rewriteFiles(identity, files));
+
+  expect(out["service.yaml"]).toContain("schemaVersion: 3\n");
+  expect(out["service.yaml"]).toContain("id: chores\napp: chores\n");
+  expect(out["service.yaml"]).toContain("baseline:\n  version: 0.5.0\n");
+  expect(out["service.yaml"]).toContain("repository: you/chores\n");
+  expect(out["service.yaml"]).toContain('brand:\n  name: "Chores"\n  tile: c\ncloudflare:');
+  expect(JSON.parse(out["package.json"]).name).toBe("chores");
+  expect(out["apps/web/cloudflare.config.ts"]).toContain('name: "chores"');
+  expect(out["apps/web/cloudflare.config.ts"]).toContain("chores-users-production");
+  expect(out["apps/web/cloudflare.config.ts"]).not.toContain("secretcity-dev-kit");
+  expect(out["apps/web/index.html"]).toContain("<title>Chores</title>");
+});
+
+test("kit:init rejects a tile that is not one lowercase letter", () => {
+  expect(() =>
+    parseIdentity(["--id", "x", "--repository", "a/b", "--name", "X", "--tile", "XY"]),
+  ).toThrow(/--tile/);
+});
+
+test("kit:init keeps the stack id on resources and gives the app its own app id", () => {
+  const identity = parseIdentity([
+    "--id",
+    "agentic-inbox",
+    "--app",
+    "inbox",
+    "--repository",
+    "you/inbox",
+    "--name",
+    "Inbox",
+    "--tile",
+    "i",
+  ]);
+  const out = Object.fromEntries(rewriteFiles(identity, files));
+
+  expect(out["service.yaml"]).toContain("id: agentic-inbox\napp: inbox\n");
+  expect(out["apps/web/cloudflare.config.ts"]).toContain("agentic-inbox-users-production");
+});
+
+test("kit:init rejects an app id that is not kebab-case", () => {
+  expect(() =>
+    parseIdentity([
+      "--id",
+      "x",
+      "--app",
+      "My_App",
+      "--repository",
+      "a/b",
+      "--name",
+      "X",
+      "--tile",
+      "x",
+    ]),
+  ).toThrow(/--app/);
+});

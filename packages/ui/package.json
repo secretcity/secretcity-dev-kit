@@ -1,0 +1,35 @@
+{
+  "name": "@secretcity/ui",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tokens.css": "./src/tokens.css",
+    "./tailwind-theme.css": "./src/tailwind-theme.css",
+    "./secretcity-theme.css": "./src/secretcity-theme.css",
+    "./secretcity-overrides.css": "./src/secretcity-overrides.css",
+    "./secretcity-components.css": "./src/secretcity-components.css",
+    "./secretcity-viz.css": "./src/secretcity-viz.css",
+    "./design-system/tokens.json": "./design-system/tokens.json"
+  },
+  "scripts": {
+    "test": "vp test run"
+  },
+  "dependencies": {
+    "@cloudflare/kumo": "catalog:",
+    "@phosphor-icons/react": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "puppeteer-core": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "^18.0.0 || ^19.0.0",
+    "react-dom": "^18.0.0 || ^19.0.0"
+  }
+}

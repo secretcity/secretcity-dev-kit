@@ -1,0 +1,26 @@
+schemaVersion: 3
+access:
+  teamDomain: https://demo-team.cloudflareaccess.com
+  adminEmails: []
+  memberEmails: []
+  adminGroups: []
+  memberGroups: []
+id: demo-ingest
+app: demo-ingest
+kind: service
+repository: secretcity/demo
+lifecycle: incubating
+baseline:
+  version: 0.5.0
+cloudflare:
+  configPath: apps/ingest/cloudflare.config.ts
+  deploymentOwner: workers-builds
+alchemy:
+  external:
+    - binding: CATALOG_DB
+      owner: Pond (infra/pond)
+      reason: The Pond owns the catalog and lake; this Worker only reads and writes them.
+    - binding: LAKE
+      owner: Pond (infra/pond)
+    - binding: INGEST_QUEUE
+      owner: Pond (infra/pond)

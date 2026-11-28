@@ -1,0 +1,8 @@
+@import "tailwindcss";
+@import "@secretcity/ui/tokens.css";
+@import "@secretcity/ui/tailwind-theme.css";
+@import "@secretcity/ui/secretcity-theme.css";
+
+body {
+  background: var(--color-kumo-canvas);
+}

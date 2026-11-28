@@ -1,0 +1,50 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# dotenv environment variable files
+.env
+.env.*
+!.env.example
+
+# Editor directories and files
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# AI agent worktrees
+.claude/worktrees/
+
+# Alchemy local state and Cloudflare Worker secrets
+.alchemy/
+.cloudflare/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+
+# Local agent and knowledge-base tooling; each person configures their own
+.ok/
+.pi/
+.opencode/
+.mcp.json
+opencode.json
+# Build output the Cloudflare Vite plugin still writes (deploy redirect config)
+.wrangler/
+.factory/

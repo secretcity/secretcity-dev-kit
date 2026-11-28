@@ -1,0 +1,42 @@
+{
+  "name": "@secretcity/app-worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Worker-side baseline for apps built from the kit: Access sign-in, email-list roles, the app user directory and the baseline D1 migrations.",
+  "license": "MIT",
+  "files": [
+    "src",
+    "migrations"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./access": "./src/access.ts",
+    "./app-roles": "./src/app-roles.ts",
+    "./app-roles-binding": "./src/app-roles-binding.ts",
+    "./deployment-record": "./src/deployment-record.ts",
+    "./directory": "./src/directory.ts",
+    "./preview-agent": "./src/preview-agent.ts",
+    "./preview-bindings": "./src/preview-bindings.ts",
+    "./sign-in-settings": "./src/sign-in-settings.ts",
+    "./sqlite-d1-test-database": "./src/sqlite-d1-test-database.ts",
+    "./migrations/*": "./migrations/*",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "vp test run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "cf": "catalog:",
+    "jose": "catalog:",
+    "yaml": "catalog:"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

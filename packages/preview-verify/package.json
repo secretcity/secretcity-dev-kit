@@ -1,0 +1,31 @@
+{
+  "name": "@secretcity/preview-verify",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Verifies a Worker Preview with headless Chrome: health, signed-in shell, pages without console errors or failed requests, contrast audit and light/dark screenshots, as a report the pull request can carry.",
+  "license": "MIT",
+  "bin": {
+    "preview-verify": "./bin/preview-verify.mjs"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/verification-report.ts"
+  },
+  "scripts": {
+    "test": "vp test run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "puppeteer-core": "catalog:",
+    "yaml": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}
