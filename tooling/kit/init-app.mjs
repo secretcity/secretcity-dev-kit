@@ -183,6 +183,12 @@ function run() {
       stdio: "inherit",
     },
   );
+  // create-app keeps a copy of apps/web as its template: refresh it from the rewritten app.
+  execFileSync(
+    process.execPath,
+    [fileURLToPath(new URL("tooling/kit/sync-create-app-template.mjs", root))],
+    { stdio: "inherit" },
+  );
   console.log(
     `Initialised ${identity.name} (${identity.id}). Next: vp run ready, then docs/first-deploy.md.`,
   );

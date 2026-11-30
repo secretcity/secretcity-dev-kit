@@ -804,10 +804,10 @@ describe("Worker conventions (BL-501 to BL-505)", () => {
   test("BL-504 requires the standard scripts and no deploy in workflows", () => {
     const project = freshFixture();
     project.replaceInFile("package.json", '"typecheck": "vp run worker:typecheck",', "");
-    project.replaceInFile(
+    // Written whole, so the test holds in an app whose forge has no GitHub workflow.
+    project.writeFile(
       ".github/workflows/ci.yml",
-      "pnpm exec vp run ready",
-      "pnpm exec alchemy deploy --stage prod",
+      "jobs:\n  ready:\n    steps:\n      - run: pnpm exec alchemy deploy --stage prod\n",
     );
     const messages = check(project)
       .findings.filter((f) => f.ruleId === "BL-504")

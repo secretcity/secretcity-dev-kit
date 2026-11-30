@@ -24,7 +24,7 @@ Seams for copies of the kit that carry their own theme, code host and sign-in: a
 
 ### Fixed
 
-- An app made with `vp run kit:init` passes `vp run ready`: `kit:init` renames the Worker test's example hostname with the stack id, `create-app` reads the template's own ids, name and family instead of the kit's, the frame-settings test reads the app id from `service.yaml`, and `brand:generate` keeps the page title and default description in step with `brand.name`.
+- An app made with `vp run kit:init` passes `vp run ready`: `kit:init` renames the Worker test's example hostname with the stack id and refreshes create-app's template copy, `create-app` reads the template's own ids, name and family instead of the kit's, the frame-settings test reads the app id from `service.yaml`, and `brand:generate` keeps the page title and default description in step with `brand.name`. The BL-504 test no longer needs a GitHub workflow in the app.
 
 ### Migrating an app on 1.0.0
 
