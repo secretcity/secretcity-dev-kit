@@ -14,6 +14,10 @@ Write `secretcity` in lowercase, one word, wherever people read it: UI text, tit
 - A person deploys: you run `vp run ready` and `vp run infra:plan`, and they run `vp run deploy` and type yes. You never merge, deploy or run anything against their Cloudflare account.
 - Every change goes through a pull request and a verified Preview.
 
+## A copy with its own overlay
+
+If `AGENTS.overlay.md` exists at the root, read it next: this copy is an overlay of the kit ([`docs/overlay.md`](docs/overlay.md)) and that file holds its own rules. They add to the rules above and never weaken them. In an overlay, change only the files `kit-overlay.json` lists; a change to any other file is made in the kit and arrives with its next release.
+
 ## Start here
 
 Load `new-app` to start from the kit. Run `vp run ready` before you hand back; its `baseline-check` names the rule, file:line and fix. Tell the person which checks ran and what you could not test.

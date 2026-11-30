@@ -29,6 +29,8 @@ _exclude:
   - copier.yml
   # The kit's brand notice covers the kit's own assets, not the apps made from it.
   - NOTICE.md
+  # An overlay's manifest describes the overlay, not the apps made from it (docs/overlay.md).
+  - kit-overlay.json
   - "~*"
   - "*.py[co]"
   - __pycache__

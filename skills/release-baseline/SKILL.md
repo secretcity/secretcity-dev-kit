@@ -28,6 +28,8 @@ git push origin v<version>
 
 Then each consumer takes it:
 
+- **Overlay of the kit** (a copy with `kit-overlay.json`, [`docs/overlay.md`](../../docs/overlay.md)): `git fetch upstream --tags`, merge the tag on a branch, set `core.tag` in `kit-overlay.json`, regenerate, `vp run ready` (it runs `kit:overlay-check`), then tag `v<version>+<overlay>.1`.
+
 - **Standalone app** (made by Copier): on a clean branch `copier update --vcs-ref v<version>`, resolve conflicts, update `baseline.version` in `service.yaml`, run `vp run tokens:generate`, `vp run brand:generate` and `vp run baseline:sync-migrations`, then `vp run ready`. Use `align-app` for the rule fixes.
 - **Monorepo that vendors the baseline** (`cloudflare`): `vp run baseline:sync -- --ref v<version>`, review the diff of `tools/baseline`, commit it together with the updated `baseline.lock.json` in one commit, then `vp run ready` and `align-app` for apps whose checks changed.
 

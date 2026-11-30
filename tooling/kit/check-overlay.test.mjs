@@ -1,0 +1,101 @@
+import { expect, test } from "vite-plus/test";
+import {
+  differsOnlyIn,
+  outgoingProblems,
+  overlayProblems,
+  parseOverlay,
+  withoutBlock,
+} from "./check-overlay.mjs";
+
+const overlay = parseOverlay(
+  JSON.stringify({
+    core: { tag: "v1.1.0" },
+    paths: ["packages/ui/themes/acme/", "AGENTS.overlay.md"],
+    values: { "service.yaml": ["brand.theme", "forge"] },
+    forbidden: ["git.acme.internal"],
+  }),
+);
+
+const files = (core, copy) => (path, side) => (side === "core" ? core[path] : copy[path]);
+
+test("the manifest needs the release tag and the copy's paths", () => {
+  expect(overlay.core).toEqual({ remote: "upstream", tag: "v1.1.0" });
+  expect(() => parseOverlay("{}")).toThrow(/core\.tag/);
+  expect(() => parseOverlay(JSON.stringify({ core: { tag: "v1" }, paths: ["../x"] }))).toThrow(
+    /relative/,
+  );
+});
+
+test("the copy's own files, generated outputs and the manifest pass", () => {
+  const changed = [
+    "packages/ui/themes/acme/tokens.json",
+    "AGENTS.overlay.md",
+    "kit-overlay.json",
+    "packages/ui/src/tokens.css",
+    "apps/web/public/favicon.svg",
+    "packages/create-app/template/app/src/brand.ts",
+  ];
+  expect(overlayProblems(changed, overlay, files({}, {}))).toEqual([]);
+});
+
+test("a kit file changed, or a file added outside the copy's paths, fails", () => {
+  const read = files({ "tooling/kit/deploy.mjs": "a" }, { "tooling/kit/deploy.mjs": "b" });
+  expect(overlayProblems(["tooling/kit/deploy.mjs", "notes.md"], overlay, read)).toEqual([
+    { path: "tooling/kit/deploy.mjs", reason: "a kit file, changed" },
+    { path: "notes.md", reason: "added outside the copy's paths" },
+  ]);
+});
+
+test("a values file may set its listed keys and nothing else", () => {
+  const core = "id: kit\nbrand:\n  name: Kit\n  tile: k\n";
+  const ok = "id: kit\nforge: gitlab\nbrand:\n  name: Kit\n  tile: k\n  theme: acme # the copy's\n";
+  const bad = "id: other\nbrand:\n  name: Kit\n  tile: k\n  theme: acme\n";
+  expect(differsOnlyIn(core, ok, ["brand.theme", "forge"])).toBe(true);
+  expect(differsOnlyIn(core, bad, ["brand.theme", "forge"])).toBe(false);
+  expect(
+    overlayProblems(
+      ["service.yaml"],
+      overlay,
+      files({ "service.yaml": core }, { "service.yaml": bad }),
+    ),
+  ).toEqual([
+    {
+      path: "service.yaml",
+      reason: "changed beyond the keys the copy may set (brand.theme, forge)",
+    },
+  ]);
+});
+
+test("the design-system page may differ in its generated token block only", () => {
+  const page = (block, prose) =>
+    `# Design\n${prose}\n<!-- tokens:begin (generated) -->\n${block}\n<!-- tokens:end -->\nEnd\n`;
+  const read = (copy) =>
+    files({ "docs/design-system.md": page("red", "Prose") }, { "docs/design-system.md": copy });
+  expect(overlayProblems(["docs/design-system.md"], overlay, read(page("blue", "Prose")))).toEqual(
+    [],
+  );
+  expect(
+    overlayProblems(["docs/design-system.md"], overlay, read(page("blue", "Edited"))),
+  ).toHaveLength(1);
+  expect(
+    withoutBlock("a<!-- tokens:begin x -->y<!-- tokens:end -->b", [
+      "<!-- tokens:begin",
+      "<!-- tokens:end -->",
+    ]),
+  ).toBe("a<!-- tokens:end -->b");
+});
+
+test("a commit for the kit must touch no copy file and carry no forbidden text", () => {
+  expect(
+    outgoingProblems({ files: ["tooling/kit/deploy.mjs"], addedLines: ["+fix"] }, overlay),
+  ).toEqual([]);
+  const problems = outgoingProblems(
+    {
+      files: ["tooling/kit/deploy.mjs", "AGENTS.overlay.md", "service.yaml"],
+      addedLines: ["+  url: https://git.acme.internal/x"],
+    },
+    overlay,
+  );
+  expect(problems).toHaveLength(3);
+  expect(problems[2]).toMatch(/git\.acme\.internal/);
+});
