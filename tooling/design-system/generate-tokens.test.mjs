@@ -10,6 +10,7 @@ import {
   renderTokensCss,
   sourcePath,
 } from "./generate-tokens.mjs";
+import { readTheme, readThemeId } from "./theme.mjs";
 
 const tokens = JSON.parse(readFileSync(sourcePath, "utf8"));
 
@@ -50,7 +51,8 @@ test("every interface colour has a stated use, and no use names a missing token"
 
 test("the design-system doc carries the generated tables and rejects a missing marker", () => {
   const doc = readFileSync(designSystemDocPath, "utf8");
-  expect(renderDesignSystemDoc(tokens, doc)).toBe(doc);
+  // The doc holds the tables of the theme service.yaml selects, which in a copy may not be the kit's.
+  expect(renderDesignSystemDoc(readTheme(readThemeId()).tokens, doc)).toBe(doc);
   expect(renderDesignSystemDoc(tokens, doc)).toContain(
     "| `red-text` | `red-text` | `#c40000` | `#ff3b21` |",
   );
