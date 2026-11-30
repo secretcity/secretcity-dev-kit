@@ -5,7 +5,16 @@ description: Takes a finished change from a branch to a ready pull request with 
 
 # Ship a change
 
-One pathway for every app: branch, pull request, Preview, verification, review, merge, production by Workers Builds ([`docs/delivery.md`](../../docs/delivery.md)). You run the first four. Review and merge are not yours: a person reviews and merges. You never merge, deploy or apply, and never review your own work.
+One pathway for every app: branch, pull request (a merge request on GitLab), Preview, verification, review, merge, production by Workers Builds ([`docs/delivery.md`](../../docs/delivery.md)). You run the first four. Review and merge are not yours: a person reviews and merges. You never merge, deploy or apply, and never review your own work.
+
+`service.yaml` `forge` says which code host the repository is on. The steps name the GitHub CLI; on `forge: gitlab` use the GitLab CLI in its place:
+
+| Step        | `forge: github`                 | `forge: gitlab`                         |
+| ----------- | ------------------------------- | --------------------------------------- |
+| Open        | `gh pr create`                  | `glab mr create --draft`                |
+| Mark ready  | `gh pr ready <n>`               | `glab mr update <n> --ready`            |
+| Check state | `gh pr view <n> --json state`   | `glab mr view <n> --output json`        |
+| Comment     | `gh pr comment <n> --body-file` | `glab mr note <n> --message "$(cat …)"` |
 
 ## Procedure
 

@@ -273,10 +273,16 @@ const standardScripts: StaticRule = {
         );
       }
     }
-    for (const workflow of project.listDirectory(
-      project.relativePath(`${project.configRoot}/.github/workflows`),
-    )) {
-      const path = project.relativePath(`${project.configRoot}/.github/workflows/${workflow}`);
+    // CI on either code host (service.yaml `forge`): GitHub workflows and the GitLab pipeline.
+    const ciFiles = [
+      ...project
+        .listDirectory(project.relativePath(`${project.configRoot}/.github/workflows`))
+        .map((workflow) =>
+          project.relativePath(`${project.configRoot}/.github/workflows/${workflow}`),
+        ),
+      project.relativePath(`${project.configRoot}/.gitlab-ci.yml`),
+    ];
+    for (const path of ciFiles) {
       const text = project.readFile(path) ?? "";
       const match =
         /(wrangler\s+deploy|cf\s+(?:previews\s+)?deploy|alchemy\s+deploy|infra:deploy|tofu\s+apply)/.exec(

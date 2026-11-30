@@ -1,6 +1,7 @@
 import { expect, test } from "vite-plus/test";
 import {
   getGitHubRepositoryCoordinate,
+  getRepositoryCoordinate,
   parseServiceManifest,
   serviceManifestWarnings,
   validateServiceManifest,
@@ -120,6 +121,27 @@ test("schema 3 takes an optional brand.theme that names a theme folder present",
   expect(validateServiceManifest(withTheme("Bad Theme"), kitRoot)).toContain(
     "service.brand.theme must be a lowercase kebab-case theme id.",
   );
+});
+
+test("forge gitlab takes a group/project path and any GitLab host as origin", () => {
+  const gitlab = { ...validV3, forge: "gitlab", repository: "team/apps/chores" };
+  expect(validateServiceManifest(gitlab, process.cwd())).toEqual([]);
+  expect(
+    validateServiceManifest({ ...validV3, repository: "team/apps/chores" }, process.cwd()),
+  ).toContain("service.repository must be a GitHub owner/repository coordinate.");
+  expect(validateServiceManifest({ ...validV3, forge: "bitbucket" }, process.cwd())).toContain(
+    "service.forge must be github or gitlab.",
+  );
+  expect(getRepositoryCoordinate("git@gitlab.example.com:team/apps/chores.git", "gitlab")).toBe(
+    "team/apps/chores",
+  );
+  expect(getRepositoryCoordinate("https://gitlab.example.com/team/chores", "gitlab")).toBe(
+    "team/chores",
+  );
+  expect(
+    getRepositoryCoordinate("git@gitlab.example.com:team/chores.git", "github"),
+  ).toBeUndefined();
+  expect(getRepositoryCoordinate("git@github.com:owner/chores.git", "github")).toBe("owner/chores");
 });
 
 test("schema 3 lets a headless service omit brand", () => {

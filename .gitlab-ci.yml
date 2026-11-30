@@ -1,0 +1,46 @@
+# Verification only, the GitLab twin of .github/workflows/ci.yml. Workers Builds owns Worker
+# Previews and production deployment; this pipeline holds no Cloudflare credentials and never
+# deploys. A copy keeps the file for its own code host only (copier.yml `forge`).
+
+# Main and merge requests into main only, so a merge request branch does not run twice.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
+      auto_cancel:
+        on_new_commit: interruptible
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+default:
+  interruptible: true
+
+verify:
+  # Keep in step with .node-version.
+  image: node:24.21.0-bookworm
+  variables:
+    # create-app's integration test installs whole apps under the temp directory: keep it on the
+    # same disk as the pnpm store, so installs hardlink.
+    TMPDIR: $CI_PROJECT_DIR/.tmp
+  before_script:
+    - mkdir -p "$TMPDIR"
+    - corepack enable
+  script:
+    - pnpm install --frozen-lockfile
+    - pnpm exec vp run ready
+
+# Scans the full history, not just the diff, so a secret committed and later removed still fails.
+secrets:
+  image: debian:bookworm-slim
+  variables:
+    GIT_DEPTH: 0
+    GITLEAKS_VERSION: 8.30.1
+    GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq curl ca-certificates git >/dev/null
+    # gitleaks run directly, pinned by version and SHA-256 (checked against the release's
+    # checksums.txt).
+    - archive="$CI_PROJECT_DIR/gitleaks.tar.gz"
+    - curl -fsSL -o "$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+    - echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum -c -
+    - tar -xzf "$archive" -C /usr/local/bin gitleaks
+  script:
+    - gitleaks git --redact --no-banner --exit-code 1 .

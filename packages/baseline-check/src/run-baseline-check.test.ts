@@ -818,6 +818,18 @@ describe("Worker conventions (BL-501 to BL-505)", () => {
     ]);
   });
 
+  test("BL-504 holds a GitLab pipeline to the same rule: no deploy in CI", () => {
+    const project = freshFixture();
+    project.writeFile(
+      ".gitlab-ci.yml",
+      "verify:\n  script:\n    - pnpm exec vp run infra:deploy\n",
+    );
+    const messages = check(project)
+      .findings.filter((f) => f.ruleId === "BL-504")
+      .map((f) => f.message);
+    expect(messages).toEqual(['A workflow runs "infra:deploy".']);
+  });
+
   test("BL-505 requires a same-origin CSP", () => {
     const project = freshFixture();
     project.replaceInFile(

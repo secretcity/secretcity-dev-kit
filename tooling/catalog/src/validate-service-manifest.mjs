@@ -15,6 +15,18 @@ const ignoredDirectories = new Set([
 ]);
 
 const repositoryPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9_.-]+$/;
+// GitLab nests projects in groups and subgroups: group/subgroup/project.
+const gitlabRepositoryPattern =
+  /^[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?(?:\/[A-Za-z0-9_.-]+)+$/;
+/** The code hosts a copy of the kit can live on (service.yaml `forge`, default github). */
+export const FORGES = ["github", "gitlab"];
+const forgeOf = (manifest) => (manifest?.forge === "gitlab" ? "gitlab" : "github");
+const repositoryPatternFor = (forge) =>
+  forge === "gitlab" ? gitlabRepositoryPattern : repositoryPattern;
+const repositoryMessage = (forge) =>
+  forge === "gitlab"
+    ? "service.repository must be a GitLab group/project path."
+    : "service.repository must be a GitHub owner/repository coordinate.";
 const aliasPattern = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const serviceIdPattern = /^[a-z0-9][a-z0-9-]*$/;
 const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -55,8 +67,12 @@ export function serviceManifestWarnings(manifest) {
 }
 
 function validateRepositoryAndConfig(manifest, projectRoot, errors) {
-  if (typeof manifest.repository !== "string" || !repositoryPattern.test(manifest.repository)) {
-    errors.push("service.repository must be a GitHub owner/repository coordinate.");
+  const forge = forgeOf(manifest);
+  if (
+    typeof manifest.repository !== "string" ||
+    !repositoryPatternFor(forge).test(manifest.repository)
+  ) {
+    errors.push(repositoryMessage(forge));
   }
   if (
     validateExactKeys(
@@ -100,7 +116,16 @@ export function validateServiceManifestV3(manifest, projectRoot = process.cwd())
     "baseline",
     "cloudflare",
   ];
-  const optional = ["brand", "doppler", "template", "alchemy", "migrations", "frame", "access"];
+  const optional = [
+    "brand",
+    "doppler",
+    "template",
+    "alchemy",
+    "migrations",
+    "frame",
+    "access",
+    "forge",
+  ];
   const present = required.concat(optional.filter((key) => Object.hasOwn(manifest, key)));
   if (!validateExactKeys(manifest, present, "service", errors)) return errors;
 
@@ -115,6 +140,9 @@ export function validateServiceManifestV3(manifest, projectRoot = process.cwd())
   }
   if (!baselineLifecycles.includes(manifest.lifecycle)) {
     errors.push("service.lifecycle must be incubating, active, or deprecated.");
+  }
+  if (Object.hasOwn(manifest, "forge") && !FORGES.includes(manifest.forge)) {
+    errors.push("service.forge must be github or gitlab.");
   }
   if (validateExactKeys(manifest.baseline, ["version"], "service.baseline", errors)) {
     if (
@@ -522,24 +550,35 @@ export function parseServiceManifest(source) {
 
 /** Extracts an owner/repository coordinate from a GitHub origin without exposing credentials. */
 export function getGitHubRepositoryCoordinate(remoteUrl) {
-  let coordinate;
+  return getRepositoryCoordinate(remoteUrl, "github");
+}
 
-  if (remoteUrl.startsWith("git@github.com:")) {
-    coordinate = remoteUrl.slice("git@github.com:".length);
-  } else if (remoteUrl.startsWith("ssh://git@github.com/")) {
-    coordinate = remoteUrl.slice("ssh://git@github.com/".length);
+/**
+ * Extracts the repository coordinate from a git origin without exposing credentials. On github
+ * the host must be github.com; on gitlab any host is accepted (self-managed GitLab servers), and the
+ * path may nest groups: `git@host:group/project.git`, `ssh://git@host/group/project`,
+ * `https://host/group/project`.
+ */
+export function getRepositoryCoordinate(remoteUrl, forge = "github") {
+  let host;
+  let coordinate;
+  const scp = /^[A-Za-z0-9_.-]+@([A-Za-z0-9.-]+):(.+)$/.exec(remoteUrl);
+  if (scp && !remoteUrl.includes("://")) {
+    host = scp[1];
+    coordinate = scp[2];
   } else {
     try {
       const parsedUrl = new URL(remoteUrl);
-      if (parsedUrl.hostname.toLowerCase() !== "github.com") return undefined;
+      if (!["https:", "ssh:"].includes(parsedUrl.protocol)) return undefined;
+      host = parsedUrl.hostname;
       coordinate = parsedUrl.pathname.replace(/^\//, "");
     } catch {
       return undefined;
     }
   }
-
+  if (forge === "github" && host.toLowerCase() !== "github.com") return undefined;
   coordinate = coordinate.replace(/\.git$/i, "").replace(/\/$/, "");
-  return repositoryPattern.test(coordinate) ? coordinate : undefined;
+  return repositoryPatternFor(forge).test(coordinate) ? coordinate : undefined;
 }
 
 async function findServiceManifestPaths(directory) {
@@ -569,10 +608,7 @@ function getOriginRepositoryCoordinate(projectRoot) {
     return { coordinate: undefined, configured: false };
   }
 
-  return {
-    coordinate: getGitHubRepositoryCoordinate(remoteUrl),
-    configured: true,
-  };
+  return { remoteUrl, configured: true };
 }
 
 async function main() {
@@ -590,9 +626,7 @@ async function main() {
     return;
   }
 
-  if (origin.configured && !origin.coordinate) {
-    issues.push("Git origin must point to a GitHub repository.");
-  }
+  const origins = [];
 
   for (const manifestPath of manifestPaths) {
     const relativePath = relative(projectRoot, manifestPath);
@@ -637,14 +671,25 @@ async function main() {
       }
     }
 
-    if (
-      origin.coordinate &&
-      typeof manifest.repository === "string" &&
-      manifest.repository.toLowerCase() !== origin.coordinate.toLowerCase()
-    ) {
-      issues.push(
-        `${relativePath}: repository ${manifest.repository} does not match GitHub origin ${origin.coordinate}.`,
-      );
+    if (origin.configured) {
+      const forge = forgeOf(manifest);
+      const forgeName = forge === "gitlab" ? "GitLab" : "GitHub";
+      const coordinate = getRepositoryCoordinate(origin.remoteUrl, forge);
+      if (!coordinate) {
+        issues.push(
+          `${relativePath}: the git origin must point to a ${forgeName} repository (service.yaml forge: ${forge}).`,
+        );
+      } else {
+        origins.push(`${forgeName} origin ${coordinate}`);
+        if (
+          typeof manifest.repository === "string" &&
+          manifest.repository.toLowerCase() !== coordinate.toLowerCase()
+        ) {
+          issues.push(
+            `${relativePath}: repository ${manifest.repository} does not match ${forgeName} origin ${coordinate}.`,
+          );
+        }
+      }
     }
 
     if (typeof manifest.cloudflare?.configPath === "string") {
@@ -669,8 +714,8 @@ async function main() {
   }
 
   const originNote = origin.configured
-    ? `GitHub origin ${origin.coordinate} verified.`
-    : "No GitHub origin is configured; repository-coordinate matching was skipped.";
+    ? `${[...new Set(origins)].join(", ")} verified.`
+    : "No git origin is configured; repository-coordinate matching was skipped.";
   console.log(`Validated ${manifestPaths.length} service manifest(s). ${originNote}`);
 }
 

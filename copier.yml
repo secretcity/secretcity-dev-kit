@@ -1,5 +1,14 @@
 _min_copier_version: "9.19.1"
 _answers_file: .copier-answers.yml
+# The code host the copy lives on. It keeps that host's CI file only; `kit:init --forge` writes the
+# same value to service.yaml `forge`.
+forge:
+  type: str
+  help: Where will the app's repository live?
+  choices:
+    GitHub: github
+    GitLab: gitlab
+  default: github
 # Printed once, after the copy. Copier makes a folder, not a Git repository.
 _message_after_copy: |
   Your app is copied to {{ _copier_conf.dst_path }}. Next, run these one at a time:
@@ -7,7 +16,7 @@ _message_after_copy: |
     cd {{ _copier_conf.dst_path }}
     git init -b main
     vp install
-    vp run kit:init -- --id <slug> --repository <owner/repo> --name "<Display name>" --tile <letter>
+    vp run kit:init -- --id <slug> --repository <owner/repo> --name "<Display name>" --tile <letter> --forge {{ forge }}
     vp run ready
 
   The last command should pass on the untouched copy. Then read AGENTS.md and docs/first-deploy.md.
@@ -35,3 +44,6 @@ _exclude:
   - "**/dist"
   - .dev.vars
   - "**/.dev.vars"
+  # Each copy keeps the CI of its own code host.
+  - "{% if forge != 'github' %}.github{% endif %}"
+  - "{% if forge != 'gitlab' %}.gitlab-ci.yml{% endif %}"

@@ -121,3 +121,20 @@ test("--theme sets brand.theme, and a theme the copy already names is kept witho
   expect(service(parseIdentity(args), withTheme)).toContain("  theme: acme\n");
   expect(() => parseIdentity([...args, "--theme", "Acme"])).toThrow(/--theme/);
 });
+
+test("--forge gitlab writes service.yaml forge and takes a group/project path", () => {
+  const args = ["--id", "chores", "--name", "Chores", "--tile", "c"];
+  const identity = parseIdentity([
+    ...args,
+    "--repository",
+    "team/apps/chores",
+    "--forge",
+    "gitlab",
+  ]);
+  const service = Object.fromEntries(rewriteFiles(identity, files))["service.yaml"];
+  expect(service).toContain("repository: team/apps/chores\nforge: gitlab\n");
+  expect(() => parseIdentity([...args, "--repository", "team/apps/chores"])).toThrow(/GitHub/);
+  expect(() => parseIdentity([...args, "--repository", "a/b", "--forge", "svn"])).toThrow(
+    /--forge/,
+  );
+});

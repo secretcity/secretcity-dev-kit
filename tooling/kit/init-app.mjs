@@ -1,5 +1,5 @@
 // Gives a fresh copy of the kit its own identity, in one step, before anything is deployed.
-//   vp run kit:init -- --id chores --repository you/chores --name Chores --tile c [--app chores] [--family "you.dev"] [--theme secretcity]
+//   vp run kit:init -- --id chores --repository you/chores --name Chores --tile c [--app chores] [--family "you.dev"] [--theme secretcity] [--forge github|gitlab]
 //
 // Rewrites service.yaml (schema 3), package.json, the Worker and D1 names in apps/web/cloudflare.config.ts, the page title and
 // description in index.html, then regenerates the tokens of the theme (`--theme`, or the one service.yaml already names) and
@@ -19,6 +19,8 @@ const WORKER_CONFIG_PATH = "apps/web/cloudflare.config.ts";
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const APP_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const REPOSITORY = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9_.-]+$/;
+// GitLab nests projects in groups: group/subgroup/project.
+const GITLAB_REPOSITORY = /^[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?(?:\/[A-Za-z0-9_.-]+)+$/;
 
 /** Validates the options and returns the new identity. */
 export function parseIdentity(argv) {
@@ -32,6 +34,7 @@ export function parseIdentity(argv) {
       tile: { type: "string" },
       family: { type: "string" },
       theme: { type: "string" },
+      forge: { type: "string" },
       description: { type: "string" },
     },
     strict: true,
@@ -42,8 +45,16 @@ export function parseIdentity(argv) {
   if (values.app !== undefined && !APP_ID.test(values.app)) {
     problems.push("--app must be a lowercase kebab-case app id, e.g. chores");
   }
-  if (!values.repository || !REPOSITORY.test(values.repository)) {
-    problems.push("--repository must be a GitHub owner/repository coordinate");
+  if (values.forge !== undefined && !["github", "gitlab"].includes(values.forge)) {
+    problems.push("--forge must be github or gitlab");
+  }
+  const gitlab = values.forge === "gitlab";
+  if (!values.repository || !(gitlab ? GITLAB_REPOSITORY : REPOSITORY).test(values.repository)) {
+    problems.push(
+      gitlab
+        ? "--repository must be a GitLab group/project path"
+        : "--repository must be a GitHub owner/repository coordinate",
+    );
   }
   if (!values.name?.trim()) problems.push("--name must be the app's display name");
   if (!values.tile || !/^[a-z]$/.test(values.tile))
@@ -61,6 +72,7 @@ export function parseIdentity(argv) {
     tile: values.tile,
     family: values.family?.trim() ?? "",
     theme: values.theme,
+    forge: values.forge,
     description:
       values.description?.trim() ?? `${values.name.trim()}, built on Cloudflare Workers.`,
   };
@@ -85,6 +97,12 @@ export function rewriteFiles(identity, files) {
     .replace(/^repository: .+$/m, `repository: ${identity.repository}`)
     .replace(/^lifecycle: .+$/m, "lifecycle: incubating")
     .replace(/^brand:\n(?: {2}.+\n)+/m, `brand:\n${brandLines.join("\n")}\n`);
+  // The code host: github is the default and is written only when the copy already names a forge.
+  const forgedService = identity.forge
+    ? /^forge: .+$/m.test(service)
+      ? service.replace(/^forge: .+$/m, `forge: ${identity.forge}`)
+      : service.replace(/^(repository: .+\n)/m, `$1forge: ${identity.forge}\n`)
+    : service;
 
   const pkg = JSON.parse(files["package.json"]);
   pkg.name = identity.id;
@@ -101,7 +119,7 @@ export function rewriteFiles(identity, files) {
     );
 
   return [
-    ["service.yaml", service],
+    ["service.yaml", forgedService],
     ["package.json", `${JSON.stringify(pkg, null, 2)}\n`],
     [WORKER_CONFIG_PATH, workerConfig],
     ["apps/web/index.html", html],

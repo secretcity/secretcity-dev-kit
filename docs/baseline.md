@@ -33,10 +33,11 @@ schemaVersion: 3
 id: finance # Alchemy stack and state id. Never changes after the first deploy.
 app: finance # the app's short id: lowercase kebab-case.
 kind: web # web (has a UI) | service (headless Worker: ingest, MCP, workflows)
-repository: you/your-repo
+repository: you/your-repo # on GitLab a group path: team/apps/your-repo
+forge: github # optional: github (default) | gitlab, the code host; picks the CI file and the review CLI
 lifecycle: incubating # incubating | active | deprecated
 baseline: { version: 0.5.0 } # example: an app claims the release it conforms to
-brand: { name: Finance, tile: f } # web only
+brand: { name: Finance, tile: f, theme: secretcity } # web only; theme is optional (design-system.md, Themes)
 cloudflare: { configPath: apps/web/cloudflare.config.ts, deploymentOwner: workers-builds }
 doppler: { project: finance, config: dev } # optional (a secret manager is not required): names a project; never a value
 frame: # optional: the frame's settings (BL-304, BL-505); origins may be empty
@@ -56,6 +57,8 @@ alchemy: # optional: bindings whose resource another stack declares (BL-602)
 `alchemy.external` is a list of `{ binding, owner, reason? }`. `binding` is the name of a D1, R2, KV or Queue binding in `cloudflare.config.ts` whose resource is declared by another stack, `owner` names that stack, and `reason` is free text. The catalog validator checks the shape.
 
 `frame` holds the frame's settings. `assistant.origin` is the one origin the assistant panel frames: the same value reaches `AppFrame` (through `src/frame-settings.ts`, where the field is still called `dockOrigin`) and the Content Security Policy's `frame-src`, so the panel can only frame what the policy allows. `assistant.enabled`, when set, locks the panel on or off and becomes `ASSISTANT_ENABLED_IN_CODE` in `src/assistant-setting.ts`. The older `frame.dockOrigin` is still read in place of `frame.assistant`, never beside it. `atlasUrl` is where `AssetRef` links an asset's name. Both are empty until those services are deployed; the catalog validator checks the shape. In the kit `vp run frame:generate` writes the two files (`src/frame-settings.ts` and the `frame-src` in `public/_headers`); it is kit tooling and is not vendored, so an app in a monorepo edits the two files by hand and `baseline-check` holds them to `service.yaml`.
+
+`forge` names the code host. On `github` (the default) `repository` is `owner/repository` on github.com; on `gitlab` it is the project's group path on any GitLab server, and `catalog:validate` matches it against the git origin either way. The forge decides which CI file a copy keeps (`.github/workflows/ci.yml` or `.gitlab-ci.yml`, both running `vp run ready`), which CLI the `ship-change` skill uses (`gh` or `glab`) and where `vp run preview:status` reads the Workers Builds result. Nothing in the Worker depends on it.
 
 `id` and `app` differ only where a live stack id predates the naming rules (`agentic-inbox` → app `inbox`, `travel-agent` → app `travel`).
 
