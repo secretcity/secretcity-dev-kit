@@ -48,6 +48,19 @@ export const GENERATED_BLOCKS = {
   "docs/design-system.md": ["<!-- tokens:begin", "<!-- tokens:end -->"],
 };
 
+/** Files where only the lines brand:generate writes may differ: those lines are blanked first. */
+export const GENERATED_LINES = {
+  "apps/web/index.html": [
+    /<title>[^<]*<\/title>/,
+    /<meta\s+name="description"\s+content="[^"]*, built on Cloudflare Workers\."/,
+  ],
+};
+
+/** A document with every generated line pattern blanked. */
+export function withoutLines(text, patterns) {
+  return patterns.reduce((current, pattern) => current.replace(pattern, ""), text);
+}
+
 const startsWithAny = (path, prefixes) => prefixes.some((prefix) => path.startsWith(prefix));
 
 /** Validates kit-overlay.json and returns it with defaults. Throws on a malformed manifest. */
@@ -139,6 +152,17 @@ export function overlayProblems(changed, overlay, read) {
         continue;
       }
       problems.push({ path, reason: "changed outside its generated block" });
+      continue;
+    }
+    if (Object.hasOwn(GENERATED_LINES, path)) {
+      const lines = GENERATED_LINES[path];
+      if (
+        withoutLines(read(path, "core") ?? "", lines) ===
+        withoutLines(read(path, "copy") ?? "", lines)
+      ) {
+        continue;
+      }
+      problems.push({ path, reason: "changed beyond the lines brand:generate writes" });
       continue;
     }
     if (Object.hasOwn(overlay.values, path)) {

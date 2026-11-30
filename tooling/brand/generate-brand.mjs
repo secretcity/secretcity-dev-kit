@@ -163,6 +163,23 @@ export function icoFromPngs(images) {
   return Buffer.concat([header, ...entries, ...images.map(({ png }) => png)]);
 }
 
+const escapeHtml = (value) =>
+  value.replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
+
+/**
+ * index.html with the page title set to the app name, and the description too while it still has
+ * the default form `<name>, built on Cloudflare Workers.` (kit:init writes it); a description of
+ * your own is kept.
+ */
+export function pageWithName(html, name) {
+  return html
+    .replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(name)}</title>`)
+    .replace(
+      /(<meta\s+name="description"\s+content=")[^"]*, built on Cloudflare Workers\.(")/,
+      `$1${escapeHtml(name)}, built on Cloudflare Workers.$2`,
+    );
+}
+
 const png = (svg, size) =>
   Buffer.from(new Resvg(svg, { fitTo: { mode: "width", value: size } }).render().asPng());
 
@@ -219,7 +236,15 @@ export const APP_THEME_LABEL = ${JSON.stringify(brandTheme.label ?? brandTheme.i
 export const KIT_CREDIT: { label: string; href: string } | null = ${JSON.stringify(brand.credit === false ? null : (brand.credit ?? DEFAULT_CREDIT))};
 `;
   const pub = (path) => `apps/web/public/${path}`;
+  const page = (() => {
+    try {
+      return readFileSync(new URL("apps/web/index.html", root), "utf8");
+    } catch {
+      return undefined;
+    }
+  })();
   return [
+    ...(page === undefined ? [] : [["apps/web/index.html", pageWithName(page, brand.name), true]]),
     ["apps/web/src/brand.ts", brandModule, true],
     [pub("brand/mark-dark.svg"), markDark, true],
     [pub("brand/mark-light.svg"), markLight, true],

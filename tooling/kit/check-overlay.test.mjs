@@ -99,3 +99,14 @@ test("a commit for the kit must touch no copy file and carry no forbidden text",
   expect(problems).toHaveLength(3);
   expect(problems[2]).toMatch(/git\.acme\.internal/);
 });
+
+test("index.html may differ in the title and default description brand:generate writes", () => {
+  const page = (title, extra = "") =>
+    `<meta name="description" content="${title}, built on Cloudflare Workers." />${extra}<title>${title}</title>`;
+  const read = (copy) =>
+    files({ "apps/web/index.html": page("Kit") }, { "apps/web/index.html": copy });
+  expect(overlayProblems(["apps/web/index.html"], overlay, read(page("Acme kit")))).toEqual([]);
+  expect(
+    overlayProblems(["apps/web/index.html"], overlay, read(page("Acme kit", "<script></script>"))),
+  ).toHaveLength(1);
+});

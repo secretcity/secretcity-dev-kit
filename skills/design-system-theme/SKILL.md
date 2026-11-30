@@ -21,7 +21,7 @@ Colour values live in the selected theme's `tokens.json`, `packages/ui/themes/<b
 ## Change the name or tile
 
 1. Edit `service.yaml` `brand`: `name` is the display name, `tile` is one lowercase letter, `family` is the brand family.
-2. Run `vp run brand:generate`. It draws the tile, favicons, app icons and web manifest from the bundled Inter font.
+2. Run `vp run brand:generate`. It draws the tile, favicons, app icons and web manifest from the bundled Inter font (or the theme's `brand.mjs`), and sets the page title in `apps/web/index.html` to the app name.
 3. Run `vp run brand:check`. It fails when the SVGs or the manifest are stale.
 
 A new app gets its identity in one step with `vp run kit:init` (see the `new-app` skill).

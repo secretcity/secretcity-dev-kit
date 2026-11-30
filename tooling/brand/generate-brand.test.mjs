@@ -2,6 +2,7 @@ import { expect, test } from "vite-plus/test";
 import {
   icoFromPngs,
   loadBrandTheme,
+  pageWithName,
   readBrand,
   renderBrandAssets,
   tileGlyphs,
@@ -72,4 +73,15 @@ test("a theme's brand hooks draw the tile, the icons and the manifest colours", 
   expect(assets["apps/web/public/brand/mark-light.svg"]).toContain('data-variant="light"');
   expect(assets["apps/web/public/favicon.svg"]).toContain("<rect");
   expect(JSON.parse(assets["apps/web/public/site.webmanifest"]).theme_color).toBe("#111111");
+});
+
+test("the page title follows the app name, and a default description does too", () => {
+  const page = (title, description) =>
+    `<head><meta name="description" content="${description}" /><title>${title}</title></head>`;
+  expect(pageWithName(page("Kit", "Kit, built on Cloudflare Workers."), "Chores & co")).toBe(
+    page("Chores &#38; co", "Chores &#38; co, built on Cloudflare Workers."),
+  );
+  expect(pageWithName(page("Kit", "Our own words."), "Chores")).toBe(
+    page("Chores", "Our own words."),
+  );
 });
