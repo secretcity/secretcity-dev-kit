@@ -426,3 +426,9 @@ describe("the One-time PIN login method", () => {
     expect(unreadable.problem).toMatch(/HTTP 403/);
   });
 });
+
+test("with One-time PIN, an account that allows sign-in through WARP is refused", () => {
+  expect(warpBypassProblem({ allow_authenticate_via_warp: true })).toMatch(/WARP/);
+  expect(warpBypassProblem({ allow_authenticate_via_warp: false })).toBeUndefined();
+  expect(warpBypassProblem({})).toBeUndefined();
+});
