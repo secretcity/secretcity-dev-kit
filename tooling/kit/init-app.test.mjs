@@ -152,3 +152,14 @@ test("other brand keys the copy sets, such as credit, are kept", () => {
     "  tile: c\n  credit:\n    label: Built with our kit\n    href: https://example.com/kit\n",
   );
 });
+
+test("the Worker test's example hostname follows the stack id", () => {
+  const args = ["--id", "chores", "--repository", "you/chores", "--name", "Chores", "--tile", "c"];
+  const out = Object.fromEntries(
+    rewriteFiles(parseIdentity(args), {
+      ...files,
+      "apps/web/worker/entry.test.ts": 'const url = "https://secretcity-dev-kit.example/api";\n',
+    }),
+  );
+  expect(out["apps/web/worker/entry.test.ts"]).toBe('const url = "https://chores.example/api";\n');
+});

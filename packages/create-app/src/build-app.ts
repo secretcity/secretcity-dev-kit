@@ -411,5 +411,6 @@ export function buildApp(
       "worker/entry.test.ts",
     ),
   );
+
   return { text, binary };
 }

@@ -15,6 +15,8 @@ const write = (path, contents) => writeFileSync(new URL(path, root), contents);
 
 /** The Worker configuration `kit:init` renames resources in. */
 const WORKER_CONFIG_PATH = "apps/web/cloudflare.config.ts";
+/** The Worker test whose example hostname carries the stack id. */
+const ENTRY_TEST_PATH = "apps/web/worker/entry.test.ts";
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const APP_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -126,7 +128,15 @@ export function rewriteFiles(identity, files) {
       `$1${escapeHtml(identity.description)}$2`,
     );
 
+  const renamed = [];
+  if (files[ENTRY_TEST_PATH] !== undefined) {
+    renamed.push([
+      ENTRY_TEST_PATH,
+      files[ENTRY_TEST_PATH].replaceAll(`${previousId}.example`, `${identity.id}.example`),
+    ]);
+  }
   return [
+    ...renamed,
     ["service.yaml", forgedService],
     ["package.json", `${JSON.stringify(pkg, null, 2)}\n`],
     [WORKER_CONFIG_PATH, workerConfig],
@@ -142,7 +152,13 @@ function run() {
   // `vp run kit:init -- --id …` passes the `--` separator through; drop it.
   const argv = process.argv.slice(2);
   const identity = parseIdentity(argv[0] === "--" ? argv.slice(1) : argv);
-  const paths = ["service.yaml", "package.json", WORKER_CONFIG_PATH, "apps/web/index.html"];
+  const paths = [
+    "service.yaml",
+    "package.json",
+    WORKER_CONFIG_PATH,
+    "apps/web/index.html",
+    ENTRY_TEST_PATH,
+  ];
   const files = Object.fromEntries(paths.map((path) => [path, read(path)]));
   for (const [path, contents] of rewriteFiles(identity, files)) write(path, contents);
   // Lay the rewritten files out the way `vp check` expects.

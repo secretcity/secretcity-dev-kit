@@ -22,6 +22,10 @@ Seams for copies of the kit that carry their own theme, code host and sign-in: a
 - The secretcity tokens moved from `packages/ui/design-system/tokens.json` to `packages/ui/themes/secretcity/tokens.json`; the package export `@secretcity/ui/design-system/tokens.json` is now `@secretcity/ui/themes/<id>/tokens.json`. Generated files say they come from the theme.
 - A failed Alchemy state read stops the deploy; it is no longer taken for an empty state.
 
+### Fixed
+
+- An app made with `vp run kit:init` passes `vp run ready`: `kit:init` renames the Worker test's example hostname with the stack id, `create-app` reads the template's own ids, name and family instead of the kit's, the frame-settings test reads the app id from `service.yaml`, and `brand:generate` keeps the page title and default description in step with `brand.name`.
+
 ### Migrating an app on 1.0.0
 
 1. On a clean branch, `copier update --vcs-ref v1.1.0`, and answer the new `forge` question (github unless the repository is on GitLab).
