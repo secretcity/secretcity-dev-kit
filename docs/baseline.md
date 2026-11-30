@@ -1,4 +1,4 @@
-# The secretcity baseline (1.0.0)
+# The secretcity baseline (1.1.0)
 
 The baseline is the contract every secretcity.dev app keeps: signed in by Access, given its roles by the sign-in lists in `service.yaml`, built and delivered the same way, and dressed in the secretcity.dev design system. This repository (`secretcity/secretcity-dev-kit`) is the only source of truth for it. Apps take it by release tag; nothing in an app may redefine what the baseline defines.
 
@@ -6,7 +6,7 @@ A conforming app passes `baseline-check` (rules below, ids `BL-*`). The kit's ow
 
 ## Versioning
 
-- **Baseline version** (semver, this repo's tag): `1.0.0`. Minor releases add rules or fields; a rule only becomes an error one minor release after it ships as a warning (BL-205 is an error at once for apps that claim 0.6.0, because it closes a privilege gap). A patch release fixes defects only: apps keep claiming the minor they conform to and a monorepo pins the patch tag in its lock.
+- **Baseline version** (semver, this repo's tag): `1.1.0`. Minor releases add rules or fields; a rule only becomes an error one minor release after it ships as a warning (BL-205 is an error at once for apps that claim 0.6.0, because it closes a privilege gap). A patch release fixes defects only: apps keep claiming the minor they conform to and a monorepo pins the patch tag in its lock.
 - Each app records the baseline it conforms to in `service.yaml` (`baseline.version`). A monorepo that vendors the baseline packages pins them by tag in its own lock file.
 
 ## What ships

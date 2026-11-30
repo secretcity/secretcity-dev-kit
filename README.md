@@ -76,7 +76,7 @@ Read next: [first deploy](docs/first-deploy.md), [architecture](docs/architectur
 
 ## Releases and docs
 
-The current release is **1.0.0**. Every release, what it contains and its migration steps are in the [CHANGELOG](CHANGELOG.md). Apps claim the minor they conform to in `service.yaml` `baseline.version`.
+The current release is **1.1.0** (tag `v1.1.0`, 30 November 2026). Every release, what it contains and its migration steps are in the [CHANGELOG](CHANGELOG.md). Apps claim the minor they conform to in `service.yaml` `baseline.version`.
 
 | Doc                                                                                    | Read it for                                                               |
 | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
@@ -86,6 +86,7 @@ The current release is **1.0.0**. Every release, what it contains and its migrat
 | [`docs/architecture.md`](docs/architecture.md), [`docs/delivery.md`](docs/delivery.md) | Who owns which resource; Previews, promotion, secrets                     |
 | [`docs/design-system.md`](docs/design-system.md), [`docs/kumo.md`](docs/kumo.md)       | Look and feel; Kumo overrides                                             |
 | [`docs/assistant.md`](docs/assistant.md)                                               | The optional assistant panel                                              |
+| [`docs/overlay.md`](docs/overlay.md)                                                   | A copy of the kit with its own theme and defaults (an overlay)            |
 | [`skills/`](skills)                                                                    | Task skills for agents                                                    |
 | [`docs/how-we-work.md`](docs/how-we-work.md)                                           | How changes are made                                                      |
 
