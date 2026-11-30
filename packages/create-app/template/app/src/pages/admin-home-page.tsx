@@ -2,6 +2,7 @@ import { KindBadge } from "@secretcity/ui";
 import { AppLinkButton } from "../lib/router-link.tsx";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { ArrowRight, ChatCircleDots, Palette, UsersThree } from "@phosphor-icons/react";
+import { APP_THEME_LABEL } from "../brand.ts";
 
 /** Renders links to the base's user and theme administration screens. */
 export function AdminHomePage() {
@@ -27,7 +28,7 @@ export function AdminHomePage() {
           href="/admin/theme"
           icon={<Palette size={22} />}
           title="Theme and title"
-          description="Choose the secretcity brand theme or the secondary Kumo theme and set the application title."
+          description={`Choose the ${APP_THEME_LABEL} theme or the secondary Kumo theme and set the application title.`}
         />
         <AdminLinkCard
           href="/admin/assistant"

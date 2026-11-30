@@ -12,7 +12,7 @@ import { Input } from "@cloudflare/kumo/components/input";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { Select } from "@cloudflare/kumo/components/select";
 import { Switch } from "@cloudflare/kumo/components/switch";
-import { APP_NAME } from "../brand.ts";
+import { APP_NAME, APP_THEME_LABEL } from "../brand.ts";
 import { Table } from "@cloudflare/kumo/components/table";
 
 /** Shows common Kumo action, status, form, and data-table components. */
@@ -63,7 +63,7 @@ export function KumoComponentsPage() {
           <Select
             label="Theme preset"
             value="secretcity"
-            items={{ secretcity: "secretcity brand", kumo: "Kumo" }}
+            items={{ secretcity: `${APP_THEME_LABEL} theme`, kumo: "Kumo" }}
             onValueChange={() => undefined}
           />
           <Switch checked={false} onCheckedChange={() => undefined} label="Enable sample option" />
@@ -96,7 +96,7 @@ export function KumoComponentsPage() {
               </Table.Row>
               <Table.Row>
                 <Table.Cell className="font-medium text-ink">Theme settings</Table.Cell>
-                <Table.Cell>Application title and secretcity or Kumo appearance</Table.Cell>
+                <Table.Cell>Application title and {APP_THEME_LABEL} or Kumo appearance</Table.Cell>
                 <Table.Cell>
                   <KindBadge>D1-backed</KindBadge>
                 </Table.Cell>

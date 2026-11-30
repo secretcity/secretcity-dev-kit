@@ -12,6 +12,7 @@ import {
 } from "../lib/app-settings.ts";
 import { ApplicationBrand, InfoBadge, KindBadge } from "@secretcity/ui";
 import { APP_FAMILY, APP_NAME } from "../brand.ts";
+import { APP_THEME_LABEL } from "../brand.ts";
 
 /** The tabs of the theme page; the route keeps the current one in its `tab` search parameter. */
 export const ADMIN_THEME_TABS = ["branding", "preset"] as const;
@@ -79,8 +80,8 @@ export function AdminThemePage({
           Application branding and theme
         </h2>
         <p className="max-w-2xl text-sm leading-6 text-ink-muted">
-          Set the app title and logo, then choose the secretcity brand or the secondary Kumo theme.
-          Personal color mode is available from the profile menu.
+          Set the app title and logo, then choose the {APP_THEME_LABEL} theme or the secondary Kumo
+          theme. Personal color mode is available from the profile menu.
         </p>
       </section>
 
@@ -123,7 +124,7 @@ export function AdminThemePage({
               <Select
                 label="Application theme"
                 value={draft.themePreset}
-                items={{ secretcity: "secretcity brand", kumo: "Kumo" }}
+                items={{ secretcity: `${APP_THEME_LABEL} theme`, kumo: "Kumo" }}
                 onValueChange={(value) => {
                   if (typeof value !== "string") return;
                   const themePreset = APP_THEME_PRESETS.find((preset) => preset === value);
@@ -162,7 +163,7 @@ export function AdminThemePage({
               wrapperClassName="max-w-full"
             />
             <p className="text-sm text-ink-muted">
-              {draft.themePreset === "secretcity" ? "secretcity brand theme" : "Kumo theme"}
+              {draft.themePreset === "secretcity" ? `${APP_THEME_LABEL} theme` : "Kumo theme"}
             </p>
           </div>
           <p className="text-xs text-ink-muted">

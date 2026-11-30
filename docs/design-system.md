@@ -622,4 +622,5 @@ A theme is one folder, `packages/ui/themes/<id>/`, and `service.yaml` `brand.the
 
 - `data-theme="secretcity"` is the technical id of the kit's preset whichever theme fills it; `kumo` stays the unthemed preset. Nothing a person sees says secretcity under another theme.
 - Every theme folder is held to the accessibility floor: `token-contrast.test.ts` runs the contrast pairs and badge looks for each one, in both modes.
+- `tokens.json` `label` is the theme's name as people read it; `brand:generate` writes it to `APP_THEME_LABEL` in `apps/web/src/brand.ts`, and the admin theme switch and the Kumo pages show it. `service.yaml` `brand.credit` (`{ label, href }`, or `false` for none) is the footer credit, written to `KIT_CREDIT`; left out, the footer credits the secretcity dev kit.
 - To switch theme: set `brand.theme`, run `vp run tokens:generate` and `vp run brand:generate`, then `vp run ready`. `vp run kit:init -- --theme <id>` does the same for a new app.

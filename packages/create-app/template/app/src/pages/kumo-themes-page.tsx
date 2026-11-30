@@ -1,6 +1,7 @@
 import { InfoBadge } from "@secretcity/ui";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { APP_COLOR_MODES, APP_THEME_PRESETS } from "../lib/app-settings.ts";
+import { APP_THEME_LABEL } from "../brand.ts";
 
 const semanticColorTokens = [
   { label: "Canvas", token: "--color-kumo-canvas" },
@@ -24,8 +25,8 @@ export function KumoThemesPage() {
           Themes and semantic tokens
         </h2>
         <p className="max-w-3xl text-sm leading-6 text-ink-muted">
-          The secretcity theme is the default brand; Kumo remains available as a secondary visual
-          option. Pair either theme with system, light, or dark mode and use semantic tokens.
+          The {APP_THEME_LABEL} theme is the default brand; Kumo remains available as a secondary
+          visual option. Pair either theme with system, light, or dark mode and use semantic tokens.
         </p>
       </section>
 
@@ -43,7 +44,7 @@ export function KumoThemesPage() {
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <h4 className="font-medium text-ink">
-                      {preset === "secretcity" ? "secretcity brand" : "Kumo"}
+                      {preset === "secretcity" ? `${APP_THEME_LABEL} theme` : "Kumo"}
                     </h4>
                     <p className="mt-1 text-xs text-ink-muted">{mode} color mode</p>
                   </div>
@@ -81,7 +82,7 @@ export function KumoThemesPage() {
         </p>
         <pre className="overflow-x-auto rounded-none bg-surface-raised p-4 text-xs text-ink">
           <code>{`<html data-theme="secretcity" data-mode="dark">
-  <!-- Kumo components use secretcity semantic color tokens. -->
+  <!-- Kumo components use the theme's semantic color tokens. -->
 </html>`}</code>
         </pre>
       </LayerCard>

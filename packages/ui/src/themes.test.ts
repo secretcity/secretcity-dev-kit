@@ -14,6 +14,10 @@ describe.each(themeIds())("the %s theme folder", (theme) => {
   const tokens = readThemeTokens(theme);
   const dir = new URL(`../themes/${theme}/`, import.meta.url);
 
+  test("has a label, the name labels such as the admin theme switch show", () => {
+    expect(typeof tokens.label === "string" && tokens.label.trim() !== "").toBe(true);
+  });
+
   test("defines every colour token the kit's theme defines", () => {
     const missing = names(kit.color.tokens).filter(
       (name) => !names(tokens.color.tokens).includes(name),

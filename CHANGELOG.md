@@ -14,6 +14,7 @@ Seams for copies of the kit that carry their own theme, code host and sign-in: a
 - **Address domains.** `access.emailDomains` lets Access admit whole address domains; the Worker still admits only the listed addresses.
 - **Where state lives.** `alchemy.stateStore` gives an app its own store Worker (`workerName`, `domain`), or `backend: local` keeps the state in the ignored `.alchemy/state/` for an account where Access fronts every hostname.
 - **The app's own hostname.** `cloudflare.domain` attaches a hostname to the Worker as a custom domain, behind the same Access application, after the apply that puts Access in front of it.
+- **Theme label and footer credit.** A theme's `tokens.json` carries a `label`, which the admin theme switch and the Kumo pages show in place of "secretcity", and `service.yaml` `brand.credit` (`{ label, href }` or `false`) sets the footer credit. Both are written to `apps/web/src/brand.ts`.
 - **Overlays.** `vp run kit:overlay-check` (part of `ready`) fails when a copy with a `kit-overlay.json` changes a kit file, and `--outgoing <commit>` says whether a commit is safe to send to the kit. Agents read `AGENTS.overlay.md` when it exists.
 
 ### Changed
@@ -25,9 +26,10 @@ Seams for copies of the kit that carry their own theme, code host and sign-in: a
 
 1. On a clean branch, `copier update --vcs-ref v1.1.0`, and answer the new `forge` question (github unless the repository is on GitLab).
 2. If you edited `packages/ui/design-system/tokens.json`, move your file to `packages/ui/themes/<your id>/tokens.json`, add a `README.md` there with a `## Marks` section, set `service.yaml` `brand.theme: <your id>`, and move any rules you added to the kit's theme or override stylesheets into the theme's `theme.css`. Otherwise do nothing: the default theme is the one you had.
-3. Add `@import "@secretcity/ui/theme-extension.css";` after the other `@secretcity/ui` imports in `apps/web/src/style.css` if the update did not.
-4. Set `baseline.version: 1.1.0`, then run `vp run tokens:generate`, `vp run brand:generate`, `vp run baseline:sync-migrations` and `vp run ready`.
-5. The new `service.yaml` fields are optional; an app that leaves them out deploys as it did on 1.0.0.
+3. A theme folder of your own also needs a `label` in its `tokens.json`.
+4. Add `@import "@secretcity/ui/theme-extension.css";` after the other `@secretcity/ui` imports in `apps/web/src/style.css` if the update did not.
+5. Set `baseline.version: 1.1.0`, then run `vp run tokens:generate`, `vp run brand:generate`, `vp run baseline:sync-migrations` and `vp run ready`.
+6. The new `service.yaml` fields are optional; an app that leaves them out deploys as it did on 1.0.0.
 
 ## 1.0.0 (2026-11-28)
 

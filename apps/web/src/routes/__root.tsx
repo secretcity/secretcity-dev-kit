@@ -8,7 +8,7 @@ import {
   SiteFrame,
   nameToShow,
 } from "@secretcity/ui";
-import { APP_FAMILY } from "../brand.ts";
+import { APP_FAMILY, KIT_CREDIT } from "../brand.ts";
 import { FRAME_SETTINGS } from "../frame-settings.ts";
 import { resolveAppAppearance } from "../lib/app-appearance.ts";
 import { AppStateProvider, useAppState } from "../lib/app-state.tsx";
@@ -50,16 +50,18 @@ function usePageMeta(): PageMeta {
   });
 }
 
-const KIT_LINK = (
+// The footer credit comes from service.yaml `brand.credit` (generated into brand.ts); none when it
+// is false.
+const KIT_LINK = KIT_CREDIT ? (
   <a
     className="text-ink underline decoration-line-strong underline-offset-[3px] hover:decoration-ink"
-    href="https://github.com/secretcity/secretcity-dev-kit"
+    href={KIT_CREDIT.href}
     rel="noopener noreferrer"
     target="_blank"
   >
-    Built with the secretcity dev kit
+    {KIT_CREDIT.label}
   </a>
-);
+) : undefined;
 
 /**
  * Renders the frame around the matched page. App pages get `AppFrame`: the left rail's grouped
@@ -153,7 +155,7 @@ function Layout() {
       currentPath={pathname}
       isAdmin={profile?.role === "admin"}
       pageTitle={page.title}
-      footerItems={[{ key: "kit", content: KIT_LINK }]}
+      footerItems={KIT_LINK ? [{ key: "kit", content: KIT_LINK }] : []}
       primaryNav={primaryNavigation}
       renderLink={renderRouterLink}
       settings={FRAME_SETTINGS}

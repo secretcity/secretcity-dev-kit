@@ -52,8 +52,14 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
 }
 
-/** `src/brand.ts`, written as tooling/brand/generate-brand.mjs writes it. */
-export function brandModule(identity: AppIdentity): string {
+/**
+ * `src/brand.ts`, written as tooling/brand/generate-brand.mjs writes it. The theme label and the
+ * footer credit are the template's own (the kit's theme and credit), kept from its brand.ts.
+ */
+export function brandModule(identity: AppIdentity, templateBrand = ""): string {
+  const familyLine = templateBrand.indexOf("export const APP_FAMILY");
+  const afterFamily =
+    familyLine === -1 ? "" : templateBrand.slice(templateBrand.indexOf("\n", familyLine) + 1);
   return `// Generated from service.yaml \`brand\` by tooling/brand/generate-brand.mjs. Do not edit.
 
 /** The app's display name, shown beside the tile in the app chrome. */
@@ -64,7 +70,7 @@ export const APP_TILE = ${JSON.stringify(identity.tile)};
 
 /** The family of apps this one belongs to, shown under the app name. Empty to hide the line. */
 export const APP_FAMILY = ${JSON.stringify(BRAND_FAMILY)};
-`;
+${afterFamily}`;
 }
 
 /** `service.yaml`: the kit's identity record with this app's identity. */
@@ -326,7 +332,7 @@ export function buildApp(
 
   text.set("package.json", packageJson(identity, textOf(template, "package.json")));
   text.set(".gitignore", textOf(template, ".gitignore") + GITIGNORE_BASELINE_STATE);
-  text.set("src/brand.ts", brandModule(identity));
+  text.set("src/brand.ts", brandModule(identity, textOf(template, "src/brand.ts")));
   // The frame settings carry the app's id; the dock origin and the asset register address start empty.
   text.set(
     "src/frame-settings.ts",

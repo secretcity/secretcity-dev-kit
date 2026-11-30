@@ -28,6 +28,12 @@ const TILE = 64;
 const BRAND_RED = "#eb0a00";
 const INK = { black: "#000000", white: "#ffffff" };
 
+/** The footer credit when service.yaml `brand.credit` is left out; `false` hides it. */
+export const DEFAULT_CREDIT = {
+  label: "Built with the secretcity dev kit",
+  href: "https://github.com/secretcity/secretcity-dev-kit",
+};
+
 /** Reads and validates the `brand` block of service.yaml. */
 export function readBrand(source = readFileSync(new URL("service.yaml", root), "utf8")) {
   const manifest = parseDocument(source, { uniqueKeys: true }).toJS();
@@ -46,11 +52,24 @@ export function readBrand(source = readFileSync(new URL("service.yaml", root), "
       "service.yaml brand.family, when set, must be the family name shown under the app name.",
     );
   }
+  const credit = brand.credit ?? DEFAULT_CREDIT;
+  if (
+    credit !== false &&
+    (typeof credit?.label !== "string" ||
+      credit.label.trim() === "" ||
+      typeof credit?.href !== "string" ||
+      !/^https:\/\/[^\s"<>]+$/.test(credit.href))
+  ) {
+    throw new Error(
+      "service.yaml brand.credit, when set, must be false or { label, href } with an https address.",
+    );
+  }
   return {
     name: brand.name.trim(),
     tile: brand.tile,
     family: brand.family?.trim() ?? "",
     theme: readThemeId(source),
+    credit: credit === false ? false : { label: credit.label.trim(), href: credit.href },
   };
 }
 
@@ -58,7 +77,9 @@ export function readBrand(source = readFileSync(new URL("service.yaml", root), "
 export async function loadBrandTheme(themeId) {
   const theme = readTheme(themeId);
   const hooks = theme.brandModule ? (await import(theme.brandModule.href)).default : {};
-  return { id: theme.id, tokens: theme.tokens, hooks: hooks ?? {} };
+  const label = typeof theme.tokens.label === "string" ? theme.tokens.label.trim() : "";
+  if (label === "") throw new Error(`Theme "${theme.id}": tokens.json needs a "label", its name.`);
+  return { id: theme.id, label, tokens: theme.tokens, hooks: hooks ?? {} };
 }
 
 /** Lays out `<letter>.` from Inter at weight 800 and returns its outline paths and bounds. */
@@ -190,6 +211,12 @@ export const APP_TILE = ${JSON.stringify(brand.tile)};
 
 /** The family of apps this one belongs to, shown under the app name. Empty to hide the line. */
 export const APP_FAMILY = ${JSON.stringify(brand.family)};
+
+/** The name of the theme service.yaml \`brand.theme\` picks, for labels such as the admin theme switch. */
+export const APP_THEME_LABEL = ${JSON.stringify(brandTheme.label ?? brandTheme.id)};
+
+/** The footer credit (service.yaml \`brand.credit\`), or \`null\` when the app shows none. */
+export const KIT_CREDIT: { label: string; href: string } | null = ${JSON.stringify(brand.credit === false ? null : (brand.credit ?? DEFAULT_CREDIT))};
 `;
   const pub = (path) => `apps/web/public/${path}`;
   return [

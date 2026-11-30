@@ -209,12 +209,27 @@ const themeIdPattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
 function validateBrand(manifest, errors, projectRoot) {
   const brandKeys = ["name", "tile"].concat(
-    ["family", "theme"].filter(
+    ["family", "theme", "credit"].filter(
       (key) =>
         manifest.brand && typeof manifest.brand === "object" && Object.hasOwn(manifest.brand, key),
     ),
   );
   if (validateExactKeys(manifest.brand, brandKeys, "service.brand", errors)) {
+    if (Object.hasOwn(manifest.brand, "credit")) {
+      const credit = manifest.brand.credit;
+      const valid =
+        credit === false ||
+        (credit !== null &&
+          typeof credit === "object" &&
+          typeof credit.label === "string" &&
+          credit.label.trim() !== "" &&
+          typeof credit.href === "string" &&
+          /^https:\/\/[^\s"<>]+$/.test(credit.href) &&
+          Object.keys(credit).every((key) => ["label", "href"].includes(key)));
+      if (!valid) {
+        errors.push("service.brand.credit must be false or { label, href } with an https address.");
+      }
+    }
     if (Object.hasOwn(manifest.brand, "theme")) {
       const theme = manifest.brand.theme;
       if (typeof theme !== "string" || !themeIdPattern.test(theme)) {

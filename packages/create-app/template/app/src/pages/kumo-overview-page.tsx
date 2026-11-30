@@ -3,6 +3,7 @@ import { AppLinkButton } from "../lib/router-link.tsx";
 import { Grid, GridItem } from "@cloudflare/kumo/components/grid";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { ArrowRight } from "@phosphor-icons/react";
+import { APP_THEME_LABEL } from "../brand.ts";
 
 const referencePages = [
   {
@@ -26,7 +27,7 @@ const referencePages = [
   {
     href: "/kumo/themes",
     title: "Themes",
-    description: "secretcity and Kumo themes, light and dark modes, and semantic tokens.",
+    description: `${APP_THEME_LABEL} and Kumo themes, light and dark modes, and semantic tokens.`,
     tag: "Appearance",
   },
   {

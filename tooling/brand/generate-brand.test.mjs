@@ -14,7 +14,15 @@ test("the brand block needs a display name and one lowercase tile letter", () =>
     tile: "c",
     family: "",
     theme: "secretcity",
+    credit: {
+      label: "Built with the secretcity dev kit",
+      href: "https://github.com/secretcity/secretcity-dev-kit",
+    },
   });
+  expect(readBrand("brand:\n  name: Chores\n  tile: c\n  credit: false\n").credit).toBe(false);
+  expect(() =>
+    readBrand("brand:\n  name: Chores\n  tile: c\n  credit: { label: Hi, href: http://x }\n"),
+  ).toThrow(/https/);
   expect(readBrand("brand:\n  name: Chores\n  tile: c\n  theme: acme\n").theme).toBe("acme");
   expect(() => readBrand("brand:\n  name: Chores\n  tile: C\n")).toThrow(/one lowercase letter/);
   expect(() => readBrand("brand:\n  tile: c\n")).toThrow(/display name/);
