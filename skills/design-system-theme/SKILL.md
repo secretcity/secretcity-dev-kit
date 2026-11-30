@@ -35,7 +35,7 @@ A new app gets its identity in one step with `vp run kit:init` (see the `new-app
 
 ## Make it your own brand
 
-The code is MIT licensed. The secretcity.dev brand is not: [`NOTICE.md`](../../NOTICE.md) reserves the name `secretcity.dev`, its wordmark and `s.` mark, and the `a.` tile and icons that this repository's own `brand:generate` run produced.
+The code is MIT licensed. The secretcity.dev brand is not: [`NOTICE.md`](https://github.com/secretcity/secretcity-dev-kit/blob/main/NOTICE.md) reserves the name `secretcity.dev`, its wordmark and `s.` mark, and the `a.` tile and icons that this repository's own `brand:generate` run produced.
 
 1. Add your own theme folder, as above.
 2. Set `brand.family` in `service.yaml` to your own name, and pick your own `name` and `tile`.

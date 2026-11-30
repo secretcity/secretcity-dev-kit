@@ -23,8 +23,10 @@ test("the kit's own files match its service.yaml", () => {
 });
 
 test("the kit ships with no dock origin, and its policy is the baseline policy unchanged", () => {
+  // The app id is the copy's own after kit:init; the kit's is `kit`.
+  const appId = /^app: (.+)$/m.exec(read("service.yaml"))?.[1]?.trim();
   expect(readFrameSettings(read("service.yaml"))).toEqual({
-    appId: "kit",
+    appId,
     atlasUrl: "",
     dockOrigin: "",
     assistantEnabled: null,
