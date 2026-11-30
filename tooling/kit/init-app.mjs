@@ -1,8 +1,9 @@
 // Gives a fresh copy of the kit its own identity, in one step, before anything is deployed.
-//   vp run kit:init -- --id chores --repository you/chores --name Chores --tile c [--app chores] [--family "you.dev"]
+//   vp run kit:init -- --id chores --repository you/chores --name Chores --tile c [--app chores] [--family "you.dev"] [--theme secretcity]
 //
 // Rewrites service.yaml (schema 3), package.json, the Worker and D1 names in apps/web/cloudflare.config.ts, the page title and
-// description in index.html, then regenerates the brand tile. Run it once, then `vp run ready`.
+// description in index.html, then regenerates the tokens of the theme (`--theme`, or the one service.yaml already names) and
+// the brand tile. Run it once, then `vp run ready`.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -30,6 +31,7 @@ export function parseIdentity(argv) {
       name: { type: "string" },
       tile: { type: "string" },
       family: { type: "string" },
+      theme: { type: "string" },
       description: { type: "string" },
     },
     strict: true,
@@ -46,6 +48,9 @@ export function parseIdentity(argv) {
   if (!values.name?.trim()) problems.push("--name must be the app's display name");
   if (!values.tile || !/^[a-z]$/.test(values.tile))
     problems.push("--tile must be one lowercase letter");
+  if (values.theme !== undefined && !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(values.theme)) {
+    problems.push("--theme must be a theme folder name under packages/ui/themes, e.g. secretcity");
+  }
   if (problems.length > 0) throw new Error(`kit:init: ${problems.join("; ")}.`);
   return {
     id: values.id,
@@ -55,6 +60,7 @@ export function parseIdentity(argv) {
     name: values.name.trim(),
     tile: values.tile,
     family: values.family?.trim() ?? "",
+    theme: values.theme,
     description:
       values.description?.trim() ?? `${values.name.trim()}, built on Cloudflare Workers.`,
   };
@@ -69,6 +75,10 @@ export function rewriteFiles(identity, files) {
 
   const brandLines = [`  name: ${yamlString(identity.name)}`, `  tile: ${identity.tile}`];
   if (identity.family) brandLines.push(`  family: ${yamlString(identity.family)}`);
+  // Keep the theme a copy of the kit already names (a kit with its own default theme) unless asked.
+  const brandBlock = /^brand:\n((?: {2}.+\n)+)/m.exec(files["service.yaml"])?.[1] ?? "";
+  const theme = identity.theme ?? /^ {2}theme: (.+)$/m.exec(brandBlock)?.[1]?.trim();
+  if (theme) brandLines.push(`  theme: ${theme}`);
   const service = files["service.yaml"]
     .replace(/^id: .+$/m, `id: ${identity.id}`)
     .replace(/^app: .+$/m, `app: ${identity.app}`)
@@ -111,6 +121,11 @@ function run() {
   for (const [path, contents] of rewriteFiles(identity, files)) write(path, contents);
   // Lay the rewritten files out the way `vp check` expects.
   execFileSync("vp", ["fmt", ...paths], { cwd: fileURLToPath(root), stdio: "inherit" });
+  execFileSync(
+    process.execPath,
+    [fileURLToPath(new URL("tooling/design-system/generate-tokens.mjs", root))],
+    { stdio: "inherit" },
+  );
   execFileSync(
     process.execPath,
     [fileURLToPath(new URL("tooling/brand/generate-brand.mjs", root))],

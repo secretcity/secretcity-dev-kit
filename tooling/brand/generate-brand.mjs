@@ -6,12 +6,20 @@
 // ExtraBold and a red full stop. `mark-dark.svg` is the black tile for light surfaces,
 // `mark-light.svg` the white tile for dark ones. The letters are drawn as outlines from the bundled
 // font, so the result does not depend on fonts installed on the machine.
+//
+// That letter tile is the default. A theme (packages/ui/themes/<brand.theme>/) may draw its own by
+// shipping a `brand.mjs` whose default export has any of:
+//   tile(context)  returns the tile SVG; context is { brand, tokens, variant: "dark" | "light",
+//                  glyphSize, size, title, letterTile }, where letterTile(options) draws the default
+//   icon(context)  returns the SVG the favicons and app icons are drawn from (default: the dark tile)
+//   manifest       { theme_color, background_color } for site.webmanifest (default: black)
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
 import * as fontkit from "fontkit";
 import { decompress } from "wawoff2";
 import { parseDocument } from "yaml";
+import { readTheme, readThemeId } from "../design-system/theme.mjs";
 
 const root = new URL("../../", import.meta.url);
 const fontPath = new URL("packages/ui/assets/fonts/Inter-Variable.woff2", root);
@@ -38,7 +46,19 @@ export function readBrand(source = readFileSync(new URL("service.yaml", root), "
       "service.yaml brand.family, when set, must be the family name shown under the app name.",
     );
   }
-  return { name: brand.name.trim(), tile: brand.tile, family: brand.family?.trim() ?? "" };
+  return {
+    name: brand.name.trim(),
+    tile: brand.tile,
+    family: brand.family?.trim() ?? "",
+    theme: readThemeId(source),
+  };
+}
+
+/** Loads the theme's brand hooks; a theme without brand.mjs uses the letter tile. */
+export async function loadBrandTheme(themeId) {
+  const theme = readTheme(themeId);
+  const hooks = theme.brandModule ? (await import(theme.brandModule.href)).default : {};
+  return { id: theme.id, tokens: theme.tokens, hooks: hooks ?? {} };
 }
 
 /** Lays out `<letter>.` from Inter at weight 800 and returns its outline paths and bounds. */
@@ -126,12 +146,28 @@ const png = (svg, size) =>
   Buffer.from(new Resvg(svg, { fitTo: { mode: "width", value: size } }).render().asPng());
 
 /** Returns every generated asset as [relative path, contents, checked]. */
-export async function renderBrandAssets(brand) {
+export async function renderBrandAssets(brand, theme) {
+  const brandTheme = theme ?? (await loadBrandTheme(brand.theme ?? "secretcity"));
+  const { hooks, tokens } = brandTheme;
   const glyphs = await tileGlyphs(brand.tile);
   const title = `${brand.name} logo`;
-  const markDark = tileSvg(glyphs, { tile: INK.black, title });
-  const markLight = tileSvg(glyphs, { tile: INK.white, title });
-  const small = (size) => png(tileSvg(glyphs, { tile: INK.black, glyphSize: 0.72 }), size);
+  const letterTile = ({ variant = "dark", glyphSize, size, title: label } = {}) =>
+    tileSvg(glyphs, {
+      tile: variant === "dark" ? INK.black : INK.white,
+      glyphSize,
+      size,
+      title: label,
+    });
+  const drawTile = (options) =>
+    hooks.tile ? hooks.tile({ brand, tokens, letterTile, ...options }) : letterTile(options);
+  const drawIcon = (options) =>
+    hooks.icon
+      ? hooks.icon({ brand, tokens, letterTile, ...options })
+      : drawTile({ variant: "dark", ...options });
+  const markDark = drawTile({ variant: "dark", title });
+  const markLight = drawTile({ variant: "light", title });
+  const iconSvg = drawIcon({ title });
+  const small = (size) => png(drawIcon({ glyphSize: 0.72 }), size);
   const manifest = {
     name: brand.name,
     short_name: brand.name,
@@ -140,8 +176,8 @@ export async function renderBrandAssets(brand) {
       { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
       { src: "/icon-512-maskable.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
-    theme_color: "#000000",
-    background_color: "#000000",
+    theme_color: hooks.manifest?.theme_color ?? "#000000",
+    background_color: hooks.manifest?.background_color ?? "#000000",
     display: "standalone",
   };
   const brandModule = `// Generated from service.yaml \`brand\` by tooling/brand/generate-brand.mjs. Do not edit.
@@ -160,7 +196,7 @@ export const APP_FAMILY = ${JSON.stringify(brand.family)};
     ["apps/web/src/brand.ts", brandModule, true],
     [pub("brand/mark-dark.svg"), markDark, true],
     [pub("brand/mark-light.svg"), markLight, true],
-    [pub("favicon.svg"), markDark, true],
+    [pub("favicon.svg"), iconSvg, true],
     [pub("site.webmanifest"), `${JSON.stringify(manifest, null, 2)}\n`, true],
     [pub("favicon-16.png"), small(16), false],
     [pub("favicon-32.png"), small(32), false],
@@ -170,15 +206,11 @@ export const APP_FAMILY = ${JSON.stringify(brand.family)};
       icoFromPngs([16, 32, 48].map((size) => ({ size, png: small(size) }))),
       false,
     ],
-    [pub("apple-touch-icon.png"), png(markDark, 180), false],
-    [pub("icon-192.png"), png(markDark, 192), false],
-    [pub("icon-512.png"), png(markDark, 512), false],
+    [pub("apple-touch-icon.png"), png(iconSvg, 180), false],
+    [pub("icon-192.png"), png(iconSvg, 192), false],
+    [pub("icon-512.png"), png(iconSvg, 512), false],
     // Maskable icons keep the glyph inside the central 80% safe zone.
-    [
-      pub("icon-512-maskable.png"),
-      png(tileSvg(glyphs, { tile: INK.black, glyphSize: 0.44 }), 512),
-      false,
-    ],
+    [pub("icon-512-maskable.png"), png(drawIcon({ glyphSize: 0.44 }), 512), false],
   ];
 }
 

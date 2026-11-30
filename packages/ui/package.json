@@ -12,7 +12,8 @@
     "./secretcity-overrides.css": "./src/secretcity-overrides.css",
     "./secretcity-components.css": "./src/secretcity-components.css",
     "./secretcity-viz.css": "./src/secretcity-viz.css",
-    "./design-system/tokens.json": "./design-system/tokens.json"
+    "./theme-extension.css": "./src/theme-extension.css",
+    "./themes/*": "./themes/*"
   },
   "scripts": {
     "test": "vp test run"

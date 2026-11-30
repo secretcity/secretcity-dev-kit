@@ -7,7 +7,8 @@ The design system as code: tokens, the Kumo theme, shared wrappers and the chart
 | `@secretcity/ui/tokens.css`                | Generated. Colour variables per mode, scale, fonts and type classes                                       |
 | `@secretcity/ui/tailwind-theme.css`        | Generated. Tailwind utilities for the tokens; removes off-brand palettes and shadows                      |
 | `@secretcity/ui/secretcity-theme.css`      | Kumo's tokens mapped to the design system under `data-theme="secretcity"`                                 |
-| `@secretcity/ui/design-system/tokens.json` | The design system's tokens, the source for the generated files                                            |
+| `@secretcity/ui/themes/<id>/tokens.json`   | A theme's tokens, the source for the generated files; `service.yaml` `brand.theme` picks the theme        |
+| `@secretcity/ui/theme-extension.css`       | The selected theme's own rules (its `theme.css`), generated; import it after the Kumo mapping             |
 | `@secretcity/ui/secretcity-overrides.css`  | The Kumo rules a variable cannot express: no shadows, focus ring, motion, navigation type, the badge font |
 | `@secretcity/ui/secretcity-components.css` | App patterns: `.card`, `.data-table`, `.asset-table`, `.inverse-band`, `.num`                             |
 | `@secretcity/ui`                           | `BrandButton`, `palette`, `slotFor`, `colorToken`, `COLOR_TOKENS`, and the shell below                    |
@@ -16,4 +17,4 @@ Frame and profile components, all props-driven and free of fetching: `AppFrame` 
 
 Badges, standard forms and icons: `HealthBadge`, `SeverityBadge`, `GoodScaleBadge`, `LifecycleBadge`, `VersionBadge`, `VersionChange`, `CountBadge`, `KindBadge`, `InfoBadge`, `ChangeBadge`, `AbsentBadge`, `NeedsYouBadge` (Kumo's `Badge` with the colours fixed), and `TextAdded`, `TextRemoved`, `ChangedBlock` for changes in text; `AssetRef`, `Value`, `Duration`, `Time` and `AssetTable` (the one row grid); `AssetIcon` over the icon registry (`src/icon-registry.ts`: Cloudflare product glyphs, glyphs by kind). The kit ships no third-party logos; an app that holds the right to use a product icon adds it in `src/cloudflare-product-icons.ts`.
 
-Regenerate after editing `design-system/tokens.json`: `vp run tokens:generate`. It also rewrites the token tables in `docs/design-system.md`; `vp run tokens:check` fails on drift.
+Regenerate after editing a theme's `tokens.json` or `theme.css` (`themes/<id>/`): `vp run tokens:generate`. It also rewrites the token tables in `docs/design-system.md`; `vp run tokens:check` fails on drift.

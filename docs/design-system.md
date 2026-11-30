@@ -1,6 +1,6 @@
 # Design system
 
-Every app built from the kit uses the secretcity.dev design system: black, white and one red on the interface, a fixed palette on data, and green, yellow and red for health. This page is the full spec as it applies to an app, and where each rule lives in code. Token values come from [`packages/ui/design-system/tokens.json`](../packages/ui/design-system/tokens.json); the tables under [Tokens](#tokens) are generated from it, so they cannot drift. [`kumo.md`](kumo.md) covers how Kumo's components are brought into line. The baseline rules that enforce this page are `BL-304`, `BL-401` to `BL-406` and `BL-505` in [`baseline.md`](baseline.md). [Decisions](#decisions) lists what was chosen.
+Every app built from the kit uses the secretcity.dev design system: black, white and one red on the interface, a fixed palette on data, and green, yellow and red for health. This page is the full spec as it applies to an app, and where each rule lives in code. Token values come from the selected theme's `tokens.json`, the kit's own being [`packages/ui/themes/secretcity/tokens.json`](../packages/ui/themes/secretcity/tokens.json); the tables under [Tokens](#tokens) are generated from it, so they cannot drift. [Themes](#themes) says how another theme is added. [`kumo.md`](kumo.md) covers how Kumo's components are brought into line. The baseline rules that enforce this page are `BL-304`, `BL-401` to `BL-406` and `BL-505` in [`baseline.md`](baseline.md). [Decisions](#decisions) lists what was chosen.
 
 ## Principles
 
@@ -604,6 +604,22 @@ The theme red is applied uniformly to the defined core elements (the brand mark,
 
 ## Changing the system
 
-Change the design system first, then copy its `tokens.json` into `packages/ui/design-system/tokens.json` and run `vp run tokens:generate`. That writes `tokens.css` (the variables and type classes), `tailwind-theme.css` (the Tailwind utilities, with off-brand palettes and shadows removed), `color-tokens.ts` (values for canvas charts) and the token block of this page. The `localAdditions` field in the JSON records anything the kit adds to the system. A new interface colour also needs a use line in `COLOUR_USE` in `tooling/design-system/generate-tokens.mjs`; its test fails until it has one.
+Change the design system first, then copy its `tokens.json` into the theme's folder, `packages/ui/themes/<brand.theme>/tokens.json`, and run `vp run tokens:generate`. That writes `tokens.css` (the variables and type classes), `tailwind-theme.css` (the Tailwind utilities, with off-brand palettes and shadows removed), `color-tokens.ts` (values for canvas charts), `theme-extension.css` (the theme's own `theme.css`) and the token block of this page. The `localAdditions` field in the JSON records anything the kit adds to the system. A new interface colour also needs a use line in `COLOUR_USE` in `tooling/design-system/generate-tokens.mjs`; its test fails until it has one.
 
-To make the kit your own brand, change the colour values in `tokens.json`, then set `brand.family` in `service.yaml` to your own name. The rules on this page work for any palette with one accent.
+To make the kit your own brand, add your own theme folder (below), then set `brand.family` in `service.yaml` to your own name. The rules on this page work for any palette with one accent.
+
+## Themes
+
+A theme is one folder, `packages/ui/themes/<id>/`, and `service.yaml` `brand.theme` names the one the app uses (no `brand.theme` means `secretcity`). Adding a theme is adding a folder: no other file changes, apart from the outputs the generators write, so a copy of the kit that carries its own theme takes kit releases without conflicts.
+
+| File          | Required | What it holds                                                                                                                                         |
+| ------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tokens.json` | yes      | Every token the kit's theme defines (`themes.test.ts` fails on a missing one); a theme may add its own                                               |
+| `README.md`   | yes      | What the theme is, how its rules differ from the [Principles](#principles), and a `## Marks` section on who owns its marks                            |
+| `theme.css`   | no       | Rules added after the kit's Kumo mapping, scoped to `[data-theme="secretcity"]` and written with design-system variables only; generated into `theme-extension.css` |
+| `brand.mjs`   | no       | How the tile and app icons are drawn: `tile`, `icon` and `manifest` hooks (`tooling/brand/generate-brand.mjs` lists them); without it the letter tile |
+| `marks/`      | no       | The theme's mark files, placed unaltered; the app puts them in the frame with `BrandMarksProvider` ([Brand marks](#brand-marks))                     |
+
+- `data-theme="secretcity"` is the technical id of the kit's preset whichever theme fills it; `kumo` stays the unthemed preset. Nothing a person sees says secretcity under another theme.
+- Every theme folder is held to the accessibility floor: `token-contrast.test.ts` runs the contrast pairs and badge looks for each one, in both modes.
+- To switch theme: set `brand.theme`, run `vp run tokens:generate` and `vp run brand:generate`, then `vp run ready`. `vp run kit:init -- --theme <id>` does the same for a new app.

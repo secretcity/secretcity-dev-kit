@@ -105,3 +105,19 @@ test("kit:init rejects an app id that is not kebab-case", () => {
     ]),
   ).toThrow(/--app/);
 });
+
+test("--theme sets brand.theme, and a theme the copy already names is kept without it", () => {
+  const args = ["--id", "chores", "--repository", "you/chores", "--name", "Chores", "--tile", "c"];
+  const service = (identity, source = files["service.yaml"]) =>
+    Object.fromEntries(rewriteFiles(identity, { ...files, "service.yaml": source }))[
+      "service.yaml"
+    ];
+
+  expect(service(parseIdentity([...args, "--theme", "acme"]))).toContain(
+    "  tile: c\n  theme: acme\n",
+  );
+  expect(service(parseIdentity(args))).not.toContain("theme:");
+  const withTheme = files["service.yaml"].replace("  tile: a\n", "  tile: a\n  theme: acme\n");
+  expect(service(parseIdentity(args), withTheme)).toContain("  theme: acme\n");
+  expect(() => parseIdentity([...args, "--theme", "Acme"])).toThrow(/--theme/);
+});

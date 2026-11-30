@@ -110,6 +110,18 @@ test("schema 3 accepts the baseline identity record, with or without doppler and
   ).toEqual([]);
 });
 
+test("schema 3 takes an optional brand.theme that names a theme folder present", () => {
+  const kitRoot = new URL("../../../", import.meta.url).pathname;
+  const withTheme = (theme) => ({ ...validV3, brand: { ...validV3.brand, theme } });
+  expect(validateServiceManifest(withTheme("secretcity"), kitRoot)).toEqual([]);
+  expect(validateServiceManifest(withTheme("no-such-theme"), kitRoot)).toContain(
+    'service.brand.theme "no-such-theme" has no packages/ui/themes/no-such-theme/tokens.json.',
+  );
+  expect(validateServiceManifest(withTheme("Bad Theme"), kitRoot)).toContain(
+    "service.brand.theme must be a lowercase kebab-case theme id.",
+  );
+});
+
 test("schema 3 lets a headless service omit brand", () => {
   const { brand: _brand, ...withoutBrand } = validV3;
   expect(validateServiceManifest({ ...withoutBrand, kind: "service" }, process.cwd())).toEqual([]);

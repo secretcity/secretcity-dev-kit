@@ -25,6 +25,7 @@ export default defineConfig({
       "packages/ui/src/tokens.css",
       "packages/ui/src/tailwind-theme.css",
       "packages/ui/src/color-tokens.ts",
+      "packages/ui/src/theme-extension.css",
       "apps/web/public/**",
       // A byte copy of apps/web, kept by `vp run create-app:sync-template`.
       "packages/create-app/template/**",

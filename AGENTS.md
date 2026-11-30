@@ -46,11 +46,11 @@ Read [`docs/design-system.md`](docs/design-system.md) before your first UI chang
 
 Regenerate these; edits to the outputs are overwritten and `vp run ready` fails if they drift.
 
-| Change                        | Edit                                    | Then run                 |
-| ----------------------------- | --------------------------------------- | ------------------------ |
-| Colours, type, spacing        | `packages/ui/design-system/tokens.json` | `vp run tokens:generate` |
-| App name, tile letter, family | `service.yaml` `brand`                  | `vp run brand:generate`  |
-| Worker bindings or vars       | `apps/web/cloudflare.config.ts`         | `vp run cf:types`        |
+| Change                        | Edit                                           | Then run                 |
+| ----------------------------- | ---------------------------------------------- | ------------------------ |
+| Colours, type, spacing        | `packages/ui/themes/<brand.theme>/tokens.json` | `vp run tokens:generate` |
+| App name, tile letter, family | `service.yaml` `brand`                         | `vp run brand:generate`  |
+| Worker bindings or vars       | `apps/web/cloudflare.config.ts`                | `vp run cf:types`        |
 
 # Using Vite+, the Unified Toolchain for the Web
 

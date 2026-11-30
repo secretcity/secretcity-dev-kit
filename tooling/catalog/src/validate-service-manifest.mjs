@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -126,7 +127,7 @@ export function validateServiceManifestV3(manifest, projectRoot = process.cwd())
   if (manifest.kind === "web" && !Object.hasOwn(manifest, "brand")) {
     errors.push("service.brand is required for a web app.");
   }
-  if (Object.hasOwn(manifest, "brand")) validateBrand(manifest, errors);
+  if (Object.hasOwn(manifest, "brand")) validateBrand(manifest, errors, projectRoot);
   if (Object.hasOwn(manifest, "template")) validateTemplate(manifest, errors);
   if (Object.hasOwn(manifest, "alchemy")) validateAlchemy(manifest.alchemy, errors);
   if (Object.hasOwn(manifest, "frame")) validateFrame(manifest.frame, errors);
@@ -164,13 +165,31 @@ export function validateServiceManifest(manifest, projectRoot = process.cwd()) {
   return validateServiceManifestV2(manifest, projectRoot);
 }
 
-function validateBrand(manifest, errors) {
+const themeIdPattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
+function validateBrand(manifest, errors, projectRoot) {
   const brandKeys = ["name", "tile"].concat(
-    manifest.brand && typeof manifest.brand === "object" && Object.hasOwn(manifest.brand, "family")
-      ? ["family"]
-      : [],
+    ["family", "theme"].filter(
+      (key) =>
+        manifest.brand && typeof manifest.brand === "object" && Object.hasOwn(manifest.brand, key),
+    ),
   );
   if (validateExactKeys(manifest.brand, brandKeys, "service.brand", errors)) {
+    if (Object.hasOwn(manifest.brand, "theme")) {
+      const theme = manifest.brand.theme;
+      if (typeof theme !== "string" || !themeIdPattern.test(theme)) {
+        errors.push("service.brand.theme must be a lowercase kebab-case theme id.");
+      } else {
+        // Checked where the theme folders live (the kit and apps copied from it), not in a monorepo
+        // whose app folder holds only its own files.
+        const themes = resolve(projectRoot, "packages/ui/themes");
+        if (existsSync(themes) && !existsSync(resolve(themes, theme, "tokens.json"))) {
+          errors.push(
+            `service.brand.theme "${theme}" has no packages/ui/themes/${theme}/tokens.json.`,
+          );
+        }
+      }
+    }
     if (
       Object.hasOwn(manifest.brand, "family") &&
       (typeof manifest.brand.family !== "string" || manifest.brand.family.trim() === "")

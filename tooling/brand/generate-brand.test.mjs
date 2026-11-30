@@ -1,12 +1,21 @@
 import { expect, test } from "vite-plus/test";
-import { icoFromPngs, readBrand, tileGlyphs, tileSvg } from "./generate-brand.mjs";
+import {
+  icoFromPngs,
+  loadBrandTheme,
+  readBrand,
+  renderBrandAssets,
+  tileGlyphs,
+  tileSvg,
+} from "./generate-brand.mjs";
 
 test("the brand block needs a display name and one lowercase tile letter", () => {
   expect(readBrand("brand:\n  name: Chores\n  tile: c\n")).toEqual({
     name: "Chores",
     tile: "c",
     family: "",
+    theme: "secretcity",
   });
+  expect(readBrand("brand:\n  name: Chores\n  tile: c\n  theme: acme\n").theme).toBe("acme");
   expect(() => readBrand("brand:\n  name: Chores\n  tile: C\n")).toThrow(/one lowercase letter/);
   expect(() => readBrand("brand:\n  tile: c\n")).toThrow(/display name/);
 });
@@ -35,4 +44,24 @@ test("the .ico container lists each PNG with its size and offset", () => {
   expect(ico.readUInt8(6)).toBe(16);
   expect(ico.readUInt32LE(6 + 12)).toBe(6 + 2 * 16);
   expect(ico.readUInt32LE(6 + 16 + 12)).toBe(6 + 2 * 16 + 3);
+});
+
+test("a theme's brand hooks draw the tile, the icons and the manifest colours", async () => {
+  const kit = await loadBrandTheme("secretcity");
+  expect(kit.hooks).toEqual({});
+  const brand = { name: "Chores", tile: "c", family: "", theme: "acme" };
+  const hooks = {
+    tile: ({ variant, title }) => `<svg data-variant="${variant}" aria-label="${title}"/>`,
+    icon: ({ letterTile }) => letterTile({ variant: "dark" }),
+    manifest: { theme_color: "#111111", background_color: "#222222" },
+  };
+  const assets = Object.fromEntries(
+    (await renderBrandAssets(brand, { id: "acme", tokens: kit.tokens, hooks })).map(
+      ([path, contents]) => [path, contents],
+    ),
+  );
+  expect(assets["apps/web/public/brand/mark-dark.svg"]).toContain('data-variant="dark"');
+  expect(assets["apps/web/public/brand/mark-light.svg"]).toContain('data-variant="light"');
+  expect(assets["apps/web/public/favicon.svg"]).toContain("<rect");
+  expect(JSON.parse(assets["apps/web/public/site.webmanifest"]).theme_color).toBe("#111111");
 });

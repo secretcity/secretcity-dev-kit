@@ -1,23 +1,29 @@
-// Generates the design-system stylesheets from packages/ui/design-system/tokens.json.
-//   node tooling/design-system/generate-tokens.mjs           write both stylesheets
-//   node tooling/design-system/generate-tokens.mjs --check   fail if either is stale
+// Generates the design-system stylesheets from the selected theme's tokens.json,
+// packages/ui/themes/<service.yaml brand.theme>/tokens.json (theme.mjs explains the theme folder).
+//   node tooling/design-system/generate-tokens.mjs           write every output
+//   node tooling/design-system/generate-tokens.mjs --check   fail if any is stale
 //
 // Outputs:
-//   packages/ui/src/tokens.css          @font-face rules, colour variables per mode, scale, type styles
-//   packages/ui/src/tailwind-theme.css  Tailwind v4 theme: clears off-brand utilities, maps the tokens
-//   packages/ui/src/color-tokens.ts     colour values per mode, for canvas charts
-//   docs/design-system.md               the token tables between the tokens:begin and tokens:end markers
+//   packages/ui/src/tokens.css           @font-face rules, colour variables per mode, scale, type styles
+//   packages/ui/src/tailwind-theme.css   Tailwind v4 theme: clears off-brand utilities, maps the tokens
+//   packages/ui/src/color-tokens.ts      colour values per mode, for canvas charts
+//   packages/ui/src/theme-extension.css  the theme's own theme.css, or an empty stylesheet
+//   docs/design-system.md                the token tables between the tokens:begin and tokens:end markers
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { DEFAULT_THEME, readTheme, readThemeId, relative, root } from "./theme.mjs";
 
-const root = new URL("../../", import.meta.url);
-export const sourcePath = fileURLToPath(new URL("packages/ui/design-system/tokens.json", root));
+/** The kit's own theme's token source. Tests read it so they hold in a copy with another theme. */
+export const sourcePath = readTheme(DEFAULT_THEME).tokensPath;
+export const themeExtensionPath = fileURLToPath(
+  new URL("packages/ui/src/theme-extension.css", root),
+);
 export const tokensCssPath = fileURLToPath(new URL("packages/ui/src/tokens.css", root));
 export const tailwindThemePath = fileURLToPath(new URL("packages/ui/src/tailwind-theme.css", root));
 export const designSystemDocPath = fileURLToPath(new URL("docs/design-system.md", root));
 export const colourModulePath = fileURLToPath(new URL("packages/ui/src/color-tokens.ts", root));
 
-const HEADER = `/* Generated from packages/ui/design-system/tokens.json by
+const HEADER = `/* Generated from the theme's tokens.json (packages/ui/themes/<brand.theme>/) by
  * tooling/design-system/generate-tokens.mjs. Edit the JSON and run \`vp run tokens:generate\`. */`;
 
 const FAMILY_VARIABLES = { sans: "--font-sans", ui: "--font-ui", mono: "--font-mono" };
@@ -180,7 +186,7 @@ export function renderColourModule(tokens) {
     const dark = typeof token.value === "object" ? token.value.dark : token.value;
     return `  ${JSON.stringify(token.name)}: { light: ${JSON.stringify(light)}, dark: ${JSON.stringify(dark)} },`;
   });
-  return `// Generated from packages/ui/design-system/tokens.json by
+  return `// Generated from the theme's tokens.json (packages/ui/themes/<brand.theme>/) by
 // tooling/design-system/generate-tokens.mjs. Edit the JSON and run \`vp run tokens:generate\`.
 
 /** Every design-system colour token, resolved per mode. */
@@ -401,28 +407,51 @@ export function renderDesignSystemDoc(tokens, current) {
   return `${current.slice(0, start)}${DOC_BEGIN}\n\n${renderDocTables(tokens)}\n\n${current.slice(end)}`;
 }
 
-function run() {
-  const tokens = JSON.parse(readFileSync(sourcePath, "utf8"));
-  const outputs = [
-    [tokensCssPath, renderTokensCss(tokens)],
-    [tailwindThemePath, renderTailwindTheme(tokens)],
-    [colourModulePath, renderColourModule(tokens)],
-    [designSystemDocPath, renderDesignSystemDoc(tokens, readFileSync(designSystemDocPath, "utf8"))],
+/** The theme's own stylesheet, imported after the kit's Kumo mapping. Empty when it has none. */
+export function renderThemeExtension(theme) {
+  const header = `/* Generated from ${relative(new URL("theme.css", theme.dir))} by
+ * tooling/design-system/generate-tokens.mjs for the theme "${theme.id}". Edit the theme's theme.css
+ * and run \`vp run tokens:generate\`. */`;
+  const body = theme.css.trim();
+  return body === ""
+    ? `${header}\n\n/* The theme "${theme.id}" adds no rules of its own. */\n`
+    : `${header}\n\n${body}\n`;
+}
+
+/** Every output for one theme, as [absolute path, contents]. */
+export function renderOutputs(theme, currentDoc = readFileSync(designSystemDocPath, "utf8")) {
+  return [
+    [tokensCssPath, renderTokensCss(theme.tokens)],
+    [tailwindThemePath, renderTailwindTheme(theme.tokens)],
+    [colourModulePath, renderColourModule(theme.tokens)],
+    [themeExtensionPath, renderThemeExtension(theme)],
+    [designSystemDocPath, renderDesignSystemDoc(theme.tokens, currentDoc)],
   ];
+}
+
+function run() {
+  const theme = readTheme(readThemeId());
+  const outputs = renderOutputs(theme);
   if (process.argv.includes("--check")) {
-    const stale = outputs.filter(([path, css]) => readFileSync(path, "utf8") !== css);
+    const stale = outputs.filter(([path, css]) => {
+      try {
+        return readFileSync(path, "utf8") !== css;
+      } catch {
+        return true;
+      }
+    });
     if (stale.length > 0) {
       console.error(
-        `Stale design-system output: ${stale.map(([path]) => path.slice(fileURLToPath(root).length)).join(", ")}. Run \`vp run tokens:generate\` and commit the result.`,
+        `Stale design-system output for the theme "${theme.id}": ${stale.map(([path]) => path.slice(fileURLToPath(root).length)).join(", ")}. Run \`vp run tokens:generate\` and commit the result.`,
       );
       process.exit(1);
     }
-    console.log("Design-system stylesheets match packages/ui/design-system/tokens.json.");
+    console.log(`Design-system outputs match the theme "${theme.id}" (${relative(theme.dir)}).`);
     return;
   }
   for (const [path, css] of outputs) writeFileSync(path, css);
   console.log(
-    "Wrote tokens.css, tailwind-theme.css and color-tokens.ts in packages/ui/src, and the token tables in docs/design-system.md.",
+    `Wrote tokens.css, tailwind-theme.css, color-tokens.ts and theme-extension.css in packages/ui/src, and the token tables in docs/design-system.md, from the theme "${theme.id}".`,
   );
 }
 

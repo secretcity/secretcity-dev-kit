@@ -1,6 +1,7 @@
 /*
  * App stylesheet. Import order matters: Kumo, Tailwind, the generated design-system tokens and
- * Tailwind theme, then the Kumo theme mapping. docs/kumo.md explains each rule below.
+ * Tailwind theme, the Kumo theme mapping, then the selected theme's own rules (theme-extension.css,
+ * generated from packages/ui/themes/<brand.theme>/theme.css). docs/kumo.md explains each rule below.
  */
 @source "../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
 @source "../../../packages/ui/src/**/*.tsx";
@@ -12,6 +13,7 @@
 @import "@secretcity/ui/secretcity-overrides.css";
 @import "@secretcity/ui/secretcity-components.css";
 @import "@secretcity/ui/secretcity-viz.css";
+@import "@secretcity/ui/theme-extension.css";
 
 @custom-variant dark (&:where([data-mode="dark"], [data-mode="dark"] *));
 
