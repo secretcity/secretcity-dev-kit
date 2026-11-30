@@ -35,6 +35,15 @@ const SERVICE_YAML_TEMPLATE = "service.yaml.tmpl";
  */
 type KitBrand = { name: string; family: string; rest: Record<string, unknown> };
 
+/** The template's stack id and app id, from its service.yaml: the kit's, or an app's own. */
+function kitIdsOf(kitServiceYaml: string): { id: string; app: string } {
+  const manifest = parseDocument(kitServiceYaml, { uniqueKeys: true }).toJS() ?? {};
+  if (typeof manifest.id !== "string" || typeof manifest.app !== "string") {
+    throw new Error("create-app: the template's service.yaml has no id or app.");
+  }
+  return { id: manifest.id, app: manifest.app };
+}
+
 function kitBrandOf(kitServiceYaml: string): KitBrand {
   const brand = (parseDocument(kitServiceYaml, { uniqueKeys: true }).toJS() ?? {}).brand ?? {};
   const { name, tile: _tile, family, ...rest } = brand as Record<string, unknown>;
@@ -183,8 +192,8 @@ const SIGN_IN_IMPORT =
   'import { readSignInSettings } from "@secretcity/app-worker/sign-in-settings";';
 
 /** The Worker configuration of the template app, renamed. */
-function webWorkerConfig(identity: AppIdentity, source: string): string {
-  let config = replaceExpected(source, "secretcity-dev-kit", identity.name, "cloudflare.config.ts");
+function webWorkerConfig(identity: AppIdentity, source: string, kitId: string): string {
+  let config = replaceExpected(source, kitId, identity.name, "cloudflare.config.ts");
   // In a generated app service.yaml sits beside cloudflare.config.ts.
   config = replaceExpected(
     config,
@@ -351,6 +360,7 @@ export function buildApp(
   text.set("package.json", packageJson(identity, textOf(template, "package.json")));
   text.set(".gitignore", textOf(template, ".gitignore") + GITIGNORE_BASELINE_STATE);
   const kitBrand = kitBrandOf(textOf(template, SERVICE_YAML_TEMPLATE));
+  const kitIds = kitIdsOf(textOf(template, SERVICE_YAML_TEMPLATE));
   text.set(
     "src/brand.ts",
     brandModule(identity, textOf(template, "src/brand.ts"), kitBrand.family),
@@ -360,14 +370,14 @@ export function buildApp(
     "src/frame-settings.ts",
     replaceExpected(
       textOf(template, "src/frame-settings.ts"),
-      'appId: "kit"',
+      `appId: "${kitIds.app}"`,
       `appId: "${identity.app}"`,
       "src/frame-settings.ts",
     ),
   );
   text.set(
     "cloudflare.config.ts",
-    webWorkerConfig(identity, textOf(template, "cloudflare.config.ts")),
+    webWorkerConfig(identity, textOf(template, "cloudflare.config.ts"), kitIds.id),
   );
   text.set(
     "index.html",
@@ -396,7 +406,7 @@ export function buildApp(
     "worker/entry.test.ts",
     replaceExpected(
       textOf(template, "worker/entry.test.ts"),
-      "secretcity-dev-kit.example",
+      `${kitIds.id}.example`,
       `${identity.name}.example`,
       "worker/entry.test.ts",
     ),
