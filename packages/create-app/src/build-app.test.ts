@@ -4,6 +4,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { buildApp } from "./build-app.ts";
 import { optionsShape, resolveIdentity } from "./options.ts";
 import { readServiceTemplateFiles, readTemplateFiles } from "./template-files.ts";
+import { parseDocument } from "yaml";
 import { z } from "zod";
 
 const identity = (input: Record<string, unknown>) =>
@@ -117,12 +118,20 @@ describe("a generated service", () => {
 // a monorepo. Skipped where apps/web is not present (a monorepo that vendors this package).
 const templateApp = resolve(process.cwd(), "../../apps/web");
 describe.skipIf(!existsSync(templateApp))("the generator and the template app cannot drift", () => {
+  // The template's own identity, as the kit's service.yaml (or a copy's) and index.html give it.
+  const kitManifest = parseDocument(
+    readFileSync(join(templateApp, "../../service.yaml"), "utf8"),
+  ).toJS() as { id: string; app: string; brand: { name: string; tile: string } };
+  const kitDescription =
+    /<meta\s+name="description"\s+content="([^"]*)"/.exec(
+      readFileSync(join(templateApp, "index.html"), "utf8"),
+    )?.[1] ?? "";
   const kit = identity({
-    name: "secretcity-dev-kit",
-    app: "kit",
-    tile: "d",
-    title: "secretcity dev kit",
-    description: "secretcity dev kit, built on Cloudflare Workers.",
+    name: kitManifest.id,
+    app: kitManifest.app,
+    tile: kitManifest.brand.tile,
+    title: kitManifest.brand.name,
+    description: kitDescription,
   });
   const built = buildApp(kit, readTemplateFiles());
 
