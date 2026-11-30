@@ -1,10 +1,18 @@
 import { bindings, defineConfig } from "cf/config";
 import { appRolesBinding } from "@secretcity/app-worker/app-roles-binding";
 import { readDeploymentRecord } from "@secretcity/app-worker/deployment-record";
-import { readSignInSettings } from "@secretcity/app-worker/sign-in-settings";
+import { readAppDomain, readSignInSettings } from "@secretcity/app-worker/sign-in-settings";
+
+const serviceYaml = new URL("../../service.yaml", import.meta.url);
 
 /** Who may sign in, and the Access team: `service.yaml` `access` (docs/baseline.md, Sign-in). */
-const signIn = readSignInSettings(new URL("../../service.yaml", import.meta.url));
+const signIn = readSignInSettings(serviceYaml);
+
+/**
+ * The app's own hostname, from service.yaml `cloudflare.domain`; empty when it is served on
+ * workers.dev only. The stack puts the Access application in front of the same hostname.
+ */
+const appDomain = readAppDomain(serviceYaml);
 
 /**
  * What `vp run deploy` wrote after the stack ran: the D1 ids and the Access audience
@@ -35,6 +43,8 @@ export default defineConfig((ctx) => ({
     compatibilityDate: "2026-10-01",
     entrypoint: "worker/index.ts",
     workersDev: true,
+    // A custom domain serves production only; Previews stay on workers.dev.
+    ...(appDomain === "" ? {} : { domains: [appDomain] }),
     previewUrls: true,
     observability: { enabled: true, traces: { enabled: true } },
     assets: {

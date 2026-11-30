@@ -14,7 +14,7 @@ export interface AppRolePolicy {
   readonly memberEmails: readonly string[];
   /**
    * Your identity provider's groups whose members are app admins. Optional: they match only when
-   * sign-in comes through a login method that sends groups (the kit's One-time PIN sends none).
+   * sign-in comes through a login method that sends groups (One-time PIN sends none).
    */
   readonly adminGroups: readonly string[];
   /** Your identity provider's groups whose members are app members. Optional, as above. */

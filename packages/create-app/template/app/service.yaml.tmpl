@@ -23,18 +23,40 @@ access:
   # repository they are public.
   adminEmails: []
   memberEmails: []
+  # Optional: address domains the Access application also lets sign in, such as example.com. Access
+  # is then the outer gate only: the Worker still admits just the addresses listed above, and refuses
+  # anyone else at these domains after they sign in.
+  emailDomains: []
   # Optional: your identity provider's groups, when it sends them. The default One-time PIN sign-in
   # sends none, so leave these empty to decide by address only.
   adminGroups: []
   memberGroups: []
+  # Optional: the name of an existing login method on the account (Zero Trust, Settings,
+  # Authentication, Login methods), such as your company's identity provider. Empty: sign-in by a
+  # one-time PIN emailed to a listed address; `vp run deploy` finds that method or offers to turn
+  # it on. Set: the Access application allows only the named method, which the deploy looks up and
+  # never creates or changes.
+  loginMethod: ""
+# Optional: where Alchemy keeps this app's state (docs/state.md). Leave it out to use the account's
+# shared store, the Worker `alchemy-state-store` on workers.dev. `workerName` and `domain` give the
+# app its own store Worker on a hostname of your own. `backend: local` keeps the state in the
+# ignored `.alchemy/` folder on the machine that deploys, for an account where Access sits in front
+# of every hostname and no store can be reached; every deploy still exports it to R2.
+# alchemy:
+#   stateStore:
+#     backend: local
 cloudflare:
   configPath: apps/web/cloudflare.config.ts
   deploymentOwner: workers-builds
-# The frame's settings (docs/design-system.md, The frame). Files that carry them and must match:
-# src/frame-settings.ts (the three values as plain string literals), src/assistant-setting.ts (the
-# assistant lock) and frame-src in public/_headers. In the kit, `vp run frame:generate` writes all
-# three. In a monorepo app there is no such script: edit them by hand. baseline-check BL-304 and
-# BL-505 hold the origin and the policy together.
+  # Optional: the app's own hostname, in one of the account's zones. `vp run deploy` adds it to the
+  # Access application first, then attaches it to the Worker as a custom domain. The workers.dev
+  # address stays on, behind the same Access application; Previews use it.
+  # domain: app.example.com
+  # The frame's settings (docs/design-system.md, The frame). Files that carry them and must match:
+  # src/frame-settings.ts (the three values as plain string literals), src/assistant-setting.ts (the
+  # assistant lock) and frame-src in public/_headers. In the kit, `vp run frame:generate` writes all
+  # three. In a monorepo app there is no such script: edit them by hand. baseline-check BL-304 and
+  # BL-505 hold the origin and the policy together.
 frame:
   # The assistant panel: a bolt-on AI assistant docked on the right of every page (docs/assistant.md).
   assistant:
@@ -45,5 +67,5 @@ frame:
     # Leave out to let an admin turn the panel on or off (Admin, Assistant). true or false locks it
     # in code for every environment, and the admin switch shows as locked.
     # enabled: false
-  # The asset register's address, such as https://assets.example.com. Empty: asset names render without a link.
+    # The asset register's address, such as https://assets.example.com. Empty: asset names render without a link.
   atlasUrl: ""

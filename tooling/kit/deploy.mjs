@@ -17,20 +17,22 @@ import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import {
   STAGE,
-  STATE_STORE_WORKER,
   deploymentRecordFrom,
   ensureOneTimePin,
+  findLoginMethod,
   listAllPages,
   warpBypassProblem,
+  warpSignInNote,
   exportKey,
   parseCapturedJson,
+  stateReadOutcome,
   parseDotEnv,
   readManifest,
   resolveCredentials,
   teamDomainFrom,
   withAccessSetting,
   workerTagFrom,
-  workersDevUrl,
+  appUrl,
 } from "./deploy-steps.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -117,7 +119,7 @@ function run(command, args, options = {}) {
 const alchemy = (args, options) => run("vp", ["exec", "alchemy", ...args], options);
 
 // --- what the account holds ------------------------------------------------------------------
-async function readAccount(workerName) {
+async function readAccount(workerName, stateStoreWorker) {
   const scripts = await cloudflare(`/accounts/${accountId}/workers/scripts`);
   if (scripts.status === 401 || scripts.status === 403) {
     stop(
@@ -128,31 +130,55 @@ async function readAccount(workerName) {
   const list = Array.isArray(scripts.body.result) ? scripts.body.result : [];
   const subdomain = await cloudflare(`/accounts/${accountId}/workers/subdomain`);
   return {
-    hasStateStore: list.some((script) => script?.id === STATE_STORE_WORKER),
+    hasStateStore: list.some((script) => script?.id === stateStoreWorker),
     workerTag: workerTagFrom(list, workerName),
     subdomain: subdomain.ok ? subdomain.body.result?.subdomain : undefined,
   };
 }
 
 // --- state store and export ------------------------------------------------------------------
-async function bootstrapStateStore() {
+async function bootstrapStateStore({ workerName, domain }) {
   console.log(
-    "This account has no Alchemy state store yet. Alchemy keeps what it created in a small Worker named alchemy-state-store, with a Durable Object and two values in Secrets Store (an access token and an encryption key). It is created once per account. docs/state.md explains it.",
+    `This account has no Alchemy state store named ${workerName} yet. Alchemy keeps what it created in a small Worker of that name, with a Durable Object and two values in Secrets Store (an access token and an encryption key).${domain ? ` It is served on https://${domain}, attached to the Worker as a custom domain.` : " It is created once per account."} docs/state.md explains it.`,
   );
-  if (!(await confirm("Create the state store in this account now?"))) stop("nothing changed.");
-  alchemy(["state", "bootstrap"]);
+  if (!(await confirm(`Create the state store ${workerName} in this account now?`)))
+    stop("nothing changed.");
+  // Bootstraps the store alchemy.run.ts configures, which reads the same service.yaml setting.
+  alchemy(["state", "bootstrap"], { env: { KIT_WORKER_ID: "none" } });
 }
 
 async function exportState(stack) {
-  const captured = alchemy(
-    ["state", "read", `${stack}/${STAGE}`, "--recursive", "--log-level", "error"],
-    { capture: true, allowFailure: true },
+  const read = spawnSync(
+    "vp",
+    [
+      "exec",
+      "alchemy",
+      "state",
+      "read",
+      `${stack}/${STAGE}`,
+      "--recursive",
+      "--log-level",
+      "error",
+    ],
+    {
+      cwd: root,
+      env: childEnvironment,
+      stdio: ["inherit", "pipe", "pipe"],
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    },
   );
-  const state = parseCapturedJson(captured);
-  if (state === undefined || state === null || Object.keys(state).length === 0) {
+  const outcome = stateReadOutcome(read);
+  if (outcome.problem) {
+    // Alchemy's own message, which names the cause; it holds no state values.
+    if (read.stderr) console.error(read.stderr.trim());
+    stop(`${outcome.problem}; nothing was deployed.`);
+  }
+  if (outcome.empty) {
     console.log("No state for this stack yet (first deploy): nothing to export.");
     return "none";
   }
+  const state = outcome.state;
   // Only the JSON goes to the bucket, never a log line around it.
   const raw = JSON.stringify(state, null, 2);
   const bucket = `${stack}-infra-state`;
@@ -223,11 +249,18 @@ async function fillSignInSettings(manifest) {
 }
 
 // --- the stack -------------------------------------------------------------------------------
-// The id of the account's One-time PIN login method, passed to the stack (alchemy.run.ts).
+// The id of the login method the Access application allows, passed to the stack (alchemy.run.ts):
+// One-time PIN when service.yaml access.loginMethod is empty, else the existing method it names.
 let loginMethodId = "missing";
 
+/** One sign-in path or the other, from service.yaml `access.loginMethod`. */
+async function resolveLoginMethod(name, { required }) {
+  if (name === "") return resolveOneTimePin({ offerToCreate: required });
+  return resolveNamedLoginMethod(name, { required });
+}
+
 /** Finds the One-time PIN login method; in a deploy, offers to turn it on when it is missing. */
-async function resolveLoginMethod({ offerToCreate }) {
+async function resolveOneTimePin({ offerToCreate }) {
   step("Sign-in method: One-time PIN by email");
   const organisation = await cloudflare(`/accounts/${accountId}/access/organizations`);
   if (!organisation.ok) {
@@ -267,6 +300,34 @@ async function resolveLoginMethod({ offerToCreate }) {
   );
 }
 
+/**
+ * Finds the existing login method named in service.yaml `access.loginMethod`. Read-only: the
+ * deploy never creates or changes a login method. A plan reports a problem and carries on; a
+ * deploy stops.
+ */
+async function resolveNamedLoginMethod(name, { required }) {
+  step(`Sign-in method: ${name}`);
+  const result = await findLoginMethod({
+    name,
+    list: () =>
+      listAllPages((page) =>
+        cloudflare(`/accounts/${accountId}/access/identity_providers?page=${page}&per_page=50`),
+      ),
+  });
+  if (result.problem) {
+    if (required) stop(result.problem);
+    console.log(`Not ready for a deploy: ${result.problem}`);
+    return;
+  }
+  loginMethodId = result.id;
+  console.log(
+    `Found the login method ${result.name} (${result.type}). The app allows only it; the deploy changes no login method.`,
+  );
+  const organisation = await cloudflare(`/accounts/${accountId}/access/organizations`);
+  const note = organisation.ok ? warpSignInNote(organisation.body.result) : undefined;
+  if (note) console.log(note);
+}
+
 function planAndApply(workerTag, label) {
   const env = { KIT_WORKER_ID: workerTag ?? "none", KIT_LOGIN_METHOD_ID: loginMethodId };
   step(`Plan: ${label}`);
@@ -299,20 +360,27 @@ if (typeof stack !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(stack)) {
 const workerName = stack;
 
 step("Checking the account");
-const account = await readAccount(workerName);
-console.log(`State store: ${account.hasStateStore ? "present" : "not created yet"}`);
+const stateStore = manifest.stateStore;
+const localState = stateStore.backend === "local";
+const account = await readAccount(workerName, stateStore.workerName);
+console.log(
+  localState
+    ? "State: kept on this machine in .alchemy/state (service.yaml alchemy.stateStore); exported to R2 on every deploy."
+    : `State store ${stateStore.workerName}${stateStore.domain ? ` on ${stateStore.domain}` : ""}: ${account.hasStateStore ? "present" : "not created yet"}`,
+);
 console.log(`This app's Worker: ${account.workerTag ? "deployed before" : "not deployed yet"}`);
 
 if (mode === "state-bootstrap") {
-  if (account.hasStateStore) console.log("The state store already exists: nothing to do.");
-  else await bootstrapStateStore();
+  if (localState) console.log("State is kept on this machine: there is no store to create.");
+  else if (account.hasStateStore) console.log("The state store already exists: nothing to do.");
+  else await bootstrapStateStore(stateStore);
   process.exit(0);
 }
-if (!account.hasStateStore) {
-  if (mode === "deploy") await bootstrapStateStore();
+if (!localState && !account.hasStateStore) {
+  if (mode === "deploy") await bootstrapStateStore(stateStore);
   else
     stop(
-      "this account has no Alchemy state store yet. `vp run deploy` (or `vp run state:bootstrap`) creates it; a plan never does.",
+      `this account has no Alchemy state store named ${stateStore.workerName} yet. \`vp run deploy\` (or \`vp run state:bootstrap\`) creates it; a plan never does.`,
     );
 }
 if (mode === "state-export") {
@@ -326,7 +394,7 @@ if (!account.subdomain) {
 }
 
 if (mode === "plan") {
-  await resolveLoginMethod({ offerToCreate: false });
+  await resolveLoginMethod(manifest.loginMethod, { required: false });
   planAndApply(account.workerTag, "what a deploy would change (read-only)");
   console.log("\nCHECK DONE: nothing changed.");
   process.exit(0);
@@ -334,7 +402,7 @@ if (mode === "plan") {
 
 // deploy
 manifest = await fillSignInSettings(manifest);
-await resolveLoginMethod({ offerToCreate: true });
+await resolveLoginMethod(manifest.loginMethod, { required: true });
 step("Exporting the current state before any change");
 await exportState(stack);
 
@@ -347,13 +415,18 @@ const env = planAndApply(
 );
 if (!(await confirm("Apply this plan to your Cloudflare account?"))) stop("nothing changed.");
 alchemy(["deploy", "--stage", STAGE, "--yes"], { env });
-writeRecord(deploymentRecordFrom(readOutputs(stack)));
+const outputs = readOutputs(stack);
+writeRecord(deploymentRecordFrom(outputs));
 
-step("Uploading the Worker");
+step(
+  manifest.domain
+    ? `Uploading the Worker (attaches ${manifest.domain} as a custom domain)`
+    : "Uploading the Worker",
+);
 run("vp", ["-C", "apps/web", "exec", "cf", "deploy"]);
 
 if (firstUpload) {
-  const after = await readAccount(workerName);
+  const after = await readAccount(workerName, stateStore.workerName);
   if (!after.workerTag)
     stop(
       "the Worker uploaded but its id is not listed yet; run `vp run deploy` again in a minute.",
@@ -364,7 +437,9 @@ if (firstUpload) {
   );
   if (
     !(await confirm(
-      "Create the Access application now (sign-in by a one-time PIN emailed to a listed address)? Until then the app refuses every request (503).",
+      manifest.loginMethod === ""
+        ? "Create the Access application now (sign-in by a one-time PIN emailed to a listed address)? Until then the app refuses every request (503)."
+        : `Create the Access application now (sign-in through ${manifest.loginMethod} for the listed addresses)? Until then the app refuses every request (503).`,
     ))
   ) {
     stop(
@@ -372,12 +447,13 @@ if (firstUpload) {
     );
   }
   alchemy(["deploy", "--stage", STAGE, "--yes"], { env: second });
-  writeRecord(deploymentRecordFrom(readOutputs(stack)));
+  const secondOutputs = readOutputs(stack);
+  writeRecord(deploymentRecordFrom(secondOutputs));
   step("Uploading the Worker with the Access audience");
   run("vp", ["-C", "apps/web", "exec", "cf", "deploy"]);
 }
 
-const url = workersDevUrl(workerName, account.subdomain);
+const url = appUrl(workerName, account.subdomain, manifest.domain);
 console.log(`\nDONE: ${url}`);
 console.log(
   `Sign in with ${manifest.adminEmails.join(", ")}. Commit service.yaml and apps/web/deployment.json so the next deploy (and any CI build) uses the same resources.`,

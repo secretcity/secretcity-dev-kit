@@ -4,7 +4,7 @@ import { parseDocument } from "yaml";
 /** The two values every Cloudflare call needs. Both Alchemy and `cf` read them from the environment. */
 export const CREDENTIAL_NAMES = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"];
 
-/** The Worker Alchemy's state store runs as (Alchemy's default name). */
+/** The Worker Alchemy's state store runs as when service.yaml names no other (Alchemy's default). */
 export const STATE_STORE_WORKER = "alchemy-state-store";
 
 /** The Alchemy stage the kit deploys. */
@@ -62,6 +62,14 @@ export function workersDevUrl(workerName, subdomain) {
   return `https://${workerName}.${subdomain}.workers.dev`;
 }
 
+/**
+ * The address people open: the app's own hostname when service.yaml `cloudflare.domain` sets one,
+ * else its workers.dev address.
+ */
+export function appUrl(workerName, subdomain, domain) {
+  return domain ? `https://${domain}` : workersDevUrl(workerName, subdomain);
+}
+
 /** The Worker's immutable id (`tag`) from a script listing, or `undefined`. */
 export function workerTagFrom(scripts, name) {
   const script = (scripts ?? []).find((entry) => entry?.id === name);
@@ -97,6 +105,57 @@ export function exportKey(stack, now = new Date()) {
   return `state/${stack}/${STAGE}/${stamp}.json`;
 }
 
+const STATE_STORE_NAME = /^[a-z0-9][a-z0-9_-]{0,53}$/;
+const HOSTNAME =
+  /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+
+/**
+ * The state store service.yaml `alchemy.stateStore` selects. `backend: local` is Alchemy's state
+ * folder on this machine (`.alchemy/state`), which needs no store in the account. Otherwise it is
+ * a store Worker: its name (Alchemy's default when unset) and, optionally, the hostname it is
+ * served on instead of workers.dev. alchemy.run.ts reads the same setting. Throws on a malformed
+ * value.
+ */
+export function stateStoreFrom(manifest) {
+  const setting = manifest?.alchemy?.stateStore;
+  const cloudflare = { backend: "cloudflare", workerName: STATE_STORE_WORKER };
+  if (setting === undefined || setting === null) return cloudflare;
+  if (typeof setting !== "object" || Array.isArray(setting)) {
+    throw new Error("service.yaml alchemy.stateStore must be a mapping.");
+  }
+  const { backend = "cloudflare", workerName = STATE_STORE_WORKER, domain } = setting;
+  if (backend === "local") {
+    if (setting.workerName !== undefined || setting.domain !== undefined) {
+      throw new Error(
+        "service.yaml alchemy.stateStore: backend local takes no workerName or domain.",
+      );
+    }
+    return { backend: "local" };
+  }
+  if (backend !== "cloudflare") {
+    throw new Error("service.yaml alchemy.stateStore.backend must be cloudflare or local.");
+  }
+  if (typeof workerName !== "string" || !STATE_STORE_NAME.test(workerName)) {
+    throw new Error("service.yaml alchemy.stateStore.workerName is not a Worker name.");
+  }
+  if (domain === undefined || domain === null || domain === "")
+    return { backend: "cloudflare", workerName };
+  if (typeof domain !== "string" || !HOSTNAME.test(domain)) {
+    throw new Error("service.yaml alchemy.stateStore.domain is not a hostname.");
+  }
+  return { backend: "cloudflare", workerName, domain };
+}
+
+/** The app's own hostname from service.yaml `cloudflare.domain`, or `undefined`. Throws when malformed. */
+export function appDomainFrom(manifest) {
+  const domain = manifest?.cloudflare?.domain;
+  if (domain === undefined || domain === null || domain === "") return undefined;
+  if (typeof domain !== "string" || !HOSTNAME.test(domain)) {
+    throw new Error("service.yaml cloudflare.domain is not a hostname.");
+  }
+  return domain;
+}
+
 /** Reads the parts of service.yaml the deploy needs. */
 export function readManifest(text) {
   const document = parseDocument(text, { uniqueKeys: true });
@@ -108,6 +167,9 @@ export function readManifest(text) {
     id: manifest.id,
     teamDomain: typeof access.teamDomain === "string" ? access.teamDomain.trim() : "",
     adminEmails: Array.isArray(access.adminEmails) ? access.adminEmails : [],
+    stateStore: stateStoreFrom(manifest),
+    domain: appDomainFrom(manifest),
+    loginMethod: typeof access.loginMethod === "string" ? access.loginMethod.trim() : "",
   };
 }
 
@@ -155,6 +217,27 @@ export function parseCapturedJson(raw) {
   return undefined;
 }
 
+/**
+ * What `alchemy state read <stack>/<stage> --recursive` found, from its exit status and output:
+ * `{ state }` with the records, `{ empty: true }` when the stack has no state yet (a first deploy:
+ * Alchemy exits 1 saying the path does not exist, or prints an empty document), or `{ problem }`
+ * when the read failed for any other reason. A failed read is never taken for an empty state.
+ */
+export function stateReadOutcome({ status, stdout, stderr }) {
+  if (status !== 0) {
+    return /path does not exist/i.test(String(stderr ?? ""))
+      ? { empty: true }
+      : { problem: "the current state could not be read, so it could not be exported" };
+  }
+  const state = parseCapturedJson(stdout);
+  if (state === undefined) {
+    return { problem: "the state read printed no JSON, so it could not be exported" };
+  }
+  if (state === null || Object.keys(state).length === 0) return { empty: true };
+  return { state };
+}
+
+// One-time PIN: the default sign-in when service.yaml access.loginMethod is empty.
 /** The Access login method the kit's sign-in uses: a one-time PIN emailed to the address. */
 export const LOGIN_METHOD_TYPE = "onetimepin";
 
@@ -224,6 +307,70 @@ export async function ensureOneTimePin({ list, create, confirm }) {
 export function warpBypassProblem(organisation) {
   if (organisation?.allow_authenticate_via_warp !== true) return undefined;
   return "this account lets people sign in to Access applications through the WARP client (Zero Trust > Settings > WARP Client > WARP authentication identity). With it on, a listed person enrolled in WARP through another login method would reach the app without a one-time PIN. Turn that setting off, or use an account where it is off, then run this again. The kit does not change account-wide settings.";
+}
+
+// An existing login method: service.yaml access.loginMethod names it.
+/** A login method's name as service.yaml `access.loginMethod` may hold it: one line of printable ASCII. */
+const LOGIN_METHOD_NAME = /^[\x21-\x7e][\x20-\x7e]{0,119}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * Finds the account's existing login method (an Access identity provider) by its name, as
+ * service.yaml `access.loginMethod` gives it. Names compare without regard to case or outer
+ * spaces. Nothing is created or changed: the deploy only reads the listing.
+ *
+ * `list()` returns `{ ok, status, body }` from the Cloudflare API, with every page read.
+ * Returns `{ id, name, type }` or `{ problem }`.
+ */
+export async function findLoginMethod({ list, name }) {
+  const wanted = typeof name === "string" ? name.trim() : "";
+  if (wanted === "") {
+    return {
+      problem:
+        "service.yaml access.loginMethod is empty. Set it to the name of the account's login method (Zero Trust > Settings > Authentication > Login methods), then run this again.",
+    };
+  }
+  if (!LOGIN_METHOD_NAME.test(wanted)) {
+    return { problem: "service.yaml access.loginMethod is not a login method's name." };
+  }
+  const listing = await list();
+  if (!listing.ok) {
+    return {
+      problem: `could not read the account's login methods (HTTP ${listing.status}). The token needs Access: Organizations, Identity Providers, and Groups: Read.`,
+    };
+  }
+  const providers = Array.isArray(listing.body?.result) ? listing.body.result : [];
+  const matches = providers.filter(
+    (provider) =>
+      typeof provider?.name === "string" &&
+      provider.name.trim().toLowerCase() === wanted.toLowerCase(),
+  );
+  if (matches.length === 0) {
+    return {
+      problem: `this account has no login method named "${wanted}" (service.yaml access.loginMethod). The deploy never creates one; check the name under Zero Trust > Settings > Authentication > Login methods.`,
+    };
+  }
+  if (matches.length > 1) {
+    return {
+      problem: `this account has ${matches.length} login methods named "${wanted}"; rename one so service.yaml access.loginMethod picks out a single method.`,
+    };
+  }
+  const [found] = matches;
+  if (typeof found.id !== "string" || !UUID.test(found.id)) {
+    return { problem: `the login method "${wanted}" came back without a well-formed id.` };
+  }
+  return { id: found.id, name: found.name.trim(), type: String(found.type ?? "") };
+}
+
+/**
+ * A line to print when the account lets people sign in to Access applications through the WARP
+ * client, or `undefined`. A WARP session then stands in for the login method's own sign-in. The
+ * app's lists still decide who gets in, so this is a note, not a refusal, and the kit never
+ * changes account-wide settings.
+ */
+export function warpSignInNote(organisation) {
+  if (organisation?.allow_authenticate_via_warp !== true) return undefined;
+  return "Note: this account lets people sign in to Access applications through the WARP client (Zero Trust > Settings > WARP Client), so an enrolled device may not be asked to sign in again. The lists in service.yaml access still decide who gets in.";
 }
 
 /**

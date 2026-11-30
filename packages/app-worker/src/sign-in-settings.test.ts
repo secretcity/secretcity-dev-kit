@@ -43,3 +43,31 @@ describe("sign-in settings from service.yaml", () => {
     expect(() => parseSignInSettings({ access })).toThrow(/service\.yaml/);
   });
 });
+
+describe("the app's own hostname", () => {
+  test("reads cloudflare.domain, and is empty when the app is on workers.dev only", async () => {
+    const { parseAppDomain } = await import("./sign-in-settings.ts");
+    expect(parseAppDomain({ cloudflare: { domain: "app.example.com" } })).toBe("app.example.com");
+    expect(parseAppDomain({ cloudflare: {} })).toBe("");
+    expect(parseAppDomain({})).toBe("");
+    for (const domain of ["https://app.example.com", "app.example.com/x", "APP.example.com", 7]) {
+      expect(() => parseAppDomain({ cloudflare: { domain } })).toThrow(/cloudflare\.domain/);
+    }
+  });
+});
+
+describe("the address domains Access admits", () => {
+  test("reads access.emailDomains, and is empty when there are none", async () => {
+    const { parseSignInEmailDomains } = await import("./sign-in-settings.ts");
+    expect(parseSignInEmailDomains({ access: { emailDomains: ["example.com"] } })).toEqual([
+      "example.com",
+    ]);
+    expect(parseSignInEmailDomains({ access: {} })).toEqual([]);
+    expect(parseSignInEmailDomains({})).toEqual([]);
+    for (const domain of ["@example.com", "*.example.com", "https://example.com", 7]) {
+      expect(() => parseSignInEmailDomains({ access: { emailDomains: [domain] } })).toThrow(
+        /access\.emailDomains/,
+      );
+    }
+  });
+});

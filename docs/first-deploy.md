@@ -12,6 +12,7 @@ Stand up the kit's demo app (or an app made from the kit) on your own Cloudflare
 | An API token                 | Dashboard → My Profile → API Tokens → Create Token → Custom token, with the permissions below, for this account only.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Vite+ (`vp`)                 | https://viteplus.dev/guide/. `vp install` then fetches Node 24.21.0 and pnpm 12.18.0 for this repository.                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | A way to sign in             | Nothing to set up. Keep Zero Trust → Settings → WARP Client → WARP authentication identity off: with it on, someone signed in to the WARP client through another login method would skip the PIN, so the deploy refuses an account that has it on. Turning it on later reopens that path. The app's sign-in is Access's One-time PIN: Access emails a code to a listed address. The deploy turns the One-time PIN login method on if the account lacks it (after you type yes). Other login methods on the account are left as they are and not offered on this app. |
+| Or a login method you have   | Optional, in place of the PIN: an existing login method on the account (Zero Trust → Settings → Authentication → Login methods), such as your company's federated identity provider. Put its name in `service.yaml` `access.loginMethod`. The deploy looks it up by that name and allows only it on this app; it never creates or changes a login method. The address the login method sends must match the one you list in `access`.                                                                                                                                |
 
 The token's permissions, all at account level:
 
@@ -33,7 +34,7 @@ Never commit `.env`, never paste the token into a command line, and never put it
 
 ## 2. Say who may sign in
 
-In `service.yaml`, under `access`, list your address in `adminEmails` (and anyone else in `adminEmails` or `memberEmails`). You can leave this and `teamDomain` empty: `vp run deploy` asks for your address and offers to fill in your team domain from the account. The lists are committed with the repository, so in a public repository they are public. [Sign-in and roles](baseline.md#sign-in-and-roles) explains the rules.
+In `service.yaml`, under `access`, list your address in `adminEmails` (and anyone else in `adminEmails` or `memberEmails`). You can leave this and `teamDomain` empty: `vp run deploy` asks for your address and offers to fill in your team domain from the account. Leave `loginMethod` empty for sign-in by one-time PIN, or set it to the exact name of an existing login method on the account; the deploy does not guess it. The lists are committed with the repository, so in a public repository they are public. [Sign-in and roles](baseline.md#sign-in-and-roles) explains the rules.
 
 ## 3. Deploy (changes the account)
 
@@ -46,12 +47,12 @@ What happens, in order:
 1. It checks the token and reads the account: the state store, this app's Worker and the workers.dev subdomain.
 2. On a new account it explains Alchemy's state store and asks before creating it ([state](state.md)).
 3. It fills in `service.yaml` `access` if it is empty, after asking.
-4. It finds the account's One-time PIN login method, or offers to turn it on. The Access application allows only that method.
+4. It finds the login method: with `service.yaml` `access.loginMethod` empty, the account's One-time PIN method, or it offers to turn it on (and refuses an account that lets the WARP client stand in for the PIN); with a name set, the existing method of that name, and it stops if there is none (a WARP sign-in is then only noted). The Access application allows only that method.
 5. It exports the current state to R2 (nothing to export on the first run).
 6. It shows the Alchemy plan and asks you to type `yes`. Then it applies it and writes the database ids and the Access audience to `apps/web/deployment.json`.
 7. It uploads the Worker with `cf deploy`.
 8. On the first deploy only, it shows a second plan, for the Access application (Access can only point at a Worker that exists), asks again, applies it and uploads the Worker once more with the audience.
-9. It prints the address: `https://<id>.<subdomain>.workers.dev`.
+9. It prints the address: `https://<id>.<subdomain>.workers.dev`, or the app's own hostname when `service.yaml` `cloudflare.domain` sets one.
 
 It never runs unattended. There is no flag that answers yes for you, and without a terminal it stops before any change. To see what a deploy would change without changing anything, run `vp run infra:plan`.
 
@@ -62,9 +63,13 @@ Then commit `service.yaml` and `apps/web/deployment.json`. Neither holds a secre
 ## 4. Check it
 
 1. Open the address in a private window. You see the Access sign-in page, not the app.
-2. Access asks for your address and emails you a code; use an address in `adminEmails`. The app loads, and `/admin/users` lists you as `admin`.
+2. Access asks for your address and emails you a code (or, with `access.loginMethod` set, sends you to that login method); use an address in `adminEmails`. The app loads, and `/admin/users` lists you as `admin`.
 3. An address that is not listed is stopped by Access. If Access lets someone through whom the app does not list (for example after you edit the lists but before you deploy again), the app says "Not on the list".
 4. Open `/api/health` while signed out. It still asks for sign-in, because Access sits in front of the whole Worker.
+
+## The app's own hostname
+
+Set `cloudflare.domain` in `service.yaml` to a hostname in one of the account's zones, such as `app.example.com`, and run `vp run deploy`. The plan adds the hostname to the Access application; after your `yes`, the upload attaches it to the Worker as a custom domain. Access covers the hostname before it is live. The workers.dev address stays on behind the same Access application, and Previews use it. The token also needs Zone: Read and Workers Routes: Edit on that zone.
 
 ## Later deploys
 

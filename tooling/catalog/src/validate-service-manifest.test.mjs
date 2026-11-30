@@ -294,3 +294,77 @@ test("the frame block takes the assistant panel as origin and an optional lock",
     "service.frame.dockOrigin is not a recognized field.",
   ]);
 });
+
+test("access.loginMethod is optional and takes a login method's name", () => {
+  const access = {
+    teamDomain: "",
+    adminEmails: [],
+    memberEmails: [],
+    adminGroups: [],
+    memberGroups: [],
+  };
+  const check = (extra) =>
+    validateServiceManifest({ ...validV3, access: { ...access, ...extra } }, process.cwd());
+  expect(check({})).toEqual([]);
+  expect(check({ loginMethod: "" })).toEqual([]);
+  expect(check({ loginMethod: "Company SSO (Federated)" })).toEqual([]);
+  expect(check({ loginMethod: 7 })).toEqual([
+    "service.access.loginMethod must be a login method's name, or empty.",
+  ]);
+  expect(check({ loginMethod: "two\nlines" })).toHaveLength(1);
+});
+
+test("access.emailDomains is optional and takes a list of domains", () => {
+  const access = {
+    teamDomain: "",
+    adminEmails: [],
+    memberEmails: [],
+    adminGroups: [],
+    memberGroups: [],
+  };
+  const check = (extra) =>
+    validateServiceManifest({ ...validV3, access: { ...access, ...extra } }, process.cwd());
+  expect(check({ emailDomains: [] })).toEqual([]);
+  expect(check({ emailDomains: ["example.com"] })).toEqual([]);
+  for (const emailDomains of ["example.com", ["@example.com"], ["*.example.com"]]) {
+    expect(check({ emailDomains })).toEqual([
+      "service.access.emailDomains must be a list of domains, such as example.com.",
+    ]);
+  }
+});
+
+test("alchemy.stateStore takes a Worker name and a hostname, both optional", () => {
+  const check = (stateStore) =>
+    validateServiceManifest({ ...validV3, alchemy: { stateStore } }, process.cwd());
+  expect(check({})).toEqual([]);
+  expect(check({ workerName: "app-state-store", domain: "state.example.com" })).toEqual([]);
+  expect(check({ workerName: "Bad Name" })).toEqual([
+    "service.alchemy.stateStore.workerName must be a Worker name.",
+  ]);
+  expect(check({ domain: "https://state.example.com" })).toEqual([
+    "service.alchemy.stateStore.domain must be a hostname.",
+  ]);
+  expect(check({ backend: "local" })).toEqual([]);
+  expect(check({ backend: "local", domain: "state.example.com" })).toEqual([
+    "service.alchemy.stateStore: backend local takes no workerName or domain.",
+  ]);
+  expect(check({ backend: "s3" })).toEqual([
+    "service.alchemy.stateStore.backend must be cloudflare or local.",
+  ]);
+  expect(check({ token: "x" })).toEqual([
+    "service.alchemy.stateStore.token is not a recognized field.",
+  ]);
+});
+
+test("cloudflare.domain is optional and takes a hostname", () => {
+  const check = (domain) =>
+    validateServiceManifest(
+      { ...validV3, cloudflare: { ...validV3.cloudflare, domain } },
+      process.cwd(),
+    );
+  expect(check("app.example.com")).toEqual([]);
+  expect(check("")).toEqual([]);
+  expect(check("https://app.example.com")).toEqual([
+    "service.cloudflare.domain must be a hostname, or empty.",
+  ]);
+});

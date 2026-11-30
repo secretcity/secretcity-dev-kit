@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseDocument } from "yaml";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 // Only template/app is generated; template/service is hand-written.
@@ -26,6 +27,41 @@ function listFiles(directory) {
     else if (entry.isFile()) found.push(entry.name);
   }
   return found.sort((left, right) => left.localeCompare(right));
+}
+
+/**
+ * service.yaml with the `access` values of this app emptied (the team domain, the people, the
+ * groups and the login method), comments kept, so the template never carries one app's sign-in.
+ */
+export function withoutSignInSettings(source) {
+  const document = parseDocument(source, { uniqueKeys: true });
+  if (
+    !document.hasIn(["access"]) &&
+    !document.hasIn(["alchemy", "stateStore"]) &&
+    !document.hasIn(["cloudflare", "domain"])
+  )
+    return source;
+  for (const key of ["teamDomain", "loginMethod"]) {
+    if (document.hasIn(["access", key])) document.setIn(["access", key], "");
+  }
+  for (const key of ["adminEmails", "memberEmails", "adminGroups", "memberGroups"]) {
+    if (document.hasIn(["access", key])) {
+      const empty = document.createNode([]);
+      empty.flow = true;
+      document.setIn(["access", key], empty);
+    }
+  }
+  // So is its own hostname.
+  if (document.hasIn(["cloudflare", "domain"])) document.deleteIn(["cloudflare", "domain"]);
+  // The app's own state store (alchemy.stateStore) is this app's too.
+  if (document.hasIn(["alchemy", "stateStore"])) {
+    document.deleteIn(["alchemy", "stateStore"]);
+    const rest = document.getIn(["alchemy"]);
+    if (rest === null || rest === undefined || (rest.items && rest.items.length === 0)) {
+      document.delete("alchemy");
+    }
+  }
+  return document.toString({ lineWidth: 0 });
 }
 
 /**
@@ -63,7 +99,11 @@ export function computeTemplate() {
   files.set("alchemy.run.ts", readFileSync(join(root, "alchemy.run.ts")));
   // The identity record: the generator rewrites its identity fields and keeps `baseline.version`.
   // Stored as .tmpl: a second service.yaml in the repository would be read as a second app (BL-102).
-  files.set("service.yaml.tmpl", readFileSync(join(root, "service.yaml")));
+  // This app's own sign-in settings stay out of it: a new app starts with sign-in not set up.
+  files.set(
+    "service.yaml.tmpl",
+    Buffer.from(withoutSignInSettings(readFileSync(join(root, "service.yaml"), "utf8"))),
+  );
   const migrationsFolder = join(root, "migrations");
   for (const file of listFiles(migrationsFolder)) {
     files.set(`migrations/${file}`, readFileSync(join(migrationsFolder, file)));

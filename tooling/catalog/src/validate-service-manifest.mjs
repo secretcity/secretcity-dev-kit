@@ -77,7 +77,9 @@ function validateRepositoryAndConfig(manifest, projectRoot, errors) {
   if (
     validateExactKeys(
       manifest.cloudflare,
-      ["configPath", "deploymentOwner"],
+      Object.hasOwn(manifest.cloudflare ?? {}, "domain")
+        ? ["configPath", "deploymentOwner", "domain"]
+        : ["configPath", "deploymentOwner"],
       "service.cloudflare",
       errors,
     )
@@ -96,6 +98,16 @@ function validateRepositoryAndConfig(manifest, projectRoot, errors) {
       ) {
         errors.push("service.cloudflare.configPath must stay inside the repository.");
       }
+    }
+    if (
+      Object.hasOwn(manifest.cloudflare, "domain") &&
+      manifest.cloudflare.domain !== "" &&
+      (typeof manifest.cloudflare.domain !== "string" ||
+        !/^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(
+          manifest.cloudflare.domain,
+        ))
+    ) {
+      errors.push("service.cloudflare.domain must be a hostname, or empty.");
     }
     if (manifest.cloudflare.deploymentOwner !== "workers-builds") {
       errors.push("service.cloudflare.deploymentOwner must be workers-builds for this template.");
@@ -258,6 +270,8 @@ function validateMigrations(migrations, errors) {
 const teamDomainPattern = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com$/;
 const accessEmailPattern = /^[\x21-\x3f\x41-\x7e]+@[\x21-\x3f\x41-\x7e]+\.[\x21-\x3f\x41-\x7e]+$/;
 const accessGroupPattern = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}$/;
+const accessDomainPattern =
+  /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 
 /**
  * Validates `access`: the Zero Trust team domain (empty while sign-in is not set up) and the role
@@ -265,7 +279,42 @@ const accessGroupPattern = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}$/;
  */
 function validateAccess(access, errors) {
   const keys = ["teamDomain", "adminEmails", "memberEmails", "adminGroups", "memberGroups"];
-  if (!validateExactKeys(access, keys, "service.access", errors)) return;
+  // Optional: the name of the account's login method the Access application allows.
+  const hasLoginMethod =
+    access !== null && typeof access === "object" && Object.hasOwn(access, "loginMethod");
+  // Optional: address domains the Access application admits; the Worker still decides who is in.
+  const hasEmailDomains =
+    access !== null && typeof access === "object" && Object.hasOwn(access, "emailDomains");
+  if (
+    !validateExactKeys(
+      access,
+      [
+        ...keys,
+        ...(hasLoginMethod ? ["loginMethod"] : []),
+        ...(hasEmailDomains ? ["emailDomains"] : []),
+      ],
+      "service.access",
+      errors,
+    )
+  )
+    return;
+  if (
+    hasEmailDomains &&
+    (!Array.isArray(access.emailDomains) ||
+      !access.emailDomains.every(
+        (entry) => typeof entry === "string" && accessDomainPattern.test(entry.trim()),
+      ))
+  ) {
+    errors.push("service.access.emailDomains must be a list of domains, such as example.com.");
+  }
+  if (
+    hasLoginMethod &&
+    (typeof access.loginMethod !== "string" ||
+      (access.loginMethod !== "" &&
+        !/^[\x21-\x7e][\x20-\x7e]{0,119}$/.test(access.loginMethod.trim())))
+  ) {
+    errors.push("service.access.loginMethod must be a login method's name, or empty.");
+  }
   if (
     typeof access.teamDomain !== "string" ||
     (access.teamDomain !== "" && !teamDomainPattern.test(access.teamDomain))
@@ -368,6 +417,45 @@ function validateFrame(frame, errors) {
   }
 }
 
+/** Validates `alchemy.stateStore`: the app's own state store Worker and its hostname (docs/state.md). */
+function validateStateStore(stateStore, errors) {
+  if (stateStore === null || typeof stateStore !== "object" || Array.isArray(stateStore)) {
+    errors.push("service.alchemy.stateStore must be an object.");
+    return;
+  }
+  for (const key of Object.keys(stateStore)) {
+    if (!["backend", "workerName", "domain"].includes(key)) {
+      errors.push(`service.alchemy.stateStore.${key} is not a recognized field.`);
+    }
+  }
+  if (Object.hasOwn(stateStore, "backend")) {
+    if (!["cloudflare", "local"].includes(stateStore.backend)) {
+      errors.push("service.alchemy.stateStore.backend must be cloudflare or local.");
+    } else if (
+      stateStore.backend === "local" &&
+      (Object.hasOwn(stateStore, "workerName") || Object.hasOwn(stateStore, "domain"))
+    ) {
+      errors.push("service.alchemy.stateStore: backend local takes no workerName or domain.");
+    }
+  }
+  if (
+    Object.hasOwn(stateStore, "workerName") &&
+    (typeof stateStore.workerName !== "string" ||
+      !/^[a-z0-9][a-z0-9_-]{0,53}$/.test(stateStore.workerName))
+  ) {
+    errors.push("service.alchemy.stateStore.workerName must be a Worker name.");
+  }
+  if (
+    Object.hasOwn(stateStore, "domain") &&
+    (typeof stateStore.domain !== "string" ||
+      !/^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(
+        stateStore.domain,
+      ))
+  ) {
+    errors.push("service.alchemy.stateStore.domain must be a hostname.");
+  }
+}
+
 /** Validates `alchemy.external`: bindings whose resource another stack declares (BL-602). */
 function validateAlchemy(alchemy, errors) {
   if (alchemy === null || typeof alchemy !== "object" || Array.isArray(alchemy)) {
@@ -375,8 +463,11 @@ function validateAlchemy(alchemy, errors) {
     return;
   }
   for (const key of Object.keys(alchemy)) {
-    if (key !== "external") errors.push(`service.alchemy.${key} is not a recognized field.`);
+    if (!["external", "stateStore"].includes(key)) {
+      errors.push(`service.alchemy.${key} is not a recognized field.`);
+    }
   }
+  if (Object.hasOwn(alchemy, "stateStore")) validateStateStore(alchemy.stateStore, errors);
   if (!Object.hasOwn(alchemy, "external")) return;
   if (!Array.isArray(alchemy.external)) {
     errors.push("service.alchemy.external must be a list.");

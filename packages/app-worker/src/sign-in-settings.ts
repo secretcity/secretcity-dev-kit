@@ -102,3 +102,51 @@ export function readSignInSettings(serviceYaml: URL | string): SignInSettings {
   if (document.errors.length > 0) throw new Error("service.yaml must contain valid YAML.");
   return parseSignInSettings(document.toJS());
 }
+
+/** A hostname such as `app.example.com`: lowercase labels, no scheme, port or path. */
+export const APP_DOMAIN_PATTERN =
+  /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+
+/**
+ * The app's own hostname from a service manifest's `cloudflare.domain`, or empty when the app is
+ * served on workers.dev only. `cloudflare.config.ts` attaches it to the Worker as a custom domain
+ * and `alchemy.run.ts` puts the Access application in front of it, so the two never disagree.
+ * Throws on a value that is not a hostname.
+ */
+export function parseAppDomain(manifest: unknown): string {
+  const cloudflare = isRecord(manifest) ? manifest.cloudflare : undefined;
+  const domain = isRecord(cloudflare) ? cloudflare.domain : undefined;
+  if (domain === undefined || domain === null || domain === "") return "";
+  if (typeof domain !== "string" || !APP_DOMAIN_PATTERN.test(domain)) {
+    throw new Error("service.yaml: cloudflare.domain must be a hostname, such as app.example.com.");
+  }
+  return domain;
+}
+
+/** Reads `cloudflare.domain` from the `service.yaml` at `serviceYaml`. */
+export function readAppDomain(serviceYaml: URL | string): string {
+  const text = process.getBuiltinModule("node:fs").readFileSync(serviceYaml, "utf8");
+  const document = parseDocument(text, { uniqueKeys: true });
+  if (document.errors.length > 0) throw new Error("service.yaml must contain valid YAML.");
+  return parseAppDomain(document.toJS());
+}
+
+/**
+ * The address domains Access lets sign in, from `service.yaml` `access.emailDomains` (such as
+ * `example.com`), lower-cased. Empty: Access admits only the addresses in the role lists. A
+ * domain gets a person past Access and no further: the Worker still refuses anyone who is neither
+ * in the role lists nor in the app's own list of people. Throws on an entry that is not a domain.
+ */
+export function parseSignInEmailDomains(manifest: unknown): readonly string[] {
+  const access = isRecord(manifest) ? manifest.access : undefined;
+  if (!isRecord(access)) return [];
+  return list(access.emailDomains, "access.emailDomains", APP_DOMAIN_PATTERN, true);
+}
+
+/** Reads `access.emailDomains` from the `service.yaml` at `serviceYaml`. */
+export function readSignInEmailDomains(serviceYaml: URL | string): readonly string[] {
+  const text = process.getBuiltinModule("node:fs").readFileSync(serviceYaml, "utf8");
+  const document = parseDocument(text, { uniqueKeys: true });
+  if (document.errors.length > 0) throw new Error("service.yaml must contain valid YAML.");
+  return parseSignInEmailDomains(document.toJS());
+}

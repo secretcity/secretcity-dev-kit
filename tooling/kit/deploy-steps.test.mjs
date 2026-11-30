@@ -2,9 +2,14 @@ import { describe, expect, test } from "vite-plus/test";
 import {
   deploymentRecordFrom,
   ensureOneTimePin,
-  listAllPages,
-  warpBypassProblem,
+  findLoginMethod,
   oneTimePinFrom,
+  warpBypassProblem,
+  listAllPages,
+  readManifest,
+  stateReadOutcome,
+  stateStoreFrom,
+  warpSignInNote,
   exportKey,
   parseCapturedJson,
   parseDotEnv,
@@ -12,6 +17,7 @@ import {
   teamDomainFrom,
   withAccessSetting,
   workerTagFrom,
+  appUrl,
 } from "./deploy-steps.mjs";
 
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
@@ -105,6 +111,94 @@ describe("reading the account and the stack", () => {
   });
 });
 
+describe("the app's own hostname", () => {
+  test("service.yaml cloudflare.domain is the address people open; workers.dev otherwise", () => {
+    const text = "id: app\ncloudflare:\n  domain: app.example.com\n";
+    expect(readManifest(text).domain).toBe("app.example.com");
+    expect(readManifest("id: app\n").domain).toBeUndefined();
+    expect(appUrl("app", "team", "app.example.com")).toBe("https://app.example.com");
+    expect(appUrl("app", "team", undefined)).toBe("https://app.team.workers.dev");
+  });
+
+  test("a value that is not a hostname is refused", () => {
+    for (const domain of ["https://app.example.com", "app.example.com/x", "APP.example.com", 7]) {
+      expect(() => readManifest(`id: app\ncloudflare:\n  domain: ${domain}\n`)).toThrow(
+        /cloudflare\.domain/,
+      );
+    }
+  });
+});
+
+describe("reading the state before a deploy", () => {
+  test("a first deploy has no state: the path does not exist, or the document is empty", () => {
+    expect(
+      stateReadOutcome({ status: 1, stdout: "", stderr: "error: app/prod: path does not exist\n" }),
+    ).toEqual({ empty: true });
+    expect(stateReadOutcome({ status: 0, stdout: "{}", stderr: "" })).toEqual({ empty: true });
+  });
+
+  test("a read that failed for another reason is a problem, never an empty state", () => {
+    const unreachable = stateReadOutcome({
+      status: 1,
+      stdout: "",
+      stderr: "error: Could not determine whether Cloudflare State Store exists: Transport error",
+    });
+    expect(unreachable.problem).toMatch(/could not be read/);
+    expect(stateReadOutcome({ status: null, stdout: "", stderr: "" }).problem).toBeDefined();
+    expect(stateReadOutcome({ status: 0, stdout: "not json", stderr: "" }).problem).toMatch(
+      /no JSON/,
+    );
+  });
+
+  test("a read that worked gives the records", () => {
+    const state = { resources: { a: 1 } };
+    expect(stateReadOutcome({ status: 0, stdout: JSON.stringify(state), stderr: "" })).toEqual({
+      state,
+    });
+  });
+});
+
+describe("the state store service.yaml selects", () => {
+  test("defaults to the account's shared store on workers.dev", () => {
+    const shared = { backend: "cloudflare", workerName: "alchemy-state-store" };
+    expect(stateStoreFrom({})).toEqual(shared);
+    expect(stateStoreFrom({ alchemy: {} })).toEqual(shared);
+    expect(readManifest("id: app\n").stateStore).toEqual(shared);
+  });
+
+  test("takes the app's own store Worker and the hostname it is served on", () => {
+    const text =
+      "id: app\nalchemy:\n  stateStore:\n    workerName: app-state-store\n    domain: state.example.com\n";
+    expect(readManifest(text).stateStore).toEqual({
+      backend: "cloudflare",
+      workerName: "app-state-store",
+      domain: "state.example.com",
+    });
+    expect(stateStoreFrom({ alchemy: { stateStore: { domain: "state.example.com" } } })).toEqual({
+      backend: "cloudflare",
+      workerName: "alchemy-state-store",
+      domain: "state.example.com",
+    });
+  });
+
+  test("backend local is the state folder on this machine, with no store Worker", () => {
+    expect(
+      readManifest("id: app\nalchemy:\n  stateStore:\n    backend: local\n").stateStore,
+    ).toEqual({ backend: "local" });
+    const bad = (stateStore) => () => stateStoreFrom({ alchemy: { stateStore } });
+    expect(bad({ backend: "local", domain: "state.example.com" })).toThrow(/takes no/);
+    expect(bad({ backend: "s3" })).toThrow(/cloudflare or local/);
+  });
+
+  test("refuses a malformed name or hostname", () => {
+    const bad = (stateStore) => () => stateStoreFrom({ alchemy: { stateStore } });
+    expect(bad({ workerName: "Not A Name" })).toThrow(/workerName/);
+    expect(bad({ domain: "https://state.example.com" })).toThrow(/domain/);
+    expect(bad({ domain: "state.example.com/path" })).toThrow(/domain/);
+    expect(bad("store")).toThrow(/mapping/);
+  });
+});
+
 describe("captured alchemy output", () => {
   const logs = [
     "[15:39:04.749] WARN: alchemy 2.0.0-beta.87 is available (you're on 2.0.0-beta.85). Run `pnpm add alchemy@2.0.0-beta.87` to upgrade.",
@@ -145,6 +239,128 @@ describe("captured alchemy output", () => {
   });
 });
 
+describe("the account's existing login method", () => {
+  const FEDERATED = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const providers = [
+    { id: "11111111-1111-4111-8111-111111111111", type: "onetimepin", name: "One-time PIN" },
+    { id: FEDERATED, type: "oidc", name: "Company SSO (Federated)" },
+    { id: "22222222-2222-4222-8222-222222222222", type: "github", name: "GitHub" },
+  ];
+  const NAME = "company sso (federated)";
+  const listing = (result) => async () => ({ ok: true, status: 200, body: { result } });
+  const never = async () => {
+    throw new Error("must not be called");
+  };
+
+  test("reads the name from service.yaml access.loginMethod", () => {
+    expect(readManifest("id: app\naccess:\n  loginMethod: ' corporate-sso '\n").loginMethod).toBe(
+      "corporate-sso",
+    );
+    expect(readManifest("id: app\naccess:\n  teamDomain: ''\n").loginMethod).toBe("");
+    expect(readManifest("id: app\n").loginMethod).toBe("");
+  });
+
+  test("finds it by name, whatever the case, among other login methods", async () => {
+    expect(await findLoginMethod({ list: listing(providers), name: NAME })).toEqual({
+      id: FEDERATED,
+      name: "Company SSO (Federated)",
+      type: "oidc",
+    });
+  });
+
+  test("it only reads: the lookup takes a listing and nothing that could create", async () => {
+    expect(findLoginMethod.length).toBe(1);
+    const outcome = await findLoginMethod({
+      list: listing(providers),
+      name: NAME,
+      create: never,
+      confirm: never,
+    });
+    expect(outcome.id).toBe(FEDERATED);
+  });
+
+  test("an empty or malformed name stops before the account is read", async () => {
+    for (const name of ["", "   ", undefined]) {
+      const outcome = await findLoginMethod({ list: never, name });
+      expect(outcome.problem).toMatch(/access\.loginMethod is empty/);
+    }
+    const odd = await findLoginMethod({ list: never, name: "company\nsso" });
+    expect(odd.problem).toMatch(/not a login method's name/);
+  });
+
+  test("a name the account does not hold stops, and never falls back to another method", async () => {
+    const outcome = await findLoginMethod({ list: listing(providers), name: "okta" });
+    expect(outcome.id).toBeUndefined();
+    expect(outcome.problem).toMatch(/no login method named "okta".*never creates/);
+  });
+
+  test("two methods with the same name stop", async () => {
+    const twice = [
+      ...providers,
+      { id: "33333333-3333-4333-8333-333333333333", name: NAME.toUpperCase() },
+    ];
+    const outcome = await findLoginMethod({ list: listing(twice), name: NAME });
+    expect(outcome.problem).toMatch(/2 login methods named/);
+  });
+
+  test("an unreadable listing or a malformed id stops", async () => {
+    const unreadable = await findLoginMethod({
+      list: async () => ({ ok: false, status: 403, body: {} }),
+      name: NAME,
+    });
+    expect(unreadable.problem).toMatch(/HTTP 403/);
+    for (const id of [42, "not-a-uuid", undefined]) {
+      const outcome = await findLoginMethod({
+        list: listing([{ id, type: "oidc", name: NAME }]),
+        name: NAME,
+      });
+      expect(outcome.problem).toMatch(/well-formed id/);
+    }
+  });
+
+  test("the listing follows every page, so a method on page 2 is found", async () => {
+    const pages = { 1: [providers[0]], 2: [providers[1]] };
+    const all = await listAllPages(async (page) => ({
+      ok: true,
+      status: 200,
+      body: { result: pages[page] ?? [], result_info: { page, total_pages: 2 } },
+    }));
+    const outcome = await findLoginMethod({ list: async () => all, name: NAME });
+    expect(outcome.id).toBe(FEDERATED);
+  });
+
+  test("sign-in through WARP is noted, not refused", () => {
+    expect(warpSignInNote({ allow_authenticate_via_warp: true })).toMatch(/^Note: .*WARP/);
+    expect(warpSignInNote({ allow_authenticate_via_warp: false })).toBeUndefined();
+    expect(warpSignInNote({})).toBeUndefined();
+  });
+});
+
+describe("a listing cut short is never complete", () => {
+  const page = (result, info) => ({ ok: true, status: 200, body: { result, result_info: info } });
+  test("page cap, empty page before the last, and a bad page count are all not ok", async () => {
+    const capped = await listAllPages(
+      async (n) => page([{ id: n }], { page: n, total_pages: 99 }),
+      3,
+    );
+    expect(capped.ok).toBe(false);
+    const gap = await listAllPages(async (n) =>
+      page(n === 1 ? [{ id: 1 }] : [], { page: n, total_pages: 3 }),
+    );
+    expect(gap.ok).toBe(false);
+    const nonsense = await listAllPages(async () =>
+      page([{ id: 1 }], { page: 1, total_pages: "many" }),
+    );
+    expect(nonsense.ok).toBe(false);
+  });
+  test("one page with no page info, and two full pages, are complete", async () => {
+    expect((await listAllPages(async () => page([{ id: 1 }], undefined))).ok).toBe(true);
+    const two = await listAllPages(async (n) => page([{ id: n }], { page: n, total_pages: 2 }));
+    expect(two).toEqual({ ok: true, status: 200, body: { result: [{ id: 1 }, { id: 2 }] } });
+  });
+});
+
+// The default sign-in, used when service.yaml access.loginMethod is empty.
 describe("the One-time PIN login method", () => {
   const PIN = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
   const others = [
@@ -208,75 +424,5 @@ describe("the One-time PIN login method", () => {
       confirm: never,
     });
     expect(unreadable.problem).toMatch(/HTTP 403/);
-  });
-});
-
-describe("review fixes for the sign-in path", () => {
-  const PIN = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
-
-  test("a create response without a well-formed onetimepin id stops", async () => {
-    for (const result of [
-      { id: 42, type: "onetimepin" },
-      { id: "not-a-uuid", type: "onetimepin" },
-      { id: PIN, type: "oidc" },
-      undefined,
-    ]) {
-      const outcome = await ensureOneTimePin({
-        list: async () => ({ ok: true, status: 200, body: { result: [] } }),
-        confirm: async () => true,
-        create: async () => ({ ok: true, status: 200, body: { result } }),
-      });
-      expect(outcome.problem).toMatch(/could not turn on/);
-    }
-  });
-
-  test("the listing follows every page, so a method on page 2 is found", async () => {
-    const pages = {
-      1: [{ id: "11111111-1111-4111-8111-111111111111", type: "oidc" }],
-      2: [{ id: PIN, type: "onetimepin" }],
-    };
-    const listing = await listAllPages(async (page) => ({
-      ok: true,
-      status: 200,
-      body: { result: pages[page] ?? [], result_info: { page, total_pages: 2 } },
-    }));
-    const outcome = await ensureOneTimePin({
-      list: async () => listing,
-      create: async () => {
-        throw new Error("must not create a second one");
-      },
-      confirm: async () => true,
-    });
-    expect(outcome).toEqual({ id: PIN, created: false });
-  });
-
-  test("an account that allows sign-in through WARP is refused", () => {
-    expect(warpBypassProblem({ allow_authenticate_via_warp: true })).toMatch(/WARP/);
-    expect(warpBypassProblem({ allow_authenticate_via_warp: false })).toBeUndefined();
-    expect(warpBypassProblem({})).toBeUndefined();
-  });
-});
-
-describe("a listing cut short is never complete", () => {
-  const page = (result, info) => ({ ok: true, status: 200, body: { result, result_info: info } });
-  test("page cap, empty page before the last, and a bad page count are all not ok", async () => {
-    const capped = await listAllPages(
-      async (n) => page([{ id: n }], { page: n, total_pages: 99 }),
-      3,
-    );
-    expect(capped.ok).toBe(false);
-    const gap = await listAllPages(async (n) =>
-      page(n === 1 ? [{ id: 1 }] : [], { page: n, total_pages: 3 }),
-    );
-    expect(gap.ok).toBe(false);
-    const nonsense = await listAllPages(async () =>
-      page([{ id: 1 }], { page: 1, total_pages: "many" }),
-    );
-    expect(nonsense.ok).toBe(false);
-  });
-  test("one page with no page info, and two full pages, are complete", async () => {
-    expect((await listAllPages(async () => page([{ id: 1 }], undefined))).ok).toBe(true);
-    const two = await listAllPages(async (n) => page([{ id: n }], { page: n, total_pages: 2 }));
-    expect(two).toEqual({ ok: true, status: 200, body: { result: [{ id: 1 }, { id: 2 }] } });
   });
 });

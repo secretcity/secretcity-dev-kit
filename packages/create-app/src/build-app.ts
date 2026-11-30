@@ -281,7 +281,7 @@ export function followUps(identity: AppIdentity): readonly string[] {
       ? [
           `Regenerate the tile for "${identity.tile}": the public assets and \`src/brand.ts\` carry the kit's tile until your repository's brand generator runs for ${folder}.`,
           `D1 ids in ${folder}/apps/web/deployment.json are placeholders (00000000-…) until the first \`vp run deploy\`, which writes the real ids (BL-603 warns until then).`,
-          `The Access application (sign-in by One-time PIN for the service.yaml access lists) is declared in ${folder}/alchemy.run.ts; the first \`vp run deploy\` creates it and writes its AUD to deployment.json.`,
+          `The Access application (sign-in by One-time PIN, or through the login method service.yaml access.loginMethod names, for its access lists) is declared in ${folder}/alchemy.run.ts; the first \`vp run deploy\` creates it and writes its AUD to deployment.json.`,
         ]
       : [
           `Declare the Access application for the service in the account stack and put its AUD in ACCESS_AUD in ${folder}/cloudflare.config.ts.`,

@@ -53,3 +53,30 @@ test("the local D1 script runs from the generated app's own folder", () => {
   expect(adapted).toContain('const MIGRATIONS_FROM_APP = "migrations";');
   expect(() => adaptLocalMigrateScript("nothing to adapt")).toThrow(/no longer contains/);
 });
+
+test("the template's service.yaml carries no app's sign-in settings", async () => {
+  const { withoutSignInSettings } = await import("./sync-create-app-template.mjs");
+  const source = [
+    "id: app",
+    "access:",
+    "  # the team",
+    '  teamDomain: "https://team.cloudflareaccess.com"',
+    "  adminEmails:",
+    "    - me@example.com",
+    "  memberEmails: []",
+    '  loginMethod: "Company SSO (Federated)"',
+    "",
+  ].join("\n");
+  const blank = withoutSignInSettings(source);
+  expect(blank).toContain("# the team");
+  expect(blank).toContain('teamDomain: ""');
+  expect(blank).toContain("adminEmails: []");
+  expect(blank).toContain('loginMethod: ""');
+  expect(blank).not.toMatch(/example\.com|Company SSO|team\.cloudflareaccess/);
+  expect(withoutSignInSettings("id: app\n")).toBe("id: app\n");
+  const own = withoutSignInSettings(
+    "id: app\nalchemy:\n  stateStore:\n    domain: state.example.com\ncloudflare:\n  x: 1\n  domain: app.example.com\n",
+  );
+  expect(own).not.toMatch(/alchemy|stateStore|example\.com/);
+  expect(own).toContain("cloudflare:");
+});
