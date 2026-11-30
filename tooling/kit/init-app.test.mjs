@@ -138,3 +138,17 @@ test("--forge gitlab writes service.yaml forge and takes a group/project path", 
     /--forge/,
   );
 });
+
+test("other brand keys the copy sets, such as credit, are kept", () => {
+  const args = ["--id", "chores", "--repository", "you/chores", "--name", "Chores", "--tile", "c"];
+  const source = files["service.yaml"].replace(
+    "  tile: a\n",
+    "  tile: a\n  credit:\n    label: Built with our kit\n    href: https://example.com/kit\n",
+  );
+  const service = Object.fromEntries(
+    rewriteFiles(parseIdentity(args), { ...files, "service.yaml": source }),
+  )["service.yaml"];
+  expect(service).toContain(
+    "  tile: c\n  credit:\n    label: Built with our kit\n    href: https://example.com/kit\n",
+  );
+});

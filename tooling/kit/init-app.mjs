@@ -87,10 +87,18 @@ export function rewriteFiles(identity, files) {
 
   const brandLines = [`  name: ${yamlString(identity.name)}`, `  tile: ${identity.tile}`];
   if (identity.family) brandLines.push(`  family: ${yamlString(identity.family)}`);
-  // Keep the theme a copy of the kit already names (a kit with its own default theme) unless asked.
+  // Keep the theme a copy of the kit already names (a kit with its own default theme) unless asked,
+  // and every other brand key it sets (such as `credit`), with its nested lines.
   const brandBlock = /^brand:\n((?: {2}.+\n)+)/m.exec(files["service.yaml"])?.[1] ?? "";
   const theme = identity.theme ?? /^ {2}theme: (.+)$/m.exec(brandBlock)?.[1]?.trim();
   if (theme) brandLines.push(`  theme: ${theme}`);
+  const rewritten = new Set(["name", "tile", "family", "theme"]);
+  let keep = false;
+  for (const line of brandBlock.split("\n").filter(Boolean)) {
+    const key = /^ {2}([A-Za-z]+):/.exec(line)?.[1];
+    if (key) keep = !rewritten.has(key);
+    if (keep) brandLines.push(line);
+  }
   const service = files["service.yaml"]
     .replace(/^id: .+$/m, `id: ${identity.id}`)
     .replace(/^app: .+$/m, `app: ${identity.app}`)
