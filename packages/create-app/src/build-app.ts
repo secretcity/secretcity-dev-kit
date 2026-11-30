@@ -29,8 +29,20 @@ const GITIGNORE_BASELINE_STATE = `
 /** The kit's identity record, stored under a name that is not `service.yaml` (see the sync script). */
 const SERVICE_YAML_TEMPLATE = "service.yaml.tmpl";
 
-/** The brand family line shown under the app name. */
-const BRAND_FAMILY = "secretcity.dev";
+/**
+ * The template's own `brand` block (the kit's, or a copy's with its own theme, family and credit).
+ * The app keeps every key but its name and tile.
+ */
+type KitBrand = { name: string; family: string; rest: Record<string, unknown> };
+
+function kitBrandOf(kitServiceYaml: string): KitBrand {
+  const brand = (parseDocument(kitServiceYaml, { uniqueKeys: true }).toJS() ?? {}).brand ?? {};
+  const { name, tile: _tile, family, ...rest } = brand as Record<string, unknown>;
+  if (typeof name !== "string" || name === "") {
+    throw new Error("create-app: the template's service.yaml has no brand.name.");
+  }
+  return { name, family: typeof family === "string" ? family : "", rest };
+}
 
 function textOf(template: TemplateFiles, path: string): string {
   const bytes = template.get(path);
@@ -56,7 +68,7 @@ function escapeHtml(value: string): string {
  * `src/brand.ts`, written as tooling/brand/generate-brand.mjs writes it. The theme label and the
  * footer credit are the template's own (the kit's theme and credit), kept from its brand.ts.
  */
-export function brandModule(identity: AppIdentity, templateBrand = ""): string {
+export function brandModule(identity: AppIdentity, templateBrand = "", family = ""): string {
   const familyLine = templateBrand.indexOf("export const APP_FAMILY");
   const afterFamily =
     familyLine === -1 ? "" : templateBrand.slice(templateBrand.indexOf("\n", familyLine) + 1);
@@ -69,12 +81,13 @@ export const APP_NAME = ${JSON.stringify(identity.title)};
 export const APP_TILE = ${JSON.stringify(identity.tile)};
 
 /** The family of apps this one belongs to, shown under the app name. Empty to hide the line. */
-export const APP_FAMILY = ${JSON.stringify(BRAND_FAMILY)};
+export const APP_FAMILY = ${JSON.stringify(family)};
 ${afterFamily}`;
 }
 
 /** `service.yaml`: the kit's identity record with this app's identity. */
 export function serviceYaml(identity: AppIdentity, kitServiceYaml: string): string {
+  const kitBrand = kitBrandOf(kitServiceYaml);
   const document = parseDocument(kitServiceYaml, { uniqueKeys: true });
   document.set("id", identity.name);
   document.set("app", identity.app);
@@ -82,7 +95,12 @@ export function serviceYaml(identity: AppIdentity, kitServiceYaml: string): stri
   document.set("repository", identity.repository);
   document.set("lifecycle", "incubating");
   if (identity.kind === "web") {
-    document.set("brand", { name: identity.title, tile: identity.tile, family: BRAND_FAMILY });
+    document.set("brand", {
+      name: identity.title,
+      tile: identity.tile,
+      ...(kitBrand.family ? { family: kitBrand.family } : {}),
+      ...kitBrand.rest,
+    });
   } else {
     document.delete("brand");
     document.set("hub", { tools: false, directory: false, health: true, mcp: false });
@@ -332,7 +350,11 @@ export function buildApp(
 
   text.set("package.json", packageJson(identity, textOf(template, "package.json")));
   text.set(".gitignore", textOf(template, ".gitignore") + GITIGNORE_BASELINE_STATE);
-  text.set("src/brand.ts", brandModule(identity, textOf(template, "src/brand.ts")));
+  const kitBrand = kitBrandOf(textOf(template, SERVICE_YAML_TEMPLATE));
+  text.set(
+    "src/brand.ts",
+    brandModule(identity, textOf(template, "src/brand.ts"), kitBrand.family),
+  );
   // The frame settings carry the app's id; the dock origin and the asset register address start empty.
   text.set(
     "src/frame-settings.ts",
@@ -365,7 +387,7 @@ export function buildApp(
     "public/site.webmanifest",
     replaceExpected(
       textOf(template, "public/site.webmanifest"),
-      "secretcity dev kit",
+      kitBrand.name,
       identity.title,
       "public/site.webmanifest",
     ),
