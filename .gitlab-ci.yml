@@ -2,9 +2,13 @@
 # Previews and production deployment; this pipeline holds no Cloudflare credentials and never
 # deploys. A copy keeps the file for its own code host only (copier.yml `forge`).
 
-# Main and merge requests into main only, so a merge request branch does not run twice.
+# Main and merge requests into main only, so a merge request branch does not run twice. A project
+# with no runner sets the CI/CD variable READY_RUNS_LOCALLY to "true": no pipeline is made, and
+# `vp run ready:report` records the result instead (docs/baseline.md, "A code host with no runner").
 workflow:
   rules:
+    - if: $READY_RUNS_LOCALLY == "true"
+      when: never
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
       auto_cancel:
         on_new_commit: interruptible

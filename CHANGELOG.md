@@ -2,6 +2,20 @@
 
 Releases are Git tags (`copier copy --vcs-ref <tag>`). The baseline contract these releases implement is [`docs/baseline.md`](docs/baseline.md).
 
+## 1.2.0 (2026-12-01)
+
+For a code host with no CI runner: the ready check runs on a maintainer's machine and is recorded on the commit.
+
+### Added
+
+- **`vp run ready:report`.** Runs `vp run --no-cache ready` and records the result as a commit status named `ready`, through `glab` (`forge: gitlab`) or `gh` (`forge: github`). It refuses a working tree with changes and a commit the code host does not have yet. See "A code host with no runner" in [`docs/baseline.md`](docs/baseline.md).
+- **`READY_RUNS_LOCALLY`.** On GitLab, setting this CI/CD variable to `true` stops `.gitlab-ci.yml` from making pipelines, so no job waits for a runner that never comes.
+
+### Migrating an app on 1.1.0
+
+1. `copier update --vcs-ref v1.2.0`, then set `baseline.version: 1.2.0` in `service.yaml` and run `vp run ready`.
+2. Only on a code host with no runner: set `READY_RUNS_LOCALLY` to `true` in the project's CI/CD variables, and run `vp run ready:report` after each push.
+
 ## 1.1.0 (2026-11-30)
 
 Seams for copies of the kit that carry their own theme, code host and sign-in: a theme is a folder, the code host is a setting, the sign-in and state choices of an Access-only account are options, and a copy can be an overlay that adds files without editing the kit's ([overlay](docs/overlay.md)).

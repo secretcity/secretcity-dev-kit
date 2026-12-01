@@ -19,7 +19,7 @@ One pathway for every app: branch, pull request (a merge request on GitLab), Pre
 ## Procedure
 
 1. One branch per change, named `<area>/<slug>` (for example `site/footer-links`). Commit with a message that says why.
-2. Run `vp run ready` on the branch. **Done when** it passes with `baseline-check` at 0 errors.
+2. Run `vp run ready` on the branch. **Done when** it passes with `baseline-check` at 0 errors. Where the code host has no runner for the project, push the branch and run `vp run ready:report` after each push instead, so the merge request carries a `ready` status ([`docs/baseline.md`](../../docs/baseline.md), "A code host with no runner").
 3. Push and open the pull request with `gh pr create` and this body. If the change resolves an issue, add `Closes #<n>` and, if you wrote a failing test first, say so under "What and why".
 
    ```

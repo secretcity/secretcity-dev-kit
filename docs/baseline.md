@@ -1,4 +1,4 @@
-# The secretcity baseline (1.1.0)
+# The secretcity baseline (1.2.0)
 
 The baseline is the contract every secretcity.dev app keeps: signed in by Access, given its roles by the sign-in lists in `service.yaml`, built and delivered the same way, and dressed in the secretcity.dev design system. This repository (`secretcity/secretcity-dev-kit`) is the only source of truth for it. Apps take it by release tag; nothing in an app may redefine what the baseline defines.
 
@@ -6,7 +6,7 @@ A conforming app passes `baseline-check` (rules below, ids `BL-*`). The kit's ow
 
 ## Versioning
 
-- **Baseline version** (semver, this repo's tag): `1.1.0`. Minor releases add rules or fields; a rule only becomes an error one minor release after it ships as a warning (BL-205 is an error at once for apps that claim 0.6.0, because it closes a privilege gap). A patch release fixes defects only: apps keep claiming the minor they conform to and a monorepo pins the patch tag in its lock.
+- **Baseline version** (semver, this repo's tag): `1.2.0`. Minor releases add rules or fields; a rule only becomes an error one minor release after it ships as a warning (BL-205 is an error at once for apps that claim 0.6.0, because it closes a privilege gap). A patch release fixes defects only: apps keep claiming the minor they conform to and a monorepo pins the patch tag in its lock.
 - Each app records the baseline it conforms to in `service.yaml` (`baseline.version`). A monorepo that vendors the baseline packages pins them by tag in its own lock file.
 
 ## What ships
@@ -59,6 +59,8 @@ alchemy: # optional: bindings whose resource another stack declares (BL-602)
 `frame` holds the frame's settings. `assistant.origin` is the one origin the assistant panel frames: the same value reaches `AppFrame` (through `src/frame-settings.ts`, where the field is still called `dockOrigin`) and the Content Security Policy's `frame-src`, so the panel can only frame what the policy allows. `assistant.enabled`, when set, locks the panel on or off and becomes `ASSISTANT_ENABLED_IN_CODE` in `src/assistant-setting.ts`. The older `frame.dockOrigin` is still read in place of `frame.assistant`, never beside it. `atlasUrl` is where `AssetRef` links an asset's name. Both are empty until those services are deployed; the catalog validator checks the shape. In the kit `vp run frame:generate` writes the two files (`src/frame-settings.ts` and the `frame-src` in `public/_headers`); it is kit tooling and is not vendored, so an app in a monorepo edits the two files by hand and `baseline-check` holds them to `service.yaml`.
 
 `forge` names the code host. On `github` (the default) `repository` is `owner/repository` on github.com; on `gitlab` it is the project's group path on any GitLab server, and `catalog:validate` matches it against the git origin either way. The forge decides which CI file a copy keeps (`.github/workflows/ci.yml` or `.gitlab-ci.yml`, both running `vp run ready`), which CLI the `ship-change` skill uses (`gh` or `glab`) and where `vp run preview:status` reads the Workers Builds result. Nothing in the Worker depends on it.
+
+**A code host with no runner.** Where the code host has no CI runner for the project, `vp run ready` runs on a maintainer's machine instead, and `vp run ready:report` records the result on the commit as a status named `ready`. A merge request or pull request shows that status in place of a CI job. The script runs `vp run --no-cache ready` and posts the status through `glab` or `gh`. It refuses a working tree with changes, so the status describes the commit and nothing else, and it refuses a commit the code host does not have yet: push first, then report. The description names no machine. On GitLab, also set the project's CI/CD variable `READY_RUNS_LOCALLY` to `true` (`glab variable set READY_RUNS_LOCALLY true`). `.gitlab-ci.yml` then makes no pipeline, so no job waits for a runner that never comes. Delete the variable once a runner is available, and the pipeline runs again.
 
 `id` and `app` differ only where a live stack id predates the naming rules (`agentic-inbox` → app `inbox`, `travel-agent` → app `travel`).
 

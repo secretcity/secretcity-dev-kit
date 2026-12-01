@@ -1,6 +1,6 @@
 {
   "name": "secretcity-dev-kit",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -25,6 +25,7 @@
     "kit:init": "node tooling/kit/init-app.mjs",
     "catalog:validate": "node tooling/catalog/src/validate-service-manifest.mjs",
     "preview:status": "node tooling/preview-status.mjs",
+    "ready:report": "node tooling/kit/report-ready.mjs",
     "cf:types": "vp -C apps/web exec cf workers types --include-runtime",
     "deploy": "vp run infra:deploy",
     "state:bootstrap": "node tooling/kit/deploy.mjs state-bootstrap",
