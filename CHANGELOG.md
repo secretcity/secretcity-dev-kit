@@ -13,6 +13,7 @@ A theme can draw its favicon and its app icons differently, and describe its own
 
 ### Changed
 
+- Copier leaves an overlay's `AGENTS.overlay.md` and `CHANGELOG.overlay.md` out of the apps it makes, as it already left out `kit-overlay.json`: they describe the overlay's own repository. An app that has them from an earlier update can delete them.
 - The type table in the design-system doc names each style's font from the theme's `type.families`, not from fixed names.
 
 ### Migrating an app on 1.2.0
