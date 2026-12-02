@@ -614,7 +614,7 @@ A theme is one folder, `packages/ui/themes/<id>/`, and `service.yaml` `brand.the
 
 | File          | Required | What it holds                                                                                                                                         |
 | ------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tokens.json` | yes      | Every token the kit's theme defines (`themes.test.ts` fails on a missing one); a theme may add its own                                               |
+| `tokens.json` | yes      | Every token the kit's theme defines (`themes.test.ts` fails on a missing one); a theme may add its own, each with a `usage` that the doc tables show |
 | `README.md`   | yes      | What the theme is, how its rules differ from the [Principles](#principles), and a `## Marks` section on who owns its marks                            |
 | `theme.css`   | no       | Rules added after the kit's Kumo mapping, scoped to `[data-theme="secretcity"]` and written with design-system variables only; generated into `theme-extension.css` |
 | `brand.mjs`   | no       | How the tile and app icons are drawn: `tile`, `icon` and `manifest` hooks (`tooling/brand/generate-brand.mjs` lists them); without it the letter tile |

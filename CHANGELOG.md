@@ -4,11 +4,16 @@ Releases are Git tags (`copier copy --vcs-ref <tag>`). The baseline contract the
 
 ## 1.3.0 (2026-12-02)
 
-A theme can draw its favicon and its app icons differently.
+A theme can draw its favicon and its app icons differently, and describe its own colours.
 
 ### Added
 
 - **The icon's purpose.** A theme's `brand.mjs` `icon(context)` hook now gets `context.purpose`: `"favicon"` for `favicon.svg`, `"app"` for the touch and PWA icons (which a phone fills behind), `"maskable"` and `"small"` (the 16 to 48 pixel favicons). A theme can, for example, place its mark on a clear ground in the browser tab and on white on a phone. A hook that ignores it draws what it drew before, so every existing icon is unchanged.
+- **A colour's use, from the theme.** A colour token in a theme's `tokens.json` may carry `usage`, as data tokens already do. For a kit colour it replaces the kit's wording in the design-system doc; a colour the theme adds gets its own row (interface colours in the interface table, `data-*` in the status table). A test fails when a theme adds an interface colour with no `usage`.
+
+### Changed
+
+- The type table in the design-system doc names each style's font from the theme's `type.families`, not from fixed names.
 
 ### Migrating an app on 1.2.0
 
