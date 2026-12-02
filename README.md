@@ -76,7 +76,7 @@ Read next: [first deploy](docs/first-deploy.md), [architecture](docs/architectur
 
 ## Releases and docs
 
-The current release is **1.2.0** (tag `v1.2.0`, 1 December 2026). Every release, what it contains and its migration steps are in the [CHANGELOG](CHANGELOG.md). Apps claim the minor they conform to in `service.yaml` `baseline.version`.
+The current release is **1.3.0** (tag `v1.3.0`, 2 December 2026). Every release, what it contains and its migration steps are in the [CHANGELOG](CHANGELOG.md). Apps claim the minor they conform to in `service.yaml` `baseline.version`.
 
 | Doc                                                                                    | Read it for                                                               |
 | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |

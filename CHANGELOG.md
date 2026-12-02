@@ -2,6 +2,18 @@
 
 Releases are Git tags (`copier copy --vcs-ref <tag>`). The baseline contract these releases implement is [`docs/baseline.md`](docs/baseline.md).
 
+## 1.3.0 (2026-12-02)
+
+A theme can draw its favicon and its app icons differently.
+
+### Added
+
+- **The icon's purpose.** A theme's `brand.mjs` `icon(context)` hook now gets `context.purpose`: `"favicon"` for `favicon.svg`, `"app"` for the touch and PWA icons (which a phone fills behind), `"maskable"` and `"small"` (the 16 to 48 pixel favicons). A theme can, for example, place its mark on a clear ground in the browser tab and on white on a phone. A hook that ignores it draws what it drew before, so every existing icon is unchanged.
+
+### Migrating an app on 1.2.0
+
+1. `copier update --vcs-ref v1.3.0`, then set `baseline.version: 1.3.0` in `service.yaml` and run `vp run ready`. Nothing else changes.
+
 ## 1.2.0 (2026-12-01)
 
 For a code host with no CI runner: the ready check runs on a maintainer's machine and is recorded on the commit.

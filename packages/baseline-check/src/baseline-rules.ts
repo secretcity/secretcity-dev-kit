@@ -23,4 +23,4 @@ export const BASELINE_RULES: readonly (StaticRule | ManualRule)[] = [
 ].sort((left, right) => left.id.localeCompare(right.id));
 
 /** The baseline version these rules implement. */
-export const BASELINE_VERSION = "1.2.0";
+export const BASELINE_VERSION = "1.3.0";

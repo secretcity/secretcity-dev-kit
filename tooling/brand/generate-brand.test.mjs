@@ -75,6 +75,23 @@ test("a theme's brand hooks draw the tile, the icons and the manifest colours", 
   expect(JSON.parse(assets["apps/web/public/site.webmanifest"]).theme_color).toBe("#111111");
 });
 
+test("the icon hook is told which icon it draws, so the favicon and app icons can differ", async () => {
+  const kit = await loadBrandTheme("secretcity");
+  const brand = { name: "Chores", tile: "c", family: "", theme: "acme" };
+  const seen = [];
+  const hooks = {
+    icon: ({ purpose }) => {
+      seen.push(purpose);
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" data-purpose="${purpose}"><rect width="64" height="64" fill="${purpose === "favicon" ? "none" : "#ffffff"}"/></svg>`;
+    },
+  };
+  const assets = Object.fromEntries(
+    await renderBrandAssets(brand, { id: "acme", tokens: kit.tokens, hooks }),
+  );
+  expect(assets["apps/web/public/favicon.svg"]).toContain('data-purpose="favicon"');
+  expect(new Set(seen)).toEqual(new Set(["favicon", "app", "small", "maskable"]));
+});
+
 test("the page title follows the app name, and a default description does too", () => {
   const page = (title, description) =>
     `<head><meta name="description" content="${description}" /><title>${title}</title></head>`;
