@@ -44,7 +44,7 @@ Load the matching skill before you start; each has a done-check. Claude Code fin
 | [`align-app`](skills/align-app/SKILL.md)                             | Bring a running app onto a release      |
 | [`release-baseline`](skills/release-baseline/SKILL.md)               | Maintainer, optional: cut a kit release |
 
-Read [`docs/design-system.md`](docs/design-system.md) before your first UI change.
+Read [`docs/design-system.md`](docs/design-system.md) before your first UI change. The app starts with one starter page. Eight copy-ready recipes are in [`docs/ui-patterns.md`](docs/ui-patterns.md), and every pattern is on the kit's reference site, https://kit.secretcity.dev (an app made from the kit does not carry its source): find the nearest with `use-pattern-pages`.
 
 ## Generated files
 

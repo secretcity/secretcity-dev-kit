@@ -372,7 +372,7 @@ Use Kumo first, themed by [`kumo.md`](kumo.md). `@secretcity/ui` adds the frame,
 | Menu                | `DropdownMenu`                | Items, radio items, link items, separators                                                             | `nav` style; max one level                                                                          |
 | Message to the page | `Callout`, Kumo `Banner`      | See `Callout`                                                                                          | Toasts are for confirmation of an action, never for errors the person must act on                   |
 | Empty list          | `EmptyState`                  | One action                                                                                             | Never a blank table                                                                                 |
-| Grid and empty      | `Grid`, `GridItem`, `Empty`, `Flow`, `Breadcrumbs`, `Tooltip`, `LinkButton` | Used by the demo pages and `AppFrame` | Layout and helpers; see [`kumo.md`](kumo.md#per-component-rules) |
+| Grid and empty      | `Grid`, `GridItem`, `Empty`, `Flow`, `Breadcrumbs`, `Tooltip`, `LinkButton` | Used by the reference site and `AppFrame` | Layout and helpers; see [`kumo.md`](kumo.md#per-component-rules) |
 | Progress            | `Meter`, `Loader`             | Square bar in `data-1`                                                                                 | Skeleton text in `ink-muted` "Loading…" beats a spinner for pages                                   |
 | Chart               | Kumo chart, `palette`         | See Data displays                                                                                      |                                                                                                     |
 
@@ -441,7 +441,7 @@ Charts, maps and dense dashboards need more hues than the interface allows, so t
 
 ## Pattern surfaces
 
-The kit app's own pages are the patterns, built from `@secretcity/ui` with neutral sample data (Service A to M, regions by compass point, requests and latency; `apps/web/src/lib/pattern-samples.ts`). They are not a product: copy the page that answers your question and replace the sample. Every page works under both theme presets and in system, light and dark.
+The kit's reference site, https://kit.secretcity.dev (a static site in the kit repository, not part of an app made from it), holds the patterns, built from `@secretcity/ui` with neutral sample data (Service A to M, regions by compass point, requests and latency). They are not a product: start from the nearest recipe in [`ui-patterns.md`](ui-patterns.md) and replace the sample. Every page works under both theme presets and in system, light and dark.
 
 | Page | Frame | Pattern | Components |
 | --- | --- | --- | --- |
@@ -456,7 +456,7 @@ The kit app's own pages are the patterns, built from `@secretcity/ui` with neutr
 | `/patterns/services/service-a` | App | Detail view: header with state, version and change, figures, latency with target, rollout, 90 days, history, facts | `Breadcrumbs`, `StatTile`, `LineChart`, `Stepper`, `UsageMeter` (progress), `StatusStrip`, `Timeline` |
 | `/components` | App | Every badge kind, the standard forms, a form with validation in the critical colour, and the asset table | The badges, `AssetRef`, `Value`, `Duration`, `Time`, Kumo `Input` with `error`, `AssetTable` |
 
-- **Two frames.** `SiteFrame` and `DocsLayout` carry pages read top to bottom; `AppFrame` carries anything a person checks, compares or acts on. A route chooses with `staticData.page.frame` (`"site"`, or the default `"app"`). Never both on one page.
+- **Two frames.** `SiteFrame` and `DocsLayout` carry pages read top to bottom; `AppFrame` carries anything a person checks, compares or acts on. A route chooses with `staticData.page.frame` (`"site"`, or the default `"app"`); the reference site's root layout switches between them, and the app's own root layout draws `AppFrame` only. Never both on one page.
 - **Detail on hover.** Every mark, cell and region carries `dataTip(title, ...points)`; one `DataTipLayer` per frame draws it on hover and keyboard focus, and Escape closes it. A popover never holds the only copy of a figure.
 - **Theme colours against the information palette.** Chrome is black and white with one red for "needs you". On data: health is green, yellow, red; information is blue (`info`, `data-1`); change is violet; absence is an outline in `line-strong` or `data-other`; intensity is the sequential blue ramp. The styles are in `packages/ui/src/secretcity-viz.css`, every colour a `var()` of a token.
 - **Planned is still real.** A figure waiting for data is drawn whole and muted with one line on what it waits for (`StatTile` `inactive`).

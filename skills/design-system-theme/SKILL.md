@@ -14,7 +14,7 @@ Colour values live in the selected theme's `tokens.json`, `packages/ui/themes/<b
 3. Run `vp run tokens:generate`. It writes `tokens.css`, `tailwind-theme.css`, `color-tokens.ts`, `theme-extension.css` and the token tables in [`docs/design-system.md`](../../docs/design-system.md). Never edit those outputs.
 4. Run `vp run tokens:check`. It fails when an output has drifted from the JSON.
 5. Check the contrast pairs: `token-contrast.test.ts` fails under 4.5 to 1 for text and 3 to 1 for field edges, in both modes, for every theme folder. `themes.test.ts` fails when a theme leaves out a token the kit defines.
-6. Open `/colour` and `/kumo` in light and dark.
+6. Open the reference site's colour and Kumo pages (https://kit.secretcity.dev/colour and https://kit.secretcity.dev/kumo/components) in light and dark.
 
 `packages/ui/src/secretcity-theme.css` maps Kumo's variables to your tokens by `var()`, so a changed token reaches every Kumo component without further edits. See [`docs/kumo.md`](../../docs/kumo.md) for the map.
 

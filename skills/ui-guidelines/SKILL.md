@@ -5,7 +5,7 @@ description: The rules every screen in a kit app follows - where colour comes fr
 
 # UI guidelines
 
-The rules, in the order you meet them. Each links the section of [`docs/design-system.md`](../../docs/design-system.md) that holds the detail and the reasons. The baseline rules that enforce them are BL-401 to BL-406.
+The rules, in the order you meet them. Each links the section of [`docs/design-system.md`](../../docs/design-system.md) that holds the detail and the reasons. The baseline rules that enforce them are BL-401 to BL-406. To see the rules applied, use the recipes in [`docs/ui-patterns.md`](../../docs/ui-patterns.md); the colour reference is on https://kit.secretcity.dev/colour and the components on https://kit.secretcity.dev/components.
 
 ## Colour
 
