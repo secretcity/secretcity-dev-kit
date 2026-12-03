@@ -1,6 +1,7 @@
 ---
 name: assistant-panel
 description: Connects an assistant to a kit app's right-hand panel by setting its one origin and keeping the three files that name it in agreement. Use when asked to turn on, point or lock the assistant panel, when baseline-check fails BL-304 or BL-505, or when the panel shows Not connected or Sign in. Not for building the assistant itself.
+summary: Connect an assistant to the panel
 ---
 
 # Assistant panel

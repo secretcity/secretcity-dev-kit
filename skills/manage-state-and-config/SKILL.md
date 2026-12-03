@@ -1,6 +1,7 @@
 ---
 name: manage-state-and-config
 description: Handles where an app's state and configuration live, meaning the Alchemy state store and its R2 export before a deploy, stages, D1 migrations, secrets from `.env` to the Worker, and the Worker configuration in cloudflare.config.ts, with no automatic commits. Use when preparing an infra plan or a deploy, changing configuration or secrets, or asking where something is kept. Not for adding a resource (use add-resource) and not for running a deploy (use deploy; a person runs it).
+summary: State, stages, migrations, secrets
 ---
 
 # Manage state and config

@@ -1,5 +1,6 @@
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -17,6 +18,7 @@ import {
   collectEntries,
   MAX_AGENTS_BYTES,
   readDoc,
+  readSkill,
   runAgentsIndex,
 } from "./agents-index.mjs";
 
@@ -196,5 +198,90 @@ describe("the docs and skills index", () => {
     expect(readdirSync(folder)).not.toContain("llms.txt");
     mkdirSync(join(folder, "docs", "app"), { recursive: true });
     expect(run(folder, ["--check"]).exitCode).toBe(0);
+  });
+  test("the kit's own AGENTS.md leaves apps at least 1 KB", () => {
+    if (!existsSync(join(root, "copier.yml"))) return; // an app made from the kit has its own docs in it
+    const bytes = Buffer.byteLength(readFileSync(join(root, "AGENTS.md"), "utf8"));
+    expect(bytes, "the kit's AGENTS.md must stay at 7168 bytes or less").toBeLessThanOrEqual(7168);
+  });
+
+  test("a title or summary with comment syntax or marker text is refused, naming the file", () => {
+    for (const bad of [
+      "x <!-- y",
+      "x --> y",
+      "x agents-index y",
+      "x <!-- agents-index:end --> y",
+    ]) {
+      expect(() =>
+        readDoc("docs/app/bad.md", `---\nsummary: "${bad}"\n---\n# T\n\nBody.\n`),
+      ).toThrow(/docs\/app\/bad\.md/);
+      expect(() => readDoc("docs/app/bad.md", `# ${bad}\n\nBody.\n`)).toThrow(/docs\/app\/bad\.md/);
+    }
+    expect(() =>
+      readSkill(
+        "skills/x/SKILL.md",
+        "---\nname: x\ndescription: Does a thing <!-- end. Use when. Not for.\n---\n",
+      ),
+    ).toThrow(/skills\/x\/SKILL\.md/);
+  });
+
+  test("a title or summary naming the rule block is refused with the word to reword", () => {
+    for (const bad of [
+      "How we stay upgradable",
+      "Stay-Upgradable notes",
+      "the kit-rule block",
+      "STAY  UPGRADABLE",
+    ]) {
+      expect(() => readDoc("docs/app/up.md", `# ${bad}\n\nBody.\n`)).toThrow(/Reword it/);
+      expect(() => readDoc("docs/app/up.md", `# T\n\n${bad}.\n`)).toThrow(/docs\/app\/up\.md/);
+    }
+  });
+
+  test("brackets in a title are escaped", () => {
+    expect(readDoc("a.md", "# A [b](c) d]\n\nBody.\n").title).toBe("A b d\\]");
+    expect(readDoc("a.md", "# A [b] c\n\nBody.\n").title).toBe("A \\[b\\] c");
+  });
+
+  test("only the comment directly under the title counts, and it beats front matter", () => {
+    const fenced = "# T\n\nReal one.\n\n```md\n<!-- summary: Example -->\n```\n";
+    expect(readDoc("a.md", fenced).summary).toBe("Real one");
+    const later = "# T\n\nReal one.\n\n<!-- summary: Later -->\n";
+    expect(readDoc("a.md", later).summary).toBe("Real one");
+    const both =
+      "---\nsummary: From front matter\n---\n# T\n\n<!-- summary: From the comment -->\n";
+    expect(readDoc("a.md", both).summary).toBe("From the comment");
+  });
+
+  test("a skill may give a short summary; without one the first sentence of its description is used", () => {
+    const base = "---\nname: x\ndescription: Does a thing well. Use when asked. Not for others.\n";
+    expect(readSkill("skills/x/SKILL.md", `${base}summary: Do a thing\n---\n`).summary).toBe(
+      "Do a thing",
+    );
+    expect(readSkill("skills/x/SKILL.md", `${base}---\n`).summary).toBe("Does a thing well");
+  });
+
+  test("a CRLF AGENTS.md keeps its line endings and the text outside the markers", () => {
+    const folder = copyTree();
+    const crlf = readFileSync(join(folder, "AGENTS.md"), "utf8").replaceAll("\n", "\r\n");
+    writeFileSync(join(folder, "AGENTS.md"), crlf);
+    writeFileSync(join(folder, "docs", "extra.md"), "# Extra\n\nA page.\n");
+    expect(run(folder, []).exitCode).toBe(0);
+    const after = readFileSync(join(folder, "AGENTS.md"), "utf8");
+    expect(after.replaceAll("\r\n", "")).not.toContain("\n");
+    const outside = (text) =>
+      text.replace(/<!-- agents-index:begin[\s\S]*?<!-- agents-index:end -->/, "");
+    expect(outside(after)).toBe(outside(crlf));
+    expect(run(folder, ["--check"]).exitCode).toBe(0);
+  });
+
+  test("the messages read correctly", () => {
+    const folder = copyTree();
+    run(folder, []);
+    expect(run(folder, ["--check"]).out).toMatch(/AGENTS\.md and llms\.txt match the docs/);
+    writeFileSync(join(folder, "docs", "extra.md"), "# Extra\n\nA page.\n");
+    expect(run(folder, ["--check"]).err).toMatch(/AGENTS\.md and llms\.txt no longer match/);
+    run(folder, []);
+    rmSync(join(folder, "copier.yml"));
+    expect(run(folder, ["--check"]).out).toMatch(/AGENTS\.md matches the docs/);
   });
 });

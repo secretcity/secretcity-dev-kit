@@ -1,6 +1,7 @@
 ---
 name: release-baseline
 description: Cuts a baseline release of the secretcity-dev-kit (changelog, version bumps, the full ready check, tag) and says how consuming repos take it. Use when asked to release, version or tag the kit or baseline, in the secretcity/secretcity-dev-kit repository only. Not for apps that consume the kit (use align-app), and not in any repository except the kit.
+summary: Cut a kit release (maintainers)
 ---
 
 Optional maintainer workflow: only the people who publish releases of the kit need this skill.

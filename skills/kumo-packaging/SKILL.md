@@ -1,6 +1,7 @@
 ---
 name: kumo-packaging
 description: How the kit's @secretcity/ui package wraps Cloudflare's Kumo components - the pinned version, the CSS layers that theme Kumo, the Content Security Policy setting for Base UI, and the override map - and how to upgrade Kumo or fix a component that looks off-brand. Use when a Kumo component looks wrong, you add a Kumo component the kit has not used, you edit secretcity-theme.css or secretcity-overrides.css, or you upgrade @cloudflare/kumo. Not for choosing colours or badges on a page (use ui-guidelines), not for token values (use design-system-theme).
+summary: Wrap or upgrade Kumo components
 ---
 
 # Kumo packaging

@@ -86,7 +86,16 @@ for (const name of skillNames) {
     const text = readFileSync(file, "utf8");
     const { frontmatter } = readSkillFile(text);
     expect(frontmatter, "frontmatter between --- lines").toBeTypeOf("object");
-    expect(Object.keys(frontmatter).sort()).toEqual(["description", "name"]);
+    // `summary` is the optional short line the AGENTS.md index shows (tooling/kit/agents-index.mjs).
+    expect(
+      Object.keys(frontmatter)
+        .filter((key) => key !== "summary")
+        .sort(),
+    ).toEqual(["description", "name"]);
+    if (frontmatter.summary !== undefined) {
+      expect(frontmatter.summary).toBeTypeOf("string");
+      expect(frontmatter.summary.length).toBeLessThanOrEqual(40);
+    }
     expect(frontmatter.name).toBe(name);
     expect(frontmatter.description).toBeTypeOf("string");
     expect(frontmatter.description.length).toBeGreaterThan(0);

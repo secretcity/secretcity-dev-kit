@@ -42,21 +42,21 @@ Load `new-app` to start from the kit. Run `vp run ready` before you hand back; i
 
 Load the matching skill first; each has a done-check.
 
-- [`add-page`](skills/add-page/SKILL.md): Adds a UI page or component to a web app
-- [`add-resource`](skills/add-resource/SKILL.md): Adds a D1 database or table, R2 bucket
-- [`align-app`](skills/align-app/SKILL.md): Brings an existing app or Worker onto…
-- [`assistant-panel`](skills/assistant-panel/SKILL.md): Connects an assistant to a kit app's…
-- [`deploy`](skills/deploy/SKILL.md): Prepares and hands over a deploy of…
-- [`design-system-theme`](skills/design-system-theme/SKILL.md): Changes the kit's look at its source
-- [`kumo-packaging`](skills/kumo-packaging/SKILL.md): How the kit's @secretcity/ui package…
-- [`manage-state-and-config`](skills/manage-state-and-config/SKILL.md): Handles where an app's state
-- [`new-app`](skills/new-app/SKILL.md): Starts a new web app from the…
-- [`new-service`](skills/new-service/SKILL.md): Creates a headless Worker such as an…
-- [`release-baseline`](skills/release-baseline/SKILL.md): Cuts a baseline release of the…
-- [`ship-change`](skills/ship-change/SKILL.md): Takes a finished change from a branch
-- [`ui-guidelines`](skills/ui-guidelines/SKILL.md): The rules every screen in a kit app…
-- [`use-pattern-pages`](skills/use-pattern-pages/SKILL.md): Finds the kit's pattern page nearest
-- [`verify-preview`](skills/verify-preview/SKILL.md): Verifies a Worker Preview before review
+- [`add-page`](skills/add-page/SKILL.md): Add a screen, form, table or chart
+- [`add-resource`](skills/add-resource/SKILL.md): Add a D1 table, R2, KV or Queue
+- [`align-app`](skills/align-app/SKILL.md): Bring a running app onto a release
+- [`assistant-panel`](skills/assistant-panel/SKILL.md): Connect an assistant to the panel
+- [`deploy`](skills/deploy/SKILL.md): Hand a deploy to the person
+- [`design-system-theme`](skills/design-system-theme/SKILL.md): Tokens, app name, tile, rebrand
+- [`kumo-packaging`](skills/kumo-packaging/SKILL.md): Wrap or upgrade Kumo components
+- [`manage-state-and-config`](skills/manage-state-and-config/SKILL.md): State, stages, migrations, secrets
+- [`new-app`](skills/new-app/SKILL.md): Start a web app from the kit
+- [`new-service`](skills/new-service/SKILL.md): Start a headless Worker
+- [`release-baseline`](skills/release-baseline/SKILL.md): Cut a kit release (maintainers)
+- [`ship-change`](skills/ship-change/SKILL.md): Pull request and verified Preview
+- [`ui-guidelines`](skills/ui-guidelines/SKILL.md): Colour, badges, icons, names, voice
+- [`use-pattern-pages`](skills/use-pattern-pages/SKILL.md): Draw any screen from a pattern page
+- [`verify-preview`](skills/verify-preview/SKILL.md): Prove a Preview works
 
 ## Docs
 

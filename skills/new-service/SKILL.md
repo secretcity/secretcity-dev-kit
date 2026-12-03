@@ -1,6 +1,7 @@
 ---
 name: new-service
 description: Creates a headless Worker (service.yaml kind service) such as an ingest endpoint, MCP server or workflow, with the baseline rules that apply to it. Use when asked for a Worker with no UI that other Workers, agents or jobs call. Not for an app with pages (use new-app), not for an existing Worker (use align-app).
+summary: Start a headless Worker
 ---
 
 # Start a service (headless Worker)

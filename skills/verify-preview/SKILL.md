@@ -1,6 +1,7 @@
 ---
 name: verify-preview
 description: Verifies a Worker Preview before review with the CLI suites, a preview-verify run (health, signed-in shell, pages, console, requests, contrast, light and dark screenshots), a look at the screenshots against the design system, and the verification report comment. Use when a Preview URL exists for a change and you must prove it works. Not for opening the pull request (use ship-change) and not for local development checks (use vp run ready).
+summary: Prove a Preview works
 ---
 
 # Verify a Preview

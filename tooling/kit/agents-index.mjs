@@ -86,54 +86,98 @@ export function clip(sentence, limit = MAX_SUMMARY_CHARACTERS) {
 }
 
 /**
- * The title and the summary of a doc, or throws. The summary is, in order: `summary:` in front
- * matter; a `<!-- summary: ... -->` comment under the title (it does not show on GitHub); the first
- * sentence of the first plain paragraph.
+ * Refuses text that would break AGENTS.md or its stay-upgradable rule block when written into the
+ * index: HTML comment syntax, the index markers, and the words the rule block is found by.
+ */
+function checkIndexText(path, what, text) {
+  if (/<!--|-->|agents-index/i.test(text)) {
+    throw new IndexError(
+      `${path}: the ${what} "${text}" contains comment syntax or "agents-index", which would break the index markers in AGENTS.md. Reword it.`,
+    );
+  }
+  if (/stay[\s-]*upgradable|kit-rule/i.test(text)) {
+    throw new IndexError(
+      `${path}: the ${what} "${text}" contains "stay upgradable" or "kit-rule". The upgrade checks find the rule block in AGENTS.md by those words, so an index entry that holds them makes the rule block read as malformed. Reword it.`,
+    );
+  }
+  return text;
+}
+
+/** The first `# Title` line outside a code fence, as its line number, or -1. */
+function titleLine(lines) {
+  let fenced = false;
+  for (const [at, line] of lines.entries()) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    else if (!fenced && /^# \S/.test(line)) return at;
+  }
+  return -1;
+}
+
+/**
+ * The title and the summary of a doc, or throws. The summary is, in order: a `<!-- summary: ... -->`
+ * comment directly under the title (it does not show on GitHub); `summary:` in front matter; the
+ * first sentence of the first plain paragraph. Titles have `[` and `]` escaped, so a title cannot
+ * become a link.
  */
 export function readDoc(path, text) {
   const { data, body } = splitFrontMatter(normalise(text), path);
   const lines = body.split("\n");
-  const titleAt = lines.findIndex((line) => /^# \S/.test(line));
+  const titleAt = titleLine(lines);
   if (titleAt === -1) {
     throw new IndexError(`${path}: it has no title. Start the page with a "# Title" line.`);
   }
-  const title = plain(lines[titleAt].slice(2))
-    .replace(/\s*\(\d[^)]*\)$/, "")
-    .trim();
-  let summary = typeof data.summary === "string" ? plain(data.summary) : "";
+  const title = checkIndexText(
+    path,
+    "title",
+    plain(lines[titleAt].slice(2))
+      .replace(/\s*\(\d[^)]*\)$/, "")
+      .trim(),
+  ).replace(/[[\]]/g, (bracket) => `\\${bracket}`);
   const rest = lines.slice(titleAt + 1);
+  const first = rest.findIndex((line) => line.trim() !== "");
+  const comment = first === -1 ? undefined : SUMMARY_COMMENT.exec(rest[first].trim())?.[1];
+  let summary = comment === undefined ? "" : plain(comment);
+  if (summary === "" && typeof data.summary === "string") summary = plain(data.summary);
   if (summary === "") {
-    summary = plain(rest.map((line) => SUMMARY_COMMENT.exec(line.trim())?.[1] ?? "").join(" "));
-  }
-  if (summary === "") {
-    const first = rest.findIndex((line) => line.trim() !== "" && !/^<!--.*-->$/.test(line.trim()));
     const paragraph = [];
-    for (const line of first === -1 ? [] : rest.slice(first)) {
+    const start = rest.findIndex((line) => line.trim() !== "" && !/^<!--.*-->$/.test(line.trim()));
+    for (const line of start === -1 ? [] : rest.slice(start)) {
       if (line.trim() === "") break;
       paragraph.push(line);
     }
-    if (paragraph.length > 0 && !/^(#|\||[-*>]\s|\d+\.\s|```|<)/.test(paragraph[0])) {
+    if (paragraph.length > 0 && !/^(#|\||[-*>]\s|\d+\.\s|```|~~~|<)/.test(paragraph[0])) {
       summary = firstSentence(paragraph.join(" "));
     }
   }
   if (summary === "") {
     throw new IndexError(
-      `${path}: it has no summary. Put a plain paragraph directly under the title (its first sentence is the summary), or add a "<!-- summary: ... -->" line under the title.`,
+      `${path}: it has no summary. Put a plain paragraph directly under the title (its first sentence is the summary), or add a "<!-- summary: ... -->" line directly under the title.`,
     );
   }
-  return { title, summary };
+  return { title, summary: checkIndexText(path, "summary", summary) };
 }
 
-/** The name and the first sentence of a skill's description, or throws. */
+/**
+ * The name and summary of a skill, or throws. The summary is the optional short `summary:` in the
+ * front matter, else the first sentence of the description (which `sentence` always holds).
+ */
 export function readSkill(path, text) {
   const { data } = splitFrontMatter(normalise(text), path);
-  if (typeof data.name !== "string" || data.name.trim() === "") {
-    throw new IndexError(`${path}: the front matter has no "name".`);
+  if (typeof data.name !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(data.name.trim())) {
+    throw new IndexError(
+      `${path}: the front matter needs a "name" of lowercase letters, digits and hyphens.`,
+    );
   }
   if (typeof data.description !== "string" || firstSentence(data.description) === "") {
     throw new IndexError(`${path}: the front matter has no "description".`);
   }
-  return { name: data.name.trim(), summary: firstSentence(data.description) };
+  const sentence = checkIndexText(path, "description", firstSentence(data.description));
+  const short = typeof data.summary === "string" ? plain(data.summary) : "";
+  return {
+    name: data.name.trim(),
+    summary: short === "" ? sentence : checkIndexText(path, "summary", short),
+    sentence,
+  };
 }
 
 /** Every `docs/*.md`, `docs/app/*.md` and skill of the tree at `root`, sorted by name: `{ docs, skills }`. */
@@ -191,22 +235,27 @@ export function renderIndexBlock({ docs, skills }) {
   ].join("\n");
 }
 
-/** AGENTS.md with its generated section replaced by `block`, or throws when the markers are missing. */
+/**
+ * AGENTS.md with its generated section replaced by `block`, or throws when the markers are missing.
+ * Everything outside the markers keeps its bytes, and the section takes the file's own line ending.
+ */
 export function replaceIndexBlock(agents, block) {
-  const text = normalise(agents);
-  const start = text.indexOf("<!-- agents-index:begin");
-  const stop = text.indexOf(END_MARKER);
+  const start = agents.indexOf("<!-- agents-index:begin");
+  const stop = agents.indexOf(END_MARKER);
   if (
     start === -1 ||
     stop === -1 ||
     stop < start ||
-    text.indexOf("<!-- agents-index:begin", start + 1) !== -1
+    agents.indexOf("<!-- agents-index:begin", start + 1) !== -1
   ) {
     throw new IndexError(
       `${AGENTS_PATH}: it needs one ${BEGIN_MARKER} line and one ${END_MARKER} line, in that order, where the index belongs.`,
     );
   }
-  return text.slice(0, start) + block + text.slice(stop + END_MARKER.length);
+  const eol = agents.includes("\r\n") ? "\r\n" : "\n";
+  return (
+    agents.slice(0, start) + block.replaceAll("\n", eol) + agents.slice(stop + END_MARKER.length)
+  );
 }
 
 /** The text of llms.txt for the kit: a name, a summary and full links (it is read outside the repository). */
@@ -230,7 +279,7 @@ export function renderLlms({ docs, skills }, { name, repository, summary }) {
     "",
     "## Skills",
     "",
-    ...skills.map((skill) => `- [${skill.name}](${base}${skill.path}): ${skill.summary}`),
+    ...skills.map((skill) => `- [${skill.name}](${base}${skill.path}): ${skill.sentence}`),
   ].join("\n")}\n`;
 }
 
@@ -294,7 +343,7 @@ function sizeMessage(entries, agents, bytes) {
   return [
     `${AGENTS_PATH} would be ${bytes} bytes; the limit is ${MAX_AGENTS_BYTES}, so agents can read it whole.`,
     `The generated index is ${indexBytes} bytes (${entries.skills.length} skills, ${entries.docs.length} docs); the hand-written text around it is ${bytes - indexBytes} bytes.`,
-    "To fit: shorten summaries (a `<!-- summary: ... -->` line under a doc\'s title; a skill\'s summary is the first sentence of its description), and move long prose out of AGENTS.md into a doc under docs/app, which the index lists in one line. In the kit itself, also shorten the hand-written text outside the markers. The longest index entries:",
+    "To fit: shorten summaries (a `<!-- summary: ... -->` line under a doc's title; a skill's `summary:` front matter line), and move long prose out of AGENTS.md into a doc under docs/app, which the index lists in one line. In the kit itself, also shorten the hand-written text outside the markers. The longest index entries:",
     longest,
   ].join("\n");
 }
@@ -317,17 +366,17 @@ export function runAgentsIndex({ root, argv, write = console.log, warn = console
   }
   const stale = files.filter(({ path, text }) => {
     const file = join(root, path);
-    return !existsSync(file) || normalise(readFileSync(file, "utf8")) !== text;
+    return !existsSync(file) || readFileSync(file, "utf8") !== text;
   });
   if (args.includes("--check")) {
     if (stale.length > 0) {
       warn(
-        `agents-index: ${stale.map(({ path }) => path).join(" and ")} no longer match the docs and skills. Run ${REGENERATE} and commit the result.`,
+        `agents-index: ${stale.map(({ path }) => path).join(" and ")} no longer ${stale.length === 1 ? "matches" : "match"} the docs and skills. Run ${REGENERATE} and commit the result.`,
       );
       return 1;
     }
     write(
-      `agents-index: ${files.map(({ path }) => path).join(" and ")} match the docs and skills.`,
+      `agents-index: ${files.map(({ path }) => path).join(" and ")} ${files.length === 1 ? "matches" : "match"} the docs and skills.`,
     );
     return 0;
   }

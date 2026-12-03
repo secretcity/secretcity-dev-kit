@@ -1,6 +1,7 @@
 ---
 name: new-app
 description: Starts a new web app (kind web, has a UI) from the secretcity-dev-kit and prepares what a person needs to take it live. Use when asked to create, scaffold or bootstrap an app. Not for a headless Worker (use new-service), not for adding a feature to an existing app, not for bringing an existing app onto the baseline (use align-app).
+summary: Start a web app from the kit
 ---
 
 # Start a new app from the kit

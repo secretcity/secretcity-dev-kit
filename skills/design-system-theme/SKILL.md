@@ -1,6 +1,7 @@
 ---
 name: design-system-theme
 description: Changes the kit's look at its source - the colours, type and spacing in tokens.json, the app name and tile letter in service.yaml, and the generated files that follow - or turns the kit into your own brand. Use when editing a theme under packages/ui/themes/, adding a theme, switching service.yaml brand.theme, running tokens:generate or brand:generate, fixing a tokens:check or brand:check failure, or asking whether the secretcity.dev marks may be reused. Not for using the tokens on a page (use ui-guidelines), not for Kumo overrides (use kumo-packaging).
+summary: Tokens, app name, tile, rebrand
 ---
 
 # Design-system theme

@@ -1,6 +1,7 @@
 ---
 name: ui-guidelines
 description: The rules every screen in a kit app follows - where colour comes from, which badge to use, the standard forms for names, numbers and times, icons, voice and accessibility. Use when writing or reviewing any UI, choosing a colour, a badge or an icon, wording a button or an error, or checking a page for contrast and keyboard use. Not for the procedure of adding a page (use add-page), not for changing the tokens or brand (use design-system-theme), not for Kumo's overrides (use kumo-packaging).
+summary: Colour, badges, icons, names, voice
 ---
 
 # UI guidelines
