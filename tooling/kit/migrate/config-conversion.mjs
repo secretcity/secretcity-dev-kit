@@ -452,7 +452,8 @@ function resolveName(value, stackName) {
  * Every R2 bucket and Queue declared in the app's `alchemy.run.ts`, with its stack id, the keys of its options
  * and the name it evaluates to (`undefined` when the name is an expression the migration does not understand).
  * `stackName` is the service id, which 1.x's `alchemy.run.ts` calls `stackName`. A declaration followed by anything
- * but its closing bracket (a `.pipe(...)`) is not listed.
+ * but its closing bracket (a chained `.pipe(...)`) is not listed, so the migration treats it as a declaration it cannot
+ * read and refuses; it never edits or removes a declaration it did not list.
  */
 export function findDeclarations(source, stackName) {
   const found = [];

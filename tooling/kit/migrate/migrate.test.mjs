@@ -591,6 +591,61 @@ void [uploadsProduction, uploadsPreview];
       expect(message).toContain("infra/app.ts");
     });
 
+    const hinted = (
+      production,
+      preview,
+    ) => `const uploadsProduction = yield* Cloudflare.R2.Bucket("UploadsProduction", {
+  name: "u-production",${production ? ' locationHint: "weur",' : ""}
+});
+const uploadsPreview = yield* Cloudflare.R2.Bucket("UploadsPreview", {
+  name: "u-preview",${preview ? ' locationHint: "weur",' : ""}
+});
+void [uploadsProduction, uploadsPreview];
+`;
+    const hintedApp = (production, preview) =>
+      makeApp((dir) => {
+        withBinding(`      ${r2}`)(dir);
+        put(dir, "alchemy.run.ts", `${read(dir, "alchemy.run.ts")}${hinted(production, preview)}`);
+      });
+
+    test("options on both twins: each is refused with steps for its own shape", () => {
+      const app = hintedApp(true, true);
+      const { out, ...io } = quiet();
+      expect(before({ app, kit, ...io })).toBe(1);
+      expect(tree(app)).toBe("");
+      const message = out.join("\n");
+      expect(message).toContain("its declaration UploadsProduction");
+      expect(message).toContain("its declaration UploadsPreview");
+      expect(message).toContain("only under `if (context.isProduction)");
+      expect(message).toContain("never be returned in `env`");
+      expect(message).toContain("Its 1.x Preview twin UploadsPreview is declared too");
+    });
+
+    test("options only on the production twin: it names the Preview twin to carry over the same way", () => {
+      const app = hintedApp(true, false);
+      const { out, ...io } = quiet();
+      expect(before({ app, kit, ...io })).toBe(1);
+      const message = out.join("\n");
+      expect(message).toContain("its declaration UploadsProduction");
+      expect(message).not.toContain("its declaration UploadsPreview");
+      expect(message).toContain("Its 1.x Preview twin UploadsPreview is declared too");
+      expect(message).toContain("retain(context.isProduction)");
+    });
+
+    test("a Preview name that appears in alchemy.run.ts but is not a readable declaration is refused", () => {
+      const app = makeApp((dir) => {
+        withBinding(`      ${r2}`)(dir);
+        put(
+          dir,
+          "alchemy.run.ts",
+          `${read(dir, "alchemy.run.ts")}const p = yield* Cloudflare.R2.Bucket("UploadsProduction", { name: "u-production" });\nconst q = makeBucket("UploadsPreview", "u-preview");\nvoid [p, q];\n`,
+        );
+      });
+      const { out, ...io } = quiet();
+      expect(before({ app, kit, ...io })).toBe(1);
+      expect(out.join("\n")).toContain('Cloudflare.R2.Bucket("Id", { name: ... })');
+    });
+
     test("alchemy.run.ts is always saved when it is put back", () => {
       const app = makeApp((dir) => {
         withBinding(`      ${r2}`)(dir);
