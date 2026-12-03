@@ -227,7 +227,11 @@ const states = [
   ["an invalid manifest", (app) => app.write("kit-app.json", "{}"), true],
   [
     "both manifests",
-    (app) => app.write("kit-overlay.json", '{ "core": { "tag": "v1.2.0" }, "paths": [] }'),
+    (app) =>
+      app.write(
+        "kit-overlay.json",
+        '{ "repository": "acme/kit-overlay", "core": { "tag": "v1.2.0" }, "paths": [] }',
+      ),
     true,
   ],
 ];

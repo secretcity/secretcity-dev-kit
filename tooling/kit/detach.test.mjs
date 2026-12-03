@@ -272,7 +272,7 @@ Review these 4 files with the person and commit them together, as one commit of 
     const result = await check(app);
     expect(result.exitCode).toBe(0);
     expect(result.out).toBe(
-      `kit:upstream-check: The app was detached from the kit, approved by Sam Example on 2026-12-03 (${RECORD}). It takes no kit releases, so there is nothing to check.`,
+      `kit:upstream-check: The app was detached from the kit, approved by "Sam Example" on 2026-12-03 (${RECORD}). It takes no kit releases, so there is nothing to check.`,
     );
     const json = await check(app, ["--json"]);
     expect(JSON.parse(json.out)).toMatchObject({ mode: "app", state: "standalone", exitCode: 0 });
@@ -431,7 +431,7 @@ Review these 4 files with the person and commit them together, as one commit of 
         "repository: example/app-fixture",
         "repository: secretcity/secretcity-dev-kit",
       );
-      app.write("kit-overlay.json", "{}\n");
+      app.write("kit-overlay.json", '{ "repository": "acme/overlay" }\n');
       app.remove("kit-app.json");
       expect(run(app, APPROVAL).err).toContain("this is an overlay");
     });
@@ -446,6 +446,14 @@ Review these 4 files with the person and commit them together, as one commit of 
       app.git("commit", "-q", "-m", "link");
       expectRefused(app, /decisions is a symbolic link/);
     });
+  });
+
+  test("it refuses when the clock is before the earliest date the check accepts, and writes nothing", () => {
+    const app = fresh();
+    const result = run(app, APPROVAL, { now: new Date(1970, 0, 1) });
+    expect(result.exitCode).toBe(1);
+    expect(result.err).toMatch(/^kit:detach: refused\. This computer's date reads 1970-01-01/);
+    expect(clean(app)).toBe(true);
   });
 
   test("the clean() helper sees an untracked file and a changed file", () => {

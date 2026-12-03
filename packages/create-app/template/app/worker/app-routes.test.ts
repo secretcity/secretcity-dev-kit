@@ -59,4 +59,44 @@ describe("the app route hook", () => {
     }
     expect(seen.paths).toEqual([]);
   });
+
+  test.each(["/api/Admin/report", "/api/ADMIN/report", "/api/%61dmin/report"])(
+    "a member's request to %s is refused before any app route",
+    async (path) => {
+      const response = await get(environment({ LOCAL_USER_GROUPS: "members" }), path);
+      expect(response.status).toBe(403);
+      expect(seen.paths).toEqual([]);
+    },
+  );
+
+  test.each(["/Profile", "/PROFILE/", "/Admin/users", "/profile/x", "/%70rofile"])(
+    "the kit's page %s, which the client router matches in any case, is not answered by an app route",
+    async (path) => {
+      const response = await get(environment({ LOCAL_USER_GROUPS: "admins" }), path, "text/html");
+      expect(await response.text()).toBe("static asset");
+      expect(seen.paths).toEqual([]);
+    },
+  );
+
+  test.each(["/api/%2561dmin/x", "/api//admin/x", "/api/%zz"])(
+    "the path %s is refused as a bad request",
+    async (path) => {
+      const response = await get(environment({ LOCAL_USER_GROUPS: "admins" }), path);
+      expect(response.status).toBe(400);
+      expect(seen.paths).toEqual([]);
+    },
+  );
+
+  test("a dot segment, encoded or not, is resolved by the URL parser into the admin path, which the gate then refuses", async () => {
+    for (const path of ["/api/x/%2e%2e/admin/x", "/api/x/../admin/x"]) {
+      const response = await get(environment({ LOCAL_USER_GROUPS: "members" }), path);
+      expect(response.status).toBe(403);
+    }
+    expect(seen.paths).toEqual([]);
+  });
+
+  test("an admin reaches an app route under /api/admin/, whatever its letter case", async () => {
+    const response = await get(environment({ LOCAL_USER_GROUPS: "admins" }), "/api/Admin/report");
+    expect(await response.text()).toBe("answered by an app route");
+  });
 });

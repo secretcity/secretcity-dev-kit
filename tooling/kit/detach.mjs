@@ -289,6 +289,12 @@ export function runDetach({
   }
 
   const date = localDate(now);
+  // The check refuses a record dated before 2024-01-01, so a wrong clock would write a record it refuses.
+  if (date < "2024-01-01") {
+    return refuse(
+      `This computer's date reads ${date}, which cannot be right. Fix the clock before detaching.`,
+    );
+  }
   // `ruleRemoved` belongs to a tracked app, so it goes; the earlier removal record stays on disk.
   const { ruleRemoved: _ruleRemoved, ...kept } = app;
   const nextManifest = { ...kept, upstream: "standalone", detached: { on: date, record } };

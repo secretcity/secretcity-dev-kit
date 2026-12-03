@@ -49,7 +49,20 @@ function readEvidence(project: BaselineProject): KitEvidence {
   } catch {
     // No readable snapshot: no evidence.
   }
-  return { serviceRepository, snapshotRepository, githubRepository: process.env.GITHUB_REPOSITORY };
+  let overlayRepository: string | undefined;
+  try {
+    const overlay: unknown = JSON.parse(project.readFile("kit-overlay.json") ?? "");
+    const value = (overlay as { repository?: unknown } | null)?.repository;
+    if (typeof value === "string") overlayRepository = value;
+  } catch {
+    // No readable overlay manifest: no evidence.
+  }
+  return {
+    serviceRepository,
+    snapshotRepository,
+    githubRepository: process.env.GITHUB_REPOSITORY,
+    overlayRepository,
+  };
 }
 
 /** The record at `path` read through the project: its problems, deciders and date. */
