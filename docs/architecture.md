@@ -69,4 +69,4 @@ In local development (`vp run dev`, which runs `cf dev`), the Worker skips Acces
 
 ## Taking kit updates
 
-Apps are created with Copier, which records the kit release in `.copier-answers.yml`. To take a newer release, on a clean branch run `copier update --vcs-ref <release>`, resolve the conflicts, if `service.yaml` has a `template` block, update its `version` to match (the kit's own `service.yaml` has none; leave it that way), and run `vp run ready`. Re-run `vp run tokens:generate` and `vp run brand:generate` after the update, since both generators may have changed.
+Apps are created with Copier, which records the kit release in `.copier-answers.yml`. To take a newer release, on a clean branch run `copier update --trust --vcs-ref <release>` (`--trust` runs the kit's update guard, which refuses a detached app), resolve the conflicts, if `service.yaml` has a `template` block, update its `version` to match (the kit's own `service.yaml` has none; leave it that way), and run `vp run ready`. Re-run `vp run tokens:generate` and `vp run brand:generate` after the update, since both generators may have changed.

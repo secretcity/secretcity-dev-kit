@@ -124,7 +124,7 @@ This app is now its own standalone repository, with no further direct update sup
 
 ## What stops working
 
-- \`copier update\`: the kit no longer supports taking a release into this app. Anyone who runs it anyway resolves every conflict by hand.
+- \`copier update\`: the kit no longer supports taking a release into this app. Its update guard stops \`copier update --trust\` before anything is written, and Copier refuses to update without \`--trust\`. Anyone who gets round that resolves every conflict by hand.
 - The \`align-app\` skill and its steps for taking a kit release: they stop when \`.copier-answers.yml\` has \`_detached: true\`.
 - Kit migrations: the steps later kit releases run during \`copier update\` are not run for this app.
 - \`vp run kit:upstream-check\` passes with nothing to check. Kit files may now be changed freely.
