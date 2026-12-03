@@ -1,5 +1,6 @@
 export interface LoadedMode {
   readonly isLocalDev: boolean;
+  readonly isEvaluation: boolean;
   readonly alchemyDev: string | undefined;
   readonly alchemyStage: string | undefined;
   readonly argv: readonly string[];

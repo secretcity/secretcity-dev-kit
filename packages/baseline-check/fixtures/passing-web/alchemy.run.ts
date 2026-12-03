@@ -6,7 +6,9 @@
 import { readFileSync } from "node:fs";
 import * as Alchemy from "alchemy";
 import * as Cloudflare from "@alchemy.run/cloudflare";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
 
 const serviceYaml = readFileSync(new URL("./service.yaml", import.meta.url), "utf8");
 const stackName = /^id: (.+)$/m.exec(serviceYaml)?.[1] ?? "";
@@ -16,6 +18,10 @@ export const web = Cloudflare.Website.Vite(
   Effect.gen(function* () {
     const stack = yield* Alchemy.Stack;
     const preview = /^pr-[1-9][0-9]{0,8}$/.test(stack.stage);
+    // A secret the deployer supplies, bound as a Redacted value (never plain text).
+    const apiKey = yield* Effect.orDie(
+      Config.Redacted("APP_API_KEY").pipe(Config.withDefault(Redacted.make(""))),
+    );
     let accessAudience = "";
     if (!preview) {
       const application = yield* Cloudflare.Access.Application("SignIn", { name: stackName });
@@ -39,8 +45,9 @@ export const web = Cloudflare.Website.Vite(
         // What appRolesBinding (@secretcity/app-worker/app-roles-binding) produces.
         APP_ROLES: JSON.stringify({ adminGroups: ["admins"], memberGroups: ["members"] }),
         DB: users,
+        API_KEY: apiKey,
         // A same-Worker Durable Object class: declared here, so a Preview gets its own namespace.
-        ROOM: { type: "durable-object-class", exportName: "RoomDO" },
+        ROOM: Cloudflare.DurableObject("RoomDO"),
       },
     };
   }),

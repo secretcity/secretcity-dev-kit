@@ -15,6 +15,7 @@
 // for the run's own heartbeat deadline; staleness compares R2's own `Last-Modified` with R2's own
 // `Date`, so no local clock is trusted.
 import { randomBytes } from "node:crypto";
+import { escapeForDisplay } from "./infra-guard.mjs";
 
 export const HEARTBEAT_MS = 20_000;
 export const LOST_AFTER_MS = 90_000;
@@ -171,7 +172,8 @@ export async function acquireLock({
       } catch (error) {
         return {
           released: false,
-          reason: error instanceof Error ? error.message : "the lock could not be read",
+          reason:
+            error instanceof Error ? escapeForDisplay(error.message) : "the lock could not be read",
         };
       }
       if (current.error) return { released: false, reason: current.error };
@@ -190,7 +192,10 @@ export async function acquireLock({
       } catch (error) {
         return {
           released: false,
-          reason: error instanceof Error ? error.message : "the lock could not be deleted",
+          reason:
+            error instanceof Error
+              ? escapeForDisplay(error.message)
+              : "the lock could not be deleted",
         };
       }
     },

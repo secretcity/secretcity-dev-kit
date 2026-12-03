@@ -284,19 +284,29 @@ interface IdentifiedResource {
   readonly identity: string;
 }
 
-/** The ids and names of the resources a Worker binds, to compare production with a Preview. */
-function resourceIdentities(scope: Record<string, unknown> | undefined): IdentifiedResource[] {
+/**
+ * A stage's kit Worker followed by every extra Worker the stack declares (infra/app.ts can add
+ * them), each normalised the same way, so a rule judges what all of them bind.
+ */
+function workersOf(stage: Record<string, unknown> | undefined): Record<string, unknown>[] {
+  return stage === undefined ? [] : [stage, ...listOf(stage.extraWorkers)];
+}
+
+/** The ids and names of the resources a stage's Workers bind, to compare production with a Preview. */
+function resourceIdentities(stage: Record<string, unknown> | undefined): IdentifiedResource[] {
   const identities: IdentifiedResource[] = [];
   const add = (kind: string, value: unknown) => {
     if (typeof value === "string" && value !== "") identities.push({ kind, identity: value });
   };
-  for (const database of listOf(scope?.d1_databases)) {
-    add("D1 database id", database.database_id);
-    add("D1 database", database.database_name);
+  for (const scope of workersOf(stage)) {
+    for (const database of listOf(scope.d1_databases)) {
+      add("D1 database id", database.database_id);
+      add("D1 database", database.database_name);
+    }
+    for (const bucket of listOf(scope.r2_buckets)) add("R2 bucket", bucket.bucket_name);
+    for (const namespace of listOf(scope.kv_namespaces)) add("KV namespace id", namespace.id);
+    for (const producer of listOf(recordOf(scope.queues)?.producers)) add("Queue", producer.queue);
   }
-  for (const bucket of listOf(scope?.r2_buckets)) add("R2 bucket", bucket.bucket_name);
-  for (const namespace of listOf(scope?.kv_namespaces)) add("KV namespace id", namespace.id);
-  for (const producer of listOf(recordOf(scope?.queues)?.producers)) add("Queue", producer.queue);
   return identities;
 }
 
@@ -365,22 +375,50 @@ const previewIsolated: StaticRule = {
           .map((entry) => ({ what, name: String(entry[key]) }));
       const named = [
         ...(typeof stageScope.name === "string" ? [{ what: "Worker", name: stageScope.name }] : []),
-        // A resource the Worker binds is created when the Worker is, though the stack never yields it.
-        ...bound(stageScope.d1_databases, "D1.Database", "database_name"),
-        ...bound(stageScope.r2_buckets, "R2.Bucket", "bucket_name"),
-        ...bound(stageScope.kv_namespaces, "KV.Namespace", "title"),
-        ...bound(recordOf(stageScope.queues)?.producers, "Queue", "queue"),
+        // A resource a Worker binds is created when the Worker is, though the stack never yields it.
+        // Every Worker of the stage counts, the extra ones too.
+        ...workersOf(stageScope).flatMap((worker) => [
+          ...bound(worker.d1_databases, "D1.Database", "database_name"),
+          ...bound(worker.r2_buckets, "R2.Bucket", "bucket_name"),
+          ...bound(worker.kv_namespaces, "KV.Namespace", "title"),
+          ...bound(recordOf(worker.queues)?.producers, "Queue", "queue"),
+        ]),
         ...listOf(stageScope.declared).flatMap((item) =>
           typeof item.name === "string"
             ? [
                 {
-                  what: `${String(item.family ?? "")}.${String(item.kind)}`.replace(/^\./, ""),
+                  what: kindLabel(item),
                   name: item.name,
                 },
               ]
             : [],
         ),
       ];
+      // A ref to another stack's resource names the stage it reads; a Preview must read its own stage
+      // there, never production's (`ref(id, { stack, stage: "prod" })`). With no stage, Alchemy reads
+      // the current one.
+      for (const worker of workersOf(stageScope)) {
+        const refs = [
+          ...listOf(worker.d1_databases),
+          ...listOf(worker.r2_buckets),
+          ...listOf(worker.kv_namespaces),
+          ...listOf(recordOf(worker.queues)?.producers),
+        ].filter((entry) => entry.external === true);
+        for (const entry of refs) {
+          if (typeof entry.stage === "string" && !carriesStage(entry.stage, stage)) {
+            found.push(
+              finding(
+                "BL-704",
+                "error",
+                config.path,
+                `A Preview stage "${stage}" binds ${String(entry.binding)}, a ref to stack "${String(entry.owner)}" at stage "${entry.stage}", not its own stage.`,
+                "Leave out the ref's stage, or give it the Preview's own stage, so a Preview never reads another stack's production resource.",
+                lineOfMatch(text, new RegExp(`\\b${String(entry.binding)}\\b`)),
+              ),
+            );
+          }
+        }
+      }
       const reported = new Set<string>();
       for (const { what, name } of named) {
         // The same resource can appear once declared and once bound.
@@ -554,6 +592,9 @@ const productionIsNotAPreview: StaticRule = {
     const config = project.workerConfig;
     const vars = recordOf(config.data?.vars);
     if (vars === undefined) return [];
+    const secretNames = Array.isArray(config.data?.secrets)
+      ? config.data.secrets.filter((name): name is string => typeof name === "string")
+      : [];
     const text = config.text ?? "";
     const found = [];
     if (vars.APP_ENV === "preview") {
@@ -568,7 +609,10 @@ const productionIsNotAPreview: StaticRule = {
         ),
       );
     }
-    for (const name of Object.keys(vars).filter((key) => key.startsWith("PREVIEW_"))) {
+    const previewNames = [...Object.keys(vars), ...secretNames].filter((key) =>
+      key.startsWith("PREVIEW_"),
+    );
+    for (const name of new Set(previewNames)) {
       found.push(
         finding(
           "BL-708",
@@ -621,11 +665,11 @@ const reservedStateNames: StaticRule = {
         return record === undefined ? [] : [record];
       },
     );
-    for (const scope of [production, preview, ...previewStages]) {
+    for (const scope of [production, preview, ...previewStages].flatMap(workersOf)) {
       const names: { what: string; name: unknown }[] = [
         { what: "Worker", name: scope.name },
         ...listOf(scope.declared).map((item) => ({
-          what: `${String(item.family ?? "")}.${String(item.kind)}`,
+          what: kindLabel(item),
           name: item.name,
         })),
         ...listOf(scope.r2_buckets).map((bucket) => ({
@@ -638,10 +682,10 @@ const reservedStateNames: StaticRule = {
         })),
       ];
       for (const { what, name } of names) {
-        if (typeof name !== "string" || !reserved.has(name) || seen.has(`${what}:${name}`)) {
+        if (typeof name !== "string" || !reserved.has(name) || seen.has(name)) {
           continue;
         }
-        seen.add(`${what}:${name}`);
+        seen.add(name);
         found.push(
           finding(
             "BL-709",
@@ -717,12 +761,22 @@ const previewOwnsDurableObjects: StaticRule = {
     "A Preview's Durable Object classes are declared in the stack and so created for the stage; no Preview binding names the production Worker's namespace",
   check(project) {
     const config = project.workerConfig;
-    const ownName = config.data?.name;
-    const preview = recordOf(config.data?.previews);
-    if (typeof ownName !== "string" || preview === undefined) return [];
+    const production = config.data;
+    const preview = recordOf(production?.previews);
+    if (typeof production?.name !== "string" || preview === undefined) return [];
+    // The production name of every Worker in the stack: a Preview binding any of them resolves to
+    // that production script's namespace, not the kit Worker's alone.
+    const productionNames = new Set(
+      workersOf(production).flatMap((worker) =>
+        typeof worker.name === "string" ? [worker.name] : [],
+      ),
+    );
     const severity = claimsBaselineAtLeast050(project) ? "error" : "warn";
-    return listOf(preview.durable_objects)
-      .filter((binding) => binding.worker === ownName)
+    return workersOf(preview)
+      .flatMap((scope) => listOf(scope.durable_objects))
+      .filter(
+        (binding) => typeof binding.worker === "string" && productionNames.has(binding.worker),
+      )
       .map((binding) =>
         finding(
           "BL-707",
@@ -735,6 +789,13 @@ const previewOwnsDurableObjects: StaticRule = {
       );
   },
 };
+
+/** "Family.Kind" of a declared resource, for a message. */
+function kindLabel(item: Record<string, unknown>): string {
+  const family = typeof item.family === "string" ? item.family : "";
+  const kind = typeof item.kind === "string" ? item.kind : "";
+  return family === "" ? kind : `${family}.${kind}`;
+}
 
 /** The delivery rules, BL-701 to BL-710. */
 export const deliveryRules: readonly StaticRule[] = [

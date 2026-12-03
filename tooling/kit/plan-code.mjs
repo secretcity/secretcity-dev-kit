@@ -138,6 +138,10 @@ export function planDocument(stackPlan) {
       deleteFirst: node.action === "replace" && node.deleteFirst === true,
     };
     if ("props" in node) row.props = node.props;
+    // A create or replace that the apply may admit as a takeover of an object that already exists
+    // (`deferredAdoption.adopt`): the plan row does not say `adopted`, but the apply can adopt, and an
+    // adopted-then-replaced row is one of these. Only written when true, so other plans hash as before.
+    if (node.deferredAdoption?.adopt === true) row.deferredAdoption = true;
     return row;
   });
   const actionNodes = [

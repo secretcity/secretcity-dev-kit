@@ -1,4 +1,5 @@
 import type { BaselineProject, StaticRule } from "../baseline-check-types.ts";
+import { parseDocument } from "yaml";
 import { lineOfMatch, lineOfOffset } from "../jsonc-text.ts";
 import {
   effectiveFrameSources,
@@ -10,6 +11,127 @@ import {
 import { frameRuleSeverity, readDockOrigin, type DockOriginSetting } from "./frame-setting.ts";
 import { blankComments, finding } from "./rule-helpers.ts";
 import { detectFetchHandler } from "./worker-fetch-handler.ts";
+
+const BL504_COMMAND =
+  /(wrangler\s+deploy|cf\s+(?:previews\s+)?deploy|alchemy\s+deploy|infra:deploy|infra:apply|infra:unlock|tofu\s+apply)/;
+
+/**
+ * Drops the shell comment lines of one string value: a line whose first non-blank character is `#`
+ * and that is not inside an open quote. A line that starts with `#` inside a quoted string is part
+ * of the command, so it stays; so does a comment at the end of a line (kept as text, which only
+ * ever flags more).
+ */
+function withoutShellComments(value: string): string {
+  let single = false;
+  let double = false;
+  const kept: string[] = [];
+  for (const line of value.split("\n")) {
+    if (!single && !double && /^[ \t]*#/.test(line)) continue;
+    kept.push(line);
+    for (let index = 0; index < line.length; index += 1) {
+      const character = line[index];
+      if (single) {
+        if (character === "'") single = false;
+      } else if (double) {
+        if (character === "\\") index += 1;
+        else if (character === '"') double = false;
+      } else if (character === "\\") {
+        index += 1;
+      } else if (character === "'") {
+        single = true;
+      } else if (character === '"') {
+        double = true;
+      } else if (character === "#" && (index === 0 || /[ \t]/.test(line[index - 1] ?? ""))) {
+        // A shell comment to the end of the line: an apostrophe in it opens no quote.
+        break;
+      }
+    }
+  }
+  return kept.join("\n");
+}
+
+/** Every string in a parsed YAML value, keys included. */
+function collectStrings(value: unknown, into: string[]): void {
+  if (typeof value === "string") into.push(value);
+  else if (Array.isArray(value)) for (const item of value) collectStrings(item, into);
+  else if (value !== null && typeof value === "object")
+    for (const [key, item] of Object.entries(value)) {
+      into.push(key);
+      collectStrings(item, into);
+    }
+}
+
+/**
+ * The text BL-504 looks for a deploy command in. The YAML parser drops the comments of the file
+ * (a comment is not a step); what is left is every string of the document, with the shell comment
+ * lines of each removed. A file that does not parse is searched whole, comments included, which
+ * only ever flags more.
+ */
+function commandText(raw: string): string {
+  try {
+    const document = parseDocument(raw, { uniqueKeys: false });
+    if (document.errors.length > 0) return raw;
+    const strings: string[] = [];
+    collectStrings(document.toJS(), strings);
+    // A backslash at the end of a line continues the command: `wrangler \` then `deploy` is one.
+    return strings
+      .map(withoutShellComments)
+      .join("\n")
+      .replace(/\\\r?\n[ \t]*/g, " ");
+  } catch {
+    return raw;
+  }
+}
+
+/** A line without its trailing YAML comment (whitespace, then `#`, outside quotes). */
+function withoutTrailingComment(line: string): string {
+  let single = false;
+  let double = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const character = line[index];
+    if (single) {
+      if (character === "'") single = false;
+    } else if (double) {
+      if (character === "\\") index += 1;
+      else if (character === '"') double = false;
+    } else if (character === "'") single = true;
+    else if (character === '"') double = true;
+    else if (character === "#" && (index === 0 || /[ \t]/.test(line[index - 1] ?? "")))
+      return line.slice(0, index);
+  }
+  return line;
+}
+
+/** The line of the step in the source: the first line that is not a comment and holds the command. */
+function lineOfStep(raw: string, command: string): number | undefined {
+  const lines = raw.split("\n");
+  const pattern = new RegExp(command.replace(/\s+/g, "\\s+"));
+  const first = command.split(/\s+/)[0] ?? command;
+  const holds = (line: string, wanted: RegExp) => wanted.test(withoutTrailingComment(line));
+  // The step's own line, not a comment and not another step's trailing comment.
+  const real = lines.findIndex((line) => !/^[ \t]*#/.test(line) && holds(line, pattern));
+  if (real >= 0) return real + 1;
+  // A command continued over a backslash: the line that starts it ends in a backslash, and the lines
+  // it continues over, joined, hold the whole command. An earlier line that only has the first
+  // word (`wrangler --version`) is never the step.
+  const firstWord = new RegExp(first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    if (/^[ \t]*#/.test(line) || !firstWord.test(line)) continue;
+    let joined = "";
+    let cursor = index;
+    while (cursor < lines.length && /\\\s*$/.test(lines[cursor] ?? "")) {
+      joined += `${(lines[cursor] ?? "").replace(/\\\s*$/, " ")}`;
+      cursor += 1;
+    }
+    if (cursor > index) {
+      joined += lines[cursor] ?? "";
+      if (pattern.test(joined)) return index + 1;
+    }
+  }
+  const any = lines.findIndex((line) => pattern.test(line));
+  return any >= 0 ? any + 1 : undefined;
+}
 
 /** The Access team domain every app trusts. */
 /** The only shape a Zero Trust team domain takes (BL-502). */
@@ -133,6 +255,8 @@ const accessTeamDomain: StaticRule = {
   title:
     "ACCESS_TEAM_DOMAIN is service.yaml access.teamDomain (https://<team>.cloudflareaccess.com)",
   check(project) {
+    // A stack that could not be evaluated is BL-701's finding; this one would only follow from it.
+    if (project.workerConfig.loadError !== undefined) return [];
     const found = [];
     const text = project.workerConfig.text ?? "";
     const access = recordOf(recordOf(project.serviceYaml.data)?.access);
@@ -163,7 +287,7 @@ const accessTeamDomain: StaticRule = {
             "warn",
             project.workerConfig.path,
             `${scope}.ACCESS_TEAM_DOMAIN is empty: sign-in is not set up and every API request is refused with 503.`,
-            "Set service.yaml access.teamDomain to https://<team>.cloudflareaccess.com (vp run deploy offers to fill it in).",
+            "Set service.yaml access.teamDomain to https://<team>.cloudflareaccess.com (commit it through a pull request; vp run infra:plan then reads it).",
             line,
           ),
         );
@@ -189,6 +313,8 @@ const observabilityAndDate: StaticRule = {
   id: "BL-503",
   title: "observability.enabled is true; compatibility_date is within 12 months",
   check(project) {
+    // A stack that could not be evaluated is BL-701's finding; this one would only follow from it.
+    if (project.workerConfig.loadError !== undefined) return [];
     const found = [];
     const data = project.workerConfig.data;
     const text = project.workerConfig.text ?? "";
@@ -269,20 +395,17 @@ const standardScripts: StaticRule = {
       project.relativePath(`${project.configRoot}/.gitlab-ci.yml`),
     ];
     for (const path of ciFiles) {
-      const text = project.readFile(path) ?? "";
-      const match =
-        /(wrangler\s+deploy|cf\s+(?:previews\s+)?deploy|alchemy\s+deploy|infra:deploy|infra:apply|infra:unlock|tofu\s+apply)/.exec(
-          text,
-        );
+      const raw = project.readFile(path) ?? "";
+      const match = BL504_COMMAND.exec(commandText(raw));
       if (match) {
         found.push(
           finding(
             "BL-504",
             "error",
             path,
-            `A workflow runs "${match[1]}".`,
-            "Deploys are operator actions: remove the step; a person runs `vp run deploy`.",
-            lineOfOffset(text, match.index),
+            `A workflow runs "${match[1]?.replace(/\s+/g, " ")}".`,
+            "Deploys are operator actions: remove the step; a person runs `vp run infra:apply <code>`.",
+            lineOfStep(raw, match[1] ?? ""),
           ),
         );
       }

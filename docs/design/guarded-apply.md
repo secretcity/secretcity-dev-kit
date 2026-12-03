@@ -9,7 +9,7 @@ that says what breaks.
 
 A person changes production only through two commands. `vp run infra:plan` shows what would change and prints a short
 **plan code**: a 12-character fingerprint of that exact plan, the commit it was made from, the stage and the account.
-`vp run infra:apply <code>` is run by a person at their own terminal on a clean checkout of `origin/main`. It takes a lock
+`vp run infra:apply <code>` is run by a person at their own terminal; it runs from a fresh clone of `origin/main` (see "A fresh clone"). It takes a lock
 so no second apply runs at the same time, plans again, and refuses unless the new plan has the same code. Then it refuses
 deletions unless the person said `--allow-destroy`, exports the current state to the retained export bucket, applies
 exactly the plan it just checked, and finally plans once more and requires that plan to be empty. `vp run infra:drift`
@@ -122,9 +122,9 @@ Yes, with care. Nothing in the plan is time-based, but its natural order is not 
 | `vp run infra:drift [-- --stage prod] [--json]`  | anyone, agents included         | Read-only. Forces `CI=true`. Exits non-zero on drift.                                           |
 | `vp run infra:unlock -- <lock id>`               | a person, at their own terminal | Clears a stale apply lock.                                                                      |
 
-- `--stage` accepts only `prod` in this package. The stage pattern the code derivation allows is
-  `^(prod|pr-[1-9][0-9]{0,5})$`; the CI Previews package may enable `pr-<n>` stages for `infra:plan` and `infra:drift`
-  (with its own account pin) without changing anything here. `infra:apply` and `infra:unlock` act on `prod` only.
+- **The guarded path is production only, and always plans from `main`** (`release` for the reference stack). Previews
+  (A4) are outside this guard. `--stage` accepts only `prod` in this package, and `infra:apply` and `infra:unlock` act
+  on `prod` only.
 - `vp run deploy` and `vp run infra:deploy` stop being an apply path: they print the two-step path (plan, then apply with
   the code) and exit 2. `vp run state:export` stays, and writes through the same export function as apply (below),
   without taking the lock.
@@ -141,19 +141,24 @@ fresh copy. `infra:plan` for `prod` issues no code while it is empty, and `infra
 
 ### Exit codes (all four commands)
 
-| Code | Meaning                                                                                                                                                                                           |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Done. For `infra:plan`: a plan was printed (with or without a code). For `infra:drift`: in sync.                                                                                                  |
-| 2    | Usage: unknown flag, malformed code, a stage that is not allowed, extra arguments. Nothing was read from Cloudflare.                                                                              |
-| 3    | Stopped before anything in the account changed: a refusal (any guard below) or an error before the apply began. Any lock this run took has been released.                                         |
-| 4    | `infra:drift` only: drift found.                                                                                                                                                                  |
-| 5    | `infra:apply` only: the apply began and did not finish cleanly (an apply error, a re-plan that is not empty, a re-plan that failed, the lock lost or not released). The account may have changed. |
+| Code | Meaning                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Done. For `infra:plan`: a plan was printed (with or without a code). For `infra:drift`: in sync.                                                                                                                                                                                                                                                                                                   |
+| 2    | Usage: unknown flag, malformed code, a stage that is not allowed, extra arguments. Nothing was read from Cloudflare.                                                                                                                                                                                                                                                                               |
+| 3    | Stopped before anything in the account changed: a refusal (any guard below) or an error before the apply began, including a signal or lost lock while the engine waits for the parent's reply (step 11a). The engine never exits 3 once it has entered the apply phase. The engine releases the lock it took; when the engine was killed (SIGKILL, power) the lock stays, and the message says so. |
+| 4    | `infra:drift` only: drift found.                                                                                                                                                                                                                                                                                                                                                                   |
+| 5    | `infra:apply` only: the apply began and did not finish cleanly (an apply error, an unexpected error after it began, a re-plan that is not empty, a re-plan that failed, the lock lost or not released, or the engine killed, or exiting with any code but 0, 3, 5 and 130, after it said it was applying: the parent maps those to 5). The account may have changed.                               |
+| 130  | `infra:apply` only: Ctrl-C twice. The engine left at once and the lock stays (it names the lock id first); the parent words it INCOMPLETE when this came after the apply began.                                                                                                                                                                                                                    |
 
 ### Output shape
 
 Stdout carries the result; stderr carries progress, Alchemy's own logs and diagnostics. These line prefixes on stdout
 are frozen and appear at the start of a line: `PLAN CODE: `, `NO PLAN CODE: `, `DONE: `, `IN SYNC`, `DRIFT: `. On
-stderr: `STOP: ` (exit 3) and `INCOMPLETE: ` (exit 5). Every value printed from the plan escapes control characters,
+stderr: `STOP: ` (exit 3), `INCOMPLETE: ` (exit 5, or exit 130 when Ctrl-C was pressed twice after the apply began, and nothing else) and `NOTE: ` (no exit code of its own: something the guard
+could not tidy up, such as a scope that failed to close or a signal handler that failed to come off, said without changing
+the outcome; it names the lock and `infra:unlock -- <id>` when the lock may still be held). A tidy-up failure before the
+apply (exit 3) or after a confirmed apply (exit 0) is a `NOTE: `; row 14, an apply confirmed but its lock not released,
+stays `INCOMPLETE: ` with exit 5 as the table says. Every value printed from the plan escapes control characters,
 format characters (Unicode category Cf) and every non-ASCII character as `\u{…}`, so what a person reads is exactly what
 was hashed and a lookalike letter in an address shows as its code point.
 
@@ -161,7 +166,7 @@ was hashed and a lookalike letter in an address shows as its code point.
 
 ```
 infra:plan  stack <id>  stage <stage>
-commit      <40 hex>  (origin/main | not origin/main | uncommitted changes)
+commit      <40 hex>  (origin/<branch>: the tip of the stack's branch, cloned fresh)
 account     <32 hex>
 state store <cloudflare <worker name>[ on <domain>] | local>
 
@@ -181,7 +186,7 @@ PLAN CODE: XXXX-XXXX-XXXX
 ```
 
 The last line is either `PLAN CODE: XXXX-XXXX-XXXX` followed by one line giving the command to run, or
-`NO PLAN CODE: <reason>` (uncommitted changes, untracked files, no account pin, a login method or team domain the stack
+`NO PLAN CODE: <reason>` (no account pin, a login method or team domain the stack
 needs is missing, a value the guard cannot hash; each reason names the file or setting to fix). With `--json`, stdout is
 one JSON object and nothing else:
 `{ "v": 1, "stack", "stage", "commit", "account", "code": "XXXX-XXXX-XXXX" | null, "noCodeReason": string | null,
@@ -318,23 +323,24 @@ Exported for other packages (from `tooling/kit/plan-code.mjs`): `planDocument(st
 
 `infra:apply` runs these steps in order. "Released" means the lock is deleted after the `lockId` check.
 
-| #   | Step                                                                                                                                                                                                      | On failure                                                                                                                                                                                        | Exit | Account changed? | Lock      |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------------- | --------- |
-| 1   | Parse arguments: exactly one code, optionally `--allow-destroy`; `parsePlanCode`                                                                                                                          | `STOP: <problem>`                                                                                                                                                                                 | 2    | no               | none      |
-| 2   | Environment: no CI marker, no agent marker, stdin and stdout are terminals, no `CLOUDFLARE_API_KEY` or `CLOUDFLARE_EMAIL`                                                                                 | `STOP` naming the variable or the missing terminal                                                                                                                                                | 3    | no               | none      |
-| 3   | Repository: `git fetch origin main`; origin is the repository `service.yaml` names; no flagged files; clean tree; no untracked files; `HEAD` is `origin/main`                                             | `STOP` naming the check and the files or commits                                                                                                                                                  | 3    | no               | none      |
-| 4   | Settings and credentials: `service.yaml` valid; stage `prod`; `cloudflare.accountId` set and equal to `CLOUDFLARE_ACCOUNT_ID`; the token reads that account; installed Alchemy versions equal the catalog | `STOP`                                                                                                                                                                                            | 3    | no               | none      |
-| 5   | State store and bucket: the state-store package's check says `current`; the retained bucket exists                                                                                                        | `STOP: run vp run state:bootstrap`                                                                                                                                                                | 3    | no               | none      |
-| 6   | Take the lock                                                                                                                                                                                             | held: `STOP` with the holder, its age and whether it looks stale; other error: `STOP`                                                                                                             | 3    | no               | not taken |
-| 7   | Plan in-process (`CI=true`, `updateStateStore: false`, `adopt: false`)                                                                                                                                    | `STOP: could not plan`                                                                                                                                                                            | 3    | no               | released  |
-| 8   | Build the document; compute the code; compare                                                                                                                                                             | not hashable, or a different code: print the fresh plan and its code, `STOP: the plan changed since you reviewed it` (or "not a code the plan could print" when the check symbol fails at step 1) | 3    | no               | released  |
-| 9   | Destroy check                                                                                                                                                                                             | destroys without `--allow-destroy`, or `--allow-destroy` with nothing to destroy: `STOP`                                                                                                          | 3    | no               | released  |
-| 10  | Nothing to change (only `noop`)                                                                                                                                                                           | `DONE: nothing to apply`                                                                                                                                                                          | 0    | no               | released  |
-| 11  | Export                                                                                                                                                                                                    | put or verify fails, or the key exists: `STOP: the state export failed; nothing was applied`                                                                                                      | 3    | no               | released  |
-| 12  | Apply the same `StackPlan`                                                                                                                                                                                | `INCOMPLETE: the apply failed after the export <key>`; next steps: `vp run infra:drift`, then a new plan                                                                                          | 5    | maybe            | released  |
-| 13  | Re-plan in a fresh build at the same commit                                                                                                                                                               | not empty: print it, `INCOMPLETE: applied, but the re-plan is not empty`; error: `INCOMPLETE: applied, could not confirm`                                                                         | 5    | yes              | released  |
-| 14  | Release the lock                                                                                                                                                                                          | `INCOMPLETE: applied and confirmed, but the lock was not released`, with the unlock command                                                                                                       | 5    | yes              | left      |
-| 15  | Report                                                                                                                                                                                                    | `DONE: applied <code> at <commit>`                                                                                                                                                                | 0    | yes              | released  |
+| #   | Step                                                                                                                                                                                                      | On failure                                                                                                                                                                                                 | Exit | Account changed? | Lock      |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------------- | --------- |
+| 1   | Parse arguments: exactly one code, optionally `--allow-destroy`; `parsePlanCode`                                                                                                                          | `STOP: <problem>`                                                                                                                                                                                          | 2    | no               | none      |
+| 2   | Environment: no CI marker, no agent marker, stdin and stdout are terminals, no `CLOUDFLARE_API_KEY` or `CLOUDFLARE_EMAIL`                                                                                 | `STOP` naming the variable or the missing terminal                                                                                                                                                         | 3    | no               | none      |
+| 3   | Repository: a fresh clone of the recorded remote at the fetched tip of the branch (see "A fresh clone"), `HEAD` equal to `ls-remote`, frozen install in the clone                                         | `STOP` naming the check and the files or commits                                                                                                                                                           | 3    | no               | none      |
+| 4   | Settings and credentials: `service.yaml` valid; stage `prod`; `cloudflare.accountId` set and equal to `CLOUDFLARE_ACCOUNT_ID`; the token reads that account; installed Alchemy versions equal the catalog | `STOP`                                                                                                                                                                                                     | 3    | no               | none      |
+| 5   | State store and bucket: the state-store package's check says `current`; the retained bucket exists                                                                                                        | `STOP: run vp run state:bootstrap`                                                                                                                                                                         | 3    | no               | none      |
+| 6   | Take the lock                                                                                                                                                                                             | held: `STOP` with the holder, its age and whether it looks stale; other error: `STOP`                                                                                                                      | 3    | no               | not taken |
+| 7   | Plan in-process (`CI=true`, `updateStateStore: false`, `adopt: false`)                                                                                                                                    | `STOP: could not plan`                                                                                                                                                                                     | 3    | no               | released  |
+| 8   | Build the document; compute the code; compare                                                                                                                                                             | not hashable, or a different code: print the fresh plan and its code, `STOP: the plan changed since you reviewed it` (or "not a code the plan could print" when the check symbol fails at step 1)          | 3    | no               | released  |
+| 9   | Destroy check                                                                                                                                                                                             | destroys without `--allow-destroy`, or `--allow-destroy` with nothing to destroy: `STOP`                                                                                                                   | 3    | no               | released  |
+| 10  | Nothing to change (only `noop`)                                                                                                                                                                           | `DONE: nothing to apply`                                                                                                                                                                                   | 0    | no               | released  |
+| 11  | Export                                                                                                                                                                                                    | put or verify fails, or the key exists: `STOP: the state export failed; nothing was applied`                                                                                                               | 3    | no               | released  |
+| 11a | Tell the parent the apply is starting (`applying`), and wait a few seconds for its reply                                                                                                                  | no reply, closed channel, send error, no way to send: `STOP: the parent process could not be told the apply is starting ...; nothing was applied`. A signal or lost lock during the wait: `STOP`, the same | 3    | no               | released  |
+| 12  | Apply the same `StackPlan`                                                                                                                                                                                | `INCOMPLETE: the apply failed after the export <key>`; next steps: `vp run infra:drift`, then a new plan                                                                                                   | 5    | maybe            | released  |
+| 13  | Re-plan in a fresh build at the same commit                                                                                                                                                               | not empty: print it, `INCOMPLETE: applied, but the re-plan is not empty`; error: `INCOMPLETE: applied, could not confirm`                                                                                  | 5    | yes              | released  |
+| 14  | Release the lock                                                                                                                                                                                          | `INCOMPLETE: applied and confirmed, but the lock was not released`, with the unlock command                                                                                                                | 5    | yes              | left      |
+| 15  | Report                                                                                                                                                                                                    | `DONE: applied <code> at <commit>`                                                                                                                                                                         | 0    | yes              | released  |
 
 Across steps 7 to 14, a lost lock means: interrupt, no re-plan, no release, exit 5.
 
@@ -350,19 +356,34 @@ The failures the brief names, worked through:
 - **Lock lost.** Someone cleared the lock, or heartbeats failed for 90 seconds. Apply stops the Alchemy apply at the next
   interruption point, does not release (the lock is no longer its own) and exits 5. The person waits for any other
   holder to finish, then runs `infra:drift` and plans again.
-- **The process is killed** (closed terminal, power) at any step after 6: the lock stays and its heartbeat stops. After
-  120 seconds `infra:plan` and `infra:apply` call it stale and print the unlock command; a person decides.
-- **Ctrl-C** before step 12 releases the lock and exits 3. During step 12 it interrupts Alchemy, releases and exits 5. A
-  second Ctrl-C exits at once and leaves the lock.
+- **The process is killed** (SIGKILL, power) at any step after 6: the lock stays and its heartbeat stops, whatever the
+  exit code (3 before the apply began, 5 after). After 120 seconds `infra:plan` and `infra:apply` call it stale and print
+  the unlock command; a person decides. A closed terminal is not this case: it is SIGHUP, below.
+- **Signals.** The first SIGINT (Ctrl-C), SIGTERM or SIGHUP starts an orderly stop: before step 12 the engine releases
+  the lock and exits 3; during step 12 it interrupts Alchemy, releases and exits 5. A closing terminal or a shutdown
+  sends SIGHUP or SIGTERM to every process of the job, and the parent passes it on again, so a repeat of SIGTERM or
+  SIGHUP while the stop runs is ignored. Only a second SIGINT (Ctrl-C twice) leaves at once, and leaves the lock. The
+  handlers are removed only after the lock release. Before it applies, the engine sends
+  `applying` over the channel and waits (a few seconds) for the parent to reply; the parent records it first. The engine
+  refuses, with exit 3, the lock released and nothing applied, when the channel is closed, the send fails, no reply comes
+  or it has no way to send. So an engine whose parent has gone never applies. If the engine ends unexpectedly before
+  that, the parent says "STOPPED before anything was applied" (exit 3); after it, any end other than 0 and 5 (a signal,
+  SIGKILL, exit 130, exit 1) is worded "INCOMPLETE ... check with infra:drift" and says whether the lock may remain and
+  how to clear it (`infra:unlock -- <id>`; stale after 120 seconds). Once the parent has recorded
+  and replied, the engine finishes on its own, prints its report to the inherited terminal, and releases or names its
+  lock. After `applying` the parent passes through 0, 5, 130 (worded INCOMPLETE) and the engine's own 3 (a signal or lost lock during the
+  wait for the reply, nothing applied), and maps any other exit to 5 INCOMPLETE; the engine never exits 3 once it has
+  entered the apply phase. Any error that is not a refusal, once the apply
+  began, is exit 5 INCOMPLETE too, and the lock release and handler removal run whatever else fails.
 
 `infra:plan` states: read settings, read the account and lock (read-only), plan, print. Any failure before printing is
 exit 3. It never takes the lock and never writes to the account, the state store, the bucket or the repository.
 
-`infra:drift` states: plan the commit at `HEAD` (pending changes), then run Alchemy's drift scan (cloud against the
+`infra:drift` states: plan the commit of the fresh clone (pending changes), then run Alchemy's drift scan (cloud against the
 stack's record). Exit 4 when the plan has any change, any resource is `drifted` or `missing`, any persisted row is not
 `created` or `updated` ("unstable", an interrupted apply), or an apply holds the lock. A resource whose provider cannot
-be read is listed as `not checked` and does not fail the check. It prints a note when `HEAD` is not `origin/main` or the
-tree is not clean, because pending changes are then measured against that checkout.
+be read is listed as `not checked` and does not fail the check. Like the plan it runs from a fresh clone of the
+branch tip, so a checkout that differs from it changes nothing.
 
 ## Must refuse
 
@@ -403,19 +424,19 @@ Each case names the input that shows it. "Refuse" means the stated exit code, th
 | destroys without the flag           | a plan with a `delete`, `orphaned` or `replace` row, or `plan.destroy`; run without `--allow-destroy`                                |
 | flag without destroys               | `--allow-destroy` on a plan with no `delete`, `orphaned` or `replace` row                                                            |
 
-**The repository** (exit 3; tested against real temporary git repositories)
+**The repository** (exit 3; tested against real temporary git repositories). The commands run from a fresh clone, so
+the cases a working copy could hold (dirty, untracked, hidden, ahead, behind, diverged, a wrong or rewritten origin)
+are not checks any more; each is a test that the setting or state has no effect on what is applied (see "A fresh clone").
 
-| Case             | Input                                                                                                                                                                                         |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| dirty tree       | a modified tracked file; a staged change; a deleted tracked file; a mode change                                                                                                               |
-| untracked files  | a new file not matched by a committed `.gitignore`, including one hidden only by `.git/info/exclude` or a global excludes file (the check reads only committed `.gitignore` files)            |
-| hidden changes   | a tracked file marked `git update-index --assume-unchanged` or `--skip-worktree` (`git ls-files -v` shows a lowercase tag or `S`)                                                             |
-| ahead            | `HEAD` is `origin/main` plus one local commit                                                                                                                                                 |
-| behind           | `HEAD` is `origin/main~1`                                                                                                                                                                     |
-| diverged         | `HEAD` and `origin/main` each have a commit the other lacks                                                                                                                                   |
-| fetch fails      | `git fetch origin main` fails (no network): refused, because `origin/main` cannot be confirmed                                                                                                |
-| wrong origin     | `origin` points at a fork, a lookalike owner (`secretclty/…`), another host, or an `insteadOf` rewrite to one; compared after `git remote get-url origin` against `service.yaml` `repository` |
-| not a repository | run outside a git work tree                                                                                                                                                                   |
+| Case                    | Input                                                                                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| fetch fails             | the recorded remote cannot be fetched (no network, no access, no branch): refused, naming `gh auth login`                         |
+| fetch and ls-remote     | the fetched commit and `ls-remote` of the recorded URL disagree: refused                                                          |
+| moved                   | the branch moves after the clone (before the install ends, or before the engine starts): refused                                  |
+| unsupported remote      | a local path, a `file:` URL, `http:`, another host over https, an address with credentials in it: refused before anything is made |
+| local state             | `alchemy.stateStore.backend: local`: refused, naming the shared store                                                             |
+| no guard in the branch  | the clone has no `tooling/kit/infra.mjs`: refused                                                                                 |
+| failure after the clone | every refusal and failure after the folder is made removes it                                                                     |
 
 **Decided: a detached `HEAD` at the right commit is accepted.** The guard binds the commit, not a branch name: if
 `HEAD`'s 40-character id equals `origin/main` after the fetch, the branch label adds nothing, and a person checking out
@@ -459,25 +480,25 @@ Each property quotes its line from the contract (`PLAN.md` section 6, the guarde
 and names the test that carries it. Tests sit beside the code in `tooling/kit/`; nothing touches a live account (Alchemy
 runs against in-memory state and a test provider; R2 and git run against fakes or temporary repositories).
 
-| Property                               | Contract line                                                                                                    | Check                                                                                                                                                                                 | Test                                                    |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Plan forces CI                         | "`vp run infra:plan` (forces `CI=true`, …)"                                                                      | with `CI` unset in the caller, the Alchemy configuration the planner builds reads `CI` as true; a missing store makes plan fail, never deploy                                         | `infra-plan.test.mjs` "forces CI for Alchemy"           |
-| Plan never creates the store           | "the store is never created by `plan`, `dev` or `check`" (state-store row)                                       | a recording `State` and provider see zero writes from plan and drift; the provisioning path is never entered                                                                          | `infra-readonly.test.mjs`                               |
-| The code covers plan, commit and stage | "prints the plan and a 12-character plan code from a hash of the plan, the commit and the stage"                 | changing any one field of the hash input changes the code; the worked example gives `FSX3-1JKX-TGVQ`, `JFHX-HSKM-WXF1`, `XYH7-P7S3-3JX0`                                              | `plan-code.test.mjs` "vectors" and "each input matters" |
-| The code is deterministic              | same line                                                                                                        | two plans of the same stack and state give byte-identical documents; key order, row order, insertion order, locale (`LANG=tr_TR`) and time zone do not change the code                | `plan-code.test.mjs` "determinism"                      |
-| The code reads cleanly                 | same line                                                                                                        | every printed code matches `^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$`; every single-symbol change fails the check symbol                                   | `plan-code.test.mjs` "alphabet" and "check symbol"      |
-| Code input is strict                   | same line, and "tests for each refusal path"                                                                     | every input in "The code argument" table is refused with exit 2                                                                                                                       | `plan-code.test.mjs` "parse refuses" (table-driven)     |
-| A person runs apply                    | "`vp run infra:apply <code>` (run only by a person: …)"; section 4: "Production applies stay the owner's step."  | CI markers, agent markers and missing terminals refuse                                                                                                                                | `infra-guard.test.mjs` "environment"                    |
-| Clean tree at origin/main              | "requires a clean tree at `origin/main`"                                                                         | each case in the repository table refuses; the detached `HEAD` at `origin/main` is accepted                                                                                           | `infra-git.test.mjs`                                    |
-| Re-plan and compare                    | "re-plans and refuses a different code"                                                                          | each case in the plan table refuses at step 8 with the fresh code printed, and apply is never called                                                                                  | `infra-apply.test.mjs` "code mismatch"                  |
-| Destroys need the flag                 | "refuses destroys without `--allow-destroy`"                                                                     | `delete`, `orphaned`, `replace` and `destroy` plans refuse without the flag; a plan without destroys refuses the flag                                                                 | `infra-apply.test.mjs` "destroy"                        |
-| Export before apply                    | "exports state to the retained bucket"                                                                           | the fake bucket holds the export, with the frozen key and metadata, before the first provider call; an export failure means zero provider calls                                       | `infra-export.test.mjs`, `infra-apply.test.mjs` "order" |
-| Apply what was checked                 | "re-plans and refuses a different code"                                                                          | the `StackPlan` passed to `Alchemist.apply` is the same object the code was computed from                                                                                             | `infra-apply.test.mjs` "same plan"                      |
-| Empty re-plan                          | "applies, then requires an empty re-plan"                                                                        | a provider that keeps reporting a change makes apply exit 5 with the re-plan printed                                                                                                  | `infra-apply.test.mjs` "re-plan"                        |
-| Drift is read-only and fails on drift  | "`vp run infra:drift` (read-only plan that exits non-zero on drift)"                                             | zero writes (recording `State`); exit 4 for a pending change, a drifted, a missing and an unstable row, and while the lock is held; exit 0 when all are in sync                       | `infra-drift.test.mjs`, `infra-readonly.test.mjs`       |
-| Concurrent applies are excluded        | "find out and document whether the state store locks against two concurrent applies (add a lock if it does not)" | two processes race for the lock against a fake with R2's conditional semantics: exactly one proceeds; heartbeat `412` interrupts the holder; unlock refuses live and mismatched locks | `infra-lock.test.mjs`                                   |
-| Every refusal is tested                | "tests for each refusal path"                                                                                    | every row of every "Must refuse" table has a test case by name; a meta-test fails if a `STOP` reason in the code has no case                                                          | `infra-guard.test.mjs` "every refusal has a case"       |
-| No secret leaves memory                | `AGENTS.md`: "No secret goes in the repository …"; the hard limits                                               | with a sentinel token, no stdout, stderr, export key, lock body or thrown message contains it or its SHA-256                                                                          | `infra-guard.test.mjs` "no secret in output"            |
+| Property                               | Contract line                                                                                                    | Check                                                                                                                                                                                  | Test                                                    |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Plan forces CI                         | "`vp run infra:plan` (forces `CI=true`, …)"                                                                      | with `CI` unset in the caller, the Alchemy configuration the planner builds reads `CI` as true; a missing store makes plan fail, never deploy                                          | `infra-plan.test.mjs` "forces CI for Alchemy"           |
+| Plan never creates the store           | "the store is never created by `plan`, `dev` or `check`" (state-store row)                                       | a recording `State` and provider see zero writes from plan and drift; the provisioning path is never entered                                                                           | `infra-readonly.test.mjs`                               |
+| The code covers plan, commit and stage | "prints the plan and a 12-character plan code from a hash of the plan, the commit and the stage"                 | changing any one field of the hash input changes the code; the worked example gives `FSX3-1JKX-TGVQ`, `JFHX-HSKM-WXF1`, `XYH7-P7S3-3JX0`                                               | `plan-code.test.mjs` "vectors" and "each input matters" |
+| The code is deterministic              | same line                                                                                                        | two plans of the same stack and state give byte-identical documents; key order, row order, insertion order, locale (`LANG=tr_TR`) and time zone do not change the code                 | `plan-code.test.mjs` "determinism"                      |
+| The code reads cleanly                 | same line                                                                                                        | every printed code matches `^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$`; every single-symbol change fails the check symbol                                    | `plan-code.test.mjs` "alphabet" and "check symbol"      |
+| Code input is strict                   | same line, and "tests for each refusal path"                                                                     | every input in "The code argument" table is refused with exit 2                                                                                                                        | `plan-code.test.mjs` "parse refuses" (table-driven)     |
+| A person runs apply                    | "`vp run infra:apply <code>` (run only by a person: …)"; section 4: "Production applies stay the owner's step."  | CI markers, agent markers and missing terminals refuse                                                                                                                                 | `infra-guard.test.mjs` "environment"                    |
+| A clone of the recorded branch tip     | "requires a clean tree at `origin/main`"                                                                         | a fresh clone of the recorded remote at the fetched tip, with a clean git environment; the person's `.env` credentials reach the engine, and nothing else of the checkout's state does | `infra-git.test.mjs`                                    |
+| Re-plan and compare                    | "re-plans and refuses a different code"                                                                          | each case in the plan table refuses at step 8 with the fresh code printed, and apply is never called                                                                                   | `infra-apply.test.mjs` "code mismatch"                  |
+| Destroys need the flag                 | "refuses destroys without `--allow-destroy`"                                                                     | `delete`, `orphaned`, `replace` and `destroy` plans refuse without the flag; a plan without destroys refuses the flag                                                                  | `infra-apply.test.mjs` "destroy"                        |
+| Export before apply                    | "exports state to the retained bucket"                                                                           | the fake bucket holds the export, with the frozen key and metadata, before the first provider call; an export failure means zero provider calls                                        | `infra-export.test.mjs`, `infra-apply.test.mjs` "order" |
+| Apply what was checked                 | "re-plans and refuses a different code"                                                                          | the `StackPlan` passed to `Alchemist.apply` is the same object the code was computed from                                                                                              | `infra-apply.test.mjs` "same plan"                      |
+| Empty re-plan                          | "applies, then requires an empty re-plan"                                                                        | a provider that keeps reporting a change makes apply exit 5 with the re-plan printed                                                                                                   | `infra-apply.test.mjs` "re-plan"                        |
+| Drift is read-only and fails on drift  | "`vp run infra:drift` (read-only plan that exits non-zero on drift)"                                             | zero writes (recording `State`); exit 4 for a pending change, a drifted, a missing and an unstable row, and while the lock is held; exit 0 when all are in sync                        | `infra-drift.test.mjs`, `infra-readonly.test.mjs`       |
+| Concurrent applies are excluded        | "find out and document whether the state store locks against two concurrent applies (add a lock if it does not)" | two processes race for the lock against a fake with R2's conditional semantics: exactly one proceeds; heartbeat `412` interrupts the holder; unlock refuses live and mismatched locks  | `infra-lock.test.mjs`                                   |
+| Every refusal is tested                | "tests for each refusal path"                                                                                    | every row of every "Must refuse" table has a test case by name; a meta-test fails if a `STOP` reason in the code has no case                                                           | `infra-guard.test.mjs` "every refusal has a case"       |
+| No secret leaves memory                | `AGENTS.md`: "No secret goes in the repository …"; the hard limits                                               | with a sentinel token, no stdout, stderr, export key, lock body or thrown message contains it or its SHA-256                                                                           | `infra-guard.test.mjs` "no secret in output"            |
 
 The live checks that need the owner's account (after the state stores are bootstrapped): run `vp run infra:plan` twice
 in a row with `CI=true` and see the same code; `reviewer-adversarial` attacks the guard on the pull request.
@@ -491,9 +512,102 @@ in a row with `CI=true` and see the same code; `reviewer-adversarial` attacks th
 - **One repository record per stack.** `state:bootstrap` writes `meta/repository/<stack name>.json` for the app and, in a clone that has `apps/reference`, for `secretcity-dev-kit-reference`, each with `If-None-Match: *`. `infra:apply` reads the record under the name of the stack it was asked to apply, so a missing or different record for one stack refuses that stack only. The two records name the same repository, but nothing is shared between them.
 - **Destructive migrations** (`tooling/kit/migration-check.mjs`). When a plan creates, updates or replaces a D1 database, `infra:apply` reads every `.sql` file in the stack folder's `migrations/`, turns each comment into one space (strings stay as they are), splits on `;` outside strings and comments, and flags `DROP TABLE`, `DROP COLUMN`, `DROP INDEX`, `DROP VIEW`, `DROP TRIGGER`, `ALTER TABLE ... RENAME`, `REPLACE INTO`, `INSERT OR REPLACE`, and a `DELETE` or `UPDATE` (found anywhere in a statement outside quotes and comments, including after a `WITH` clause) that has no `WHERE` at the top level of that same statement. A `CREATE TRIGGER ... BEGIN ... END` is one unit and the statements inside are judged one by one. Known limit: a `WHERE` that is always true (`WHERE 1`) counts as a `WHERE`; the typed `yes` exists for what the matcher cannot know, and a person reads the migrations. Flagged statements are listed and need a separate typed `yes` before the typed stage name; anything else stops before the export. A file applied long ago is still read, so the question returns whenever a plan touches a database while such a statement is in the folder.
 
-- **The repository table gains three cases.** The tree is compared by content, not only by `git status`: each tracked file's blob from `git ls-tree -r -z origin/<branch>` is compared with `git hash-object --no-filters` of the file on disk, and its mode with `lstat`, with `core.fileMode`, `core.trustctime` and `core.checkStat` forced by `-c`. A `filter.*` setting, `core.attributesFile`, a non-empty `.git/info/attributes` or a `.gitattributes` `filter=` line stops the apply, because each can make git report a clean tree over different content. Any `url.*.insteadOf` or `url.*.pushInsteadOf` key at any config level stops the apply, and `git ls-remote --get-url <recorded remote>` must return the recorded URL unchanged. The origin is compared with the record after the https, ssh and scp forms are reduced to one host and `owner/repo`.
-- **Two processes.** `infra:apply` runs a parent and a child. The parent does every git check, runs the frozen install, checks again (and stops if the commit moved), and then starts `apply-engine` as a fresh child process, so the engine loads the Alchemy that was just installed. The child reads nothing from the parent but one message with the plan code, the destroy flag and the stage. The stage name and the migration `yes` are typed at the parent's terminal: the child sends the question over the process channel and gets the answer back. `apply-engine` refuses to run without that channel. Ctrl-C reaches both processes; the child releases the lock and reports, the parent waits for it and passes its exit code on. A child that dies without an exit code is reported as `INCOMPLETE` (exit 5).
 - **The reference stack is public.** Its plan does not ask for `access.teamDomain`, `access.adminEmails`, the Zero Trust organisation, a login method or the WARP check; the app stack still fails closed on all of them.
+
+## A fresh clone (round 3)
+
+**Why.** Rounds 1 and 2 of the review each found a new way to make a working copy look clean while it held something
+else: a rewritten URL, a filter, a replace ref, a file monitor, a hooks folder, a programme named in `core.sshCommand`,
+a git directory chosen by an environment variable. Every fix added a check, and every check was one more thing the
+working copy could answer wrongly. The guard stops asking. `infra:plan`, `infra:apply` and `infra:drift`, for the
+`prod` stage, run in a fresh clone of the recorded remote at the fetched tip of the stack's branch (`main`, or `release`
+for the reference stack), in a new temporary folder made with `mkdtemp`, removed afterwards on success and on every
+failure. The plan runs from a clone too, so its code describes the branch and matches the apply's re-plan.
+
+**What the person's checkout still supplies:** the plan code, the typed answers, the credentials from `.env`, and the
+`service.yaml` that names the repository (it is checked against the retained bucket's record). It is trusted only as stated below (its guard half, `vp` and `node_modules`); its state is not used. A note
+says when it differs from the commit that was cloned.
+
+**How.**
+
+1. The parent (the person's `infra.mjs`) checks the account, the store and the record, then makes the clone:
+   `git init`, `git fetch --depth=1` of the recorded URL for `refs/heads/<branch>`, `ls-remote` of the same URL (the two
+   commits must agree), and a detached checkout.
+2. `vp install --frozen-lockfile --ignore-scripts` runs in the clone. Rehearsed on a clone with the stack-load, build and
+   engine tests: no dependency build was needed, so the scripts stay off.
+3. The parent checks the clone again (`HEAD` is the fetched commit and `ls-remote` still reports it), then starts the
+   clone's own `tooling/kit/infra.mjs` as `plan-engine`, `drift-engine` or `apply-engine`, with the clone as its folder,
+   so the guard code, the stack file and Alchemy are all the branch's. The engine plans, takes the lock, compares,
+   exports and applies from the clone. A branch without the guard has nothing to run: refused.
+4. The stage name and the migration `yes` are typed at the parent's terminal. The engine sends the question over the
+   process channel and receives the answer. **The channel is not authentication:** any process that can open one could
+   start an engine, which then makes every check of its own and still needs a terminal. It is an arrangement for
+   prompts, not a lock.
+5. Every guard git command runs with `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, `--no-replace-objects`,
+   `core.hooksPath=/dev/null`, `core.fsmonitor=false`, `core.attributesFile=/dev/null`,
+   `core.excludesFile=/dev/null`, `protocol.file.allow=never`, `gc.auto=0` and `maintenance.auto=false`, and every
+   `GIT_*` variable removed from its environment except the guard's own five: `GIT_CONFIG_GLOBAL=/dev/null`,
+   `GIT_CONFIG_NOSYSTEM=1`, `GIT_NO_REPLACE_OBJECTS=1`, `GIT_TERMINAL_PROMPT=0` and `GIT_PAGER=cat` (`SSH_ASKPASS` is
+   removed too). `HOME` and `XDG_CONFIG_HOME` are kept, because ssh and `gh` read the person's sign-in from them. The commands that touch the remote add one fixed credential helper, as separate arguments
+   and never through a shell: `-c credential.helper= -c 'credential.https://github.com.helper=!gh auth git-credential'`.
+   So the supported remotes are `https://github.com/...` (signed in with `gh auth login`) and ssh addresses through the
+   person's own `~/.ssh`. Any other form is refused with a message that says so.
+
+**Trusted, stated honestly.** The checkout's own guard half (`tooling/kit/infra.mjs` and what it imports), its `vp` and its
+`node_modules` are trusted, like the person's ssh setup and `gh` sign-in: whoever can write the checkout already runs code
+the moment they run `vp run`. What the design removes is the need to trust the checkout's _state_ (its git configuration,
+its index, its refs, its files), not the programmes the person chose to start. To keep that narrow, the checkout's
+`node_modules/.bin` is taken off `PATH` for the frozen install and for the engine, and the engine gets the clone's
+`node_modules/.bin` instead; the person's own installed `vp` runs the install.
+
+**Where the clone lives.** Node finds a module a program asks for by walking up the parent folders looking for
+`node_modules`, so a clone under a shared `/tmp` could load one that anyone planted above it. The clone goes in a folder
+only this user can enter, `$XDG_CACHE_HOME/secretcity-kit` or `~/.cache/secretcity-kit` (mode 700, owned by this user,
+not a link), and the command refuses when the cache folder itself, or any folder above it (found from its real path), holds a `node_modules`.
+
+**Signals.** From the moment the folder is made until the engine starts, SIGINT, SIGTERM and SIGHUP remove it and leave
+(exit 3). While the engine runs, the parent passes SIGTERM and SIGHUP on and ignores Ctrl-C (which reaches the engine
+itself), and removes the folder when the engine ends. If the parent goes away while the engine waits for a typed answer,
+every waiting question is rejected, so the engine stops and releases the lock.
+
+**The engine checks its own settings.** The engine reads the clone's `service.yaml`, and it refuses `backend: local`
+from those settings before it plans, drifts or applies, whatever the person's checkout said.
+
+**The lock is unchanged:** the same retained bucket, the same key per stack and stage (`locks/<stack>/<stage>.json`),
+taken by the engine from the clone. It is tested with the clone flow.
+
+**State.** `alchemy.stateStore.backend: local` keeps state in `.alchemy/` beside the checkout. Alchemy 2.0.0-beta.85
+resolves that folder against the current directory (its internal `AlchemyContext` carries a `dotAlchemy` path, but
+`Alchemist.layer()` takes no option for it and the kit does not build one), so state written from a temporary clone
+would vanish. The guarded plan, apply and drift refuse the local backend and name the shared store. The kit's own
+`service.yaml` uses the shared store (the `alchemy.stateStore` block is a comment), and the reference stack takes its
+state store from the same file, so neither is affected.
+
+**After the engine plans,** the stack file's own record of the `alchemy.stateStore` it read (`stackSettings`, exported by
+`alchemy.run.ts`) is compared with the settings the command checked; a difference stops it. A stack file that exports
+nothing is refused, naming the export, by the plan, drift and apply engines alike.
+
+**What it no longer checks:** that the person's tree is clean, has no untracked or hidden files, no stat-cache or
+filter trickery, no insteadOf rewrite, and that its origin is the recorded one. Those described a working copy that is
+not used.
+
+**Command lines.** `vp run` hands a script a leading `--`; the plan, apply and unlock parsers accept one and refuse a
+second. Commands printed with a flag use it: `vp run infra:apply -- <code> --allow-destroy --stack reference`.
+
+## Amendment: adopting a 1.x Worker
+
+A Worker `cf deploy` uploaded has no Alchemy tags; `WorkerProvider.read` returns it `Unowned`, and the first 2.0 plan stops with `OwnedBySomeoneElse`. beta.85 offers a global `adopt` build option (`Alchemist/Operations.ts:41,76,81`) and a per-resource `adopt(enabled)` combinator that wins over it (`Plan.ts:1449`, `Resource.ts:124-128`). The engine keeps `adopt: false`; the only way a plan is meant to adopt is the committed field `alchemy.adoptWorker: <id>`, which makes `alchemy.run.ts` pipe the `Web` Worker through `adopt(true)` in production. A resource registered inside a wrapped effect inherits the choice, so the Worker's props effect, both D1 declarations, the Access application and the app's own `infra/app.ts` effect are each pinned to `adopt(false)` (two fences; `adopt-worker-plan.test.mjs` proves it on Alchemy's real planner with the real `Website.Vite`). The guard is `tooling/kit/infra-adopt.mjs`, in `infra:plan` (before the code) and `infra:apply` (before the code is compared):
+
+| Plan adopts                                                                                                               | Field      | Result                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
+| nothing                                                                                                                   | any        | goes on; with the field, a note to remove it                                                                   |
+| exactly one `Cloudflare.Worker` named `<id>`                                                                              | `<id>`     | goes on; `ADOPTS Worker <id>` printed above the rows                                                           |
+| anything, field unset                                                                                                     | unset      | `STOP` (exit 3), nothing changed                                                                               |
+| a second row, or a row of another type, or another name                                                                   | `<id>`     | `STOP` (exit 3), nothing changed                                                                               |
+| any                                                                                                                       | not `<id>` | the stack file refuses as it loads (null, ~ and an empty value too)                                            |
+| a create or replace row with a deferred adoption (Alchemy admits it at apply time; includes an adopted-then-replaced row) | any        | `STOP` (exit 3), nothing changed; for the Worker: apply the change its inputs wait on first, without the field |
+
+The plan code hashes the commit, each node's action and, when true, its deferred adoption, so a different choice is a different code and the apply, which plans the same commit again, makes the same choice. Not covered: a takeover Alchemy reports as plain owned (a provider with no ownership check, such as D1, adopts by name without any flag; that is the engine's behaviour and independent of this field). `infra:drift` does not apply the guard: it never changes anything.
 
 ## Out of scope
 
@@ -507,6 +621,7 @@ in a row with `CI=true` and see the same code; `reviewer-adversarial` attacks th
 - The first deploy's interactive help (filling `access.teamDomain` and `access.adminEmails`, turning on the One-time PIN
   login method). Apply changes nothing outside the plan, so these become `NO PLAN CODE` reasons that name the setting or
   dashboard step; the person commits the change or makes it in the dashboard first.
+- The person's own ssh setup (`~/.ssh`, `ssh-agent`), the `gh` sign-in and the machine itself: they are trusted. Without the person's global git configuration only github.com over https (through `gh`) and ssh remotes work.
 - Code already on `main`, or in its dependencies, that runs inside the guard's own process (the stack file, an Alchemy provider). The guard captures the hash and the terminal reader at load, which stops later imports from swapping them, but it does not hold against hostile code that is already part of the checked-out commit; review and branch protection are what hold there.
 - Writers that bypass the guard: a direct `alchemy deploy` or `alchemy destroy` ignores the lock, because Alchemy's
   Cloudflare store has no hook for one. The docs and skills say production changes only through `infra:apply`.

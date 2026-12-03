@@ -27,6 +27,6 @@ A service has no UI, so it skips the look-and-feel rules and keeps the identity,
 ## Never
 
 - Never leave a route unauthenticated "because it is internal"; fail closed on empty `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD`.
-- Never commit a service token, client secret or key; they reach the Worker as `Redacted` bindings declared in `infra/app.ts`, from the environment of the person who deploys.
+- Never commit a service token, client secret or key; they reach the Worker through `context.secret("NAME")` in `infra/app.ts`, from the environment of the person who deploys.
 - Never create tokens or deploy; those are the person's actions.
 - Never rename the Worker, stack id or resource names after their first deploy.

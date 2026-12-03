@@ -16,7 +16,7 @@
 // D1 migrations in `migrations/` are applied to the local database by Alchemy itself.
 export const LOCAL_STAGE = "local";
 
-const CREDENTIAL_NAMES = /^(?:CLOUDFLARE_|ALCHEMY_|KIT_)/;
+const CREDENTIAL_NAMES = /^(?:CLOUDFLARE_|ALCHEMY_|KIT_|BASELINE_CHECK_)/;
 /** The one variable of those that survives: a person's telemetry opt-out. */
 const KEPT = ["ALCHEMY_TELEMETRY_DISABLED"];
 

@@ -30,6 +30,7 @@ import {
 } from "./repository-record.mjs";
 import {
   alchemyInvocation,
+  baselineCheckRefusal,
   bootstrapPlan,
   checkExitCode,
   checkReport,
@@ -117,6 +118,8 @@ export async function main({
       "the CI variable is set, so this will not run. Creating or upgrading the state store is a person's step: unset CI in a terminal of your own and run `vp run state:bootstrap` there.",
     );
   }
+  const leftover = baselineCheckRefusal(env);
+  if (leftover !== "") return stop(leftover);
   if (!isInteractive) {
     return stop("this step needs a person at a terminal to type yes; it never runs unattended.");
   }

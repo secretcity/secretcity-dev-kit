@@ -12,8 +12,10 @@ import {
   CREATE,
   DELETE,
   NOOP,
+  STORE,
   TOKEN,
   codeFor,
+  fakeEngine,
   fakeSignals,
   makeApplyContext,
   node,
@@ -63,18 +65,22 @@ describe("a good apply", () => {
     expect(exit).toBe(0);
     expect(ctx.errors).toEqual([]);
     expect(ctx.log).toEqual([
-      "checkout:https://github.com/acme/demo-app",
+      "tempFolder",
+      "clone:https://github.com/acme/demo-app:main",
       "install",
-      "checkout:https://github.com/acme/demo-app",
+      "confirmClone",
+      "engine:apply-engine",
       "checkout:https://github.com/acme/demo-app",
       "plan:prod",
       "ask",
       "readState",
       "confirmStore",
+      "applying",
       "apply",
       "close",
       "plan:prod",
       "close",
+      "removeFolder",
     ]);
     // The export was in the bucket, and the lock held, before the first provider call.
     expect(applyChecks).toEqual([{ exports: 1, lock: true }]);
@@ -359,7 +365,12 @@ describe("after the export", () => {
       plan: async () => {
         planned += 1;
         if (planned > 1) throw new Error("state store unreachable");
-        return { stackPlan: PLAN, stage: "prod", close: async () => {} };
+        return {
+          stackPlan: PLAN,
+          stackSettings: { stackName: "demo-app", stateStore: STORE },
+          stage: "prod",
+          close: async () => {},
+        };
       },
       apply: async () => {},
       readState: async () => ({ rows: [], output: null }),
@@ -483,6 +494,105 @@ describe("interrupts", () => {
     });
   }
 
+  test("a repeat of SIGTERM or SIGHUP while the stop runs is ignored; only a second SIGINT leaves", async () => {
+    cover("signal: repeats");
+    const { exit, ctx, signals } = await interruptedAtPrompt((s) => {
+      s.emit("SIGHUP");
+      s.emit("SIGTERM");
+      s.emit("SIGHUP");
+      s.emit("SIGTERM");
+    });
+    expect(exit).toBe(3);
+    expect(ctx.log.some((entry) => entry.startsWith("exit:"))).toBe(false);
+    expect(lockObject(ctx)).toBeUndefined();
+    expect(signals.count()).toBe(0);
+    const second = await interruptedAtPrompt((s) => {
+      s.emit("SIGTERM");
+      s.emit("SIGINT");
+      s.emit("SIGINT");
+    });
+    expect(second.ctx.log.some((entry) => entry.startsWith("exit:"))).toBe(true);
+  });
+
+  test("the engine tells the parent it is applying after the store check and before the apply, and never without it", async () => {
+    cover("signal: applying notice");
+    const ctx = makeApplyContext({});
+    expect((await run(GOOD, ctx)).exit).toBe(0);
+    const at = (entry) => ctx.log.indexOf(entry);
+    expect(ctx.log.filter((entry) => entry === "applying")).toHaveLength(1);
+    expect(at("confirmStore")).toBeLessThan(at("applying"));
+    expect(at("applying")).toBeLessThan(at("apply"));
+    for (const applying of [
+      undefined,
+      async () => {
+        throw new Error("the channel is closed");
+      },
+    ]) {
+      const refused = makeApplyContext({ ctx: { applying } });
+      expect((await run(GOOD, refused)).exit).toBe(3);
+      expect(applied(refused)).toBe(false);
+      expect(lockObject(refused)).toBeUndefined();
+      expect(refused.errors.join("\n")).toMatch(/nothing was applied/);
+    }
+  });
+
+  test("a signal during the wait for the parent's reply is a stop: exit 3, nothing applied, lock released", async () => {
+    cover("signal: during the reply");
+    for (const name of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+      const signals = fakeSignals();
+      const ctx = makeApplyContext({
+        signals,
+        ctx: {
+          applying: async () => {
+            ctx.log.push("applying");
+            signals.emit(name);
+          },
+        },
+      });
+      expect((await run(GOOD, ctx)).exit).toBe(3);
+      expect(applied(ctx)).toBe(false);
+      expect(lockObject(ctx)).toBeUndefined();
+    }
+  });
+
+  test("once the apply phase is entered the engine never exits 3, whatever is thrown", async () => {
+    cover("signal: never 3 in apply");
+    for (const thrown of [new Stop("a refusal from deep inside"), new Error("a crash")]) {
+      const ctx = makeApplyContext({
+        engineOptions: {
+          onApply: () => {
+            throw thrown;
+          },
+        },
+      });
+      const exit = await run(GOOD, ctx).then(
+        (result) => result.exit,
+        () => "threw",
+      );
+      expect(exit).toBe(5);
+      expect(lockObject(ctx)).toBeUndefined();
+    }
+  });
+
+  test("a Stop thrown by the apply handle's close after the apply is exit 5, never 3", async () => {
+    cover("signal: close throws Stop");
+    const ctx = makeApplyContext({});
+    const plan0 = ctx.engine.plan.bind(ctx.engine);
+    let calls = 0;
+    ctx.engine.plan = async (options) => {
+      const handle = await plan0(options);
+      calls += 1;
+      if (calls === 1)
+        handle.close = async () => {
+          if (ctx.log.includes("apply")) throw new Stop("a refusal from the scope close");
+        };
+      return handle;
+    };
+    expect((await run(GOOD, ctx)).exit).toBe(5);
+    expect(ctx.log).toContain("apply");
+    expect(lockObject(ctx)).toBeUndefined();
+  });
+
   test("a second signal leaves at once", async () => {
     cover("signal: second");
     const { ctx } = await interruptedAtPrompt((s) => {
@@ -527,6 +637,24 @@ describe("before anything is read", () => {
     expect(ctx.log).toEqual([]);
     expect(ctx.bucket.calls).toEqual([]);
   };
+
+  test("BASELINE_CHECK_* in the shell is refused, as `deploy` refused it, and nothing is read", async () => {
+    cover("environment: BASELINE_CHECK");
+    const ctx = makeApplyContext({
+      ctx: {
+        env: {
+          PATH: "/usr/bin",
+          CLOUDFLARE_API_TOKEN: TOKEN,
+          BASELINE_CHECK_SECRETS: "value-never-shown",
+        },
+      },
+    });
+    expect((await run(GOOD, ctx)).exit).toBe(3);
+    expect(stopLine(ctx)).toContain("BASELINE_CHECK_SECRETS");
+    expect(stopLine(ctx)).toContain("belongs to the baseline checker");
+    expect(stopLine(ctx)).not.toContain("value-never-shown");
+    nothingRead(ctx);
+  });
 
   test("a CI marker, with any value, even false", async () => {
     cover("environment: CI set");
@@ -674,16 +802,17 @@ describe("the recorded repository and the checkout", () => {
     expect((await run(GOOD, ctx)).exit).toBe(3);
     expect(stopLine(ctx)).toContain("uncommitted");
     expect(lockObject(ctx)).toBeUndefined();
-    expect(ctx.log).not.toContain("install");
+    expect(ctx.log.filter((entry) => entry.startsWith("plan"))).toEqual([]);
+    expect(ctx.log.at(-1)).toBe("removeFolder");
   });
 });
 
 describe("install", () => {
-  test("the lockfile is installed frozen after the checkout and before the plan", async () => {
+  test("the lockfile is installed frozen after the clone and before the plan", async () => {
     const ok = makeApplyContext({ plans: [PLAN, stackPlan([NOOP])] });
     await run(GOOD, ok);
     expect(ok.log.indexOf("install")).toBeGreaterThan(
-      ok.log.findIndex((entry) => entry.startsWith("checkout")),
+      ok.log.findIndex((entry) => entry.startsWith("clone")),
     );
     expect(ok.log.indexOf("install")).toBeLessThan(ok.log.indexOf("plan:prod"));
   });
@@ -692,6 +821,127 @@ describe("install", () => {
     const ctx = makeApplyContext({ ctx: { installFrozen: async () => false } });
     expect((await run(GOOD, ctx)).exit).toBe(3);
     expect(ctx.log.filter((entry) => entry.startsWith("plan"))).toEqual([]);
+    expect(ctx.log.at(-1)).toBe("removeFolder");
+  });
+});
+
+describe("the fresh clone", () => {
+  test("the clone is removed after a failed clone, a missing guard and a failed engine", async () => {
+    for (const ctxOverrides of [
+      {
+        cloneRemote: () => {
+          throw new Stop("git could not fetch main");
+        },
+      },
+      { hasEntry: () => false },
+      {
+        confirmClone: () => {
+          throw new Stop("moved");
+        },
+      },
+    ]) {
+      const ctx = makeApplyContext({ ctx: ctxOverrides });
+      expect((await run(GOOD, ctx)).exit).toBe(3);
+      expect(ctx.log.at(-1)).toBe("removeFolder");
+      expect(ctx.log.filter((entry) => entry.startsWith("plan"))).toEqual([]);
+    }
+  });
+
+  test("a remote form the guard will not clone from is refused before anything is made", async () => {
+    const ctx = makeApplyContext({
+      ctx: { remoteProblem: () => "not a form this command clones" },
+    });
+    expect((await run(GOOD, ctx)).exit).toBe(3);
+    expect(stopLine(ctx)).toContain("not a form");
+    expect(ctx.log).not.toContain("tempFolder");
+  });
+
+  test("the person's checkout is told apart in a note and never used", async () => {
+    const ctx = makeApplyContext({
+      plans: [PLAN, stackPlan([NOOP])],
+      ctx: { checkoutNote: () => "your checkout is at abc, not main def" },
+    });
+    expect((await run(GOOD, ctx)).exit).toBe(0);
+    expect(ctx.errors).toContain("NOTE: your checkout is at abc, not main def");
+  });
+
+  test("backend: local is refused for the guarded apply, naming the shared store", async () => {
+    const base = makeApplyContext().settings();
+    const ctx = makeApplyContext({
+      ctx: { settings: () => ({ ...base, stateStore: { ...base.stateStore, backend: "local" } }) },
+    });
+    expect((await run(GOOD, ctx)).exit).toBe(3);
+    expect(stopLine(ctx)).toMatch(/backend is local.*shared store/);
+    expect(ctx.log).not.toContain("tempFolder");
+  });
+
+  test("backend: local in the clone's own settings is refused before the engine plans, whatever the person's checkout said", async () => {
+    const ctx = makeApplyContext();
+    const person = ctx.settings;
+    const runEngine = ctx.runEngine;
+    ctx.runEngine = async (params) => {
+      ctx.settings = () => ({ ...person(), stateStore: { backend: "local" } });
+      return runEngine(params);
+    };
+    expect((await run(GOOD, ctx)).exit).toBe(3);
+    expect(stopLine(ctx)).toMatch(/backend is local.*shared store/);
+    expect(ctx.log.filter((entry) => entry.startsWith("plan"))).toEqual([]);
+    expect(ctx.log).not.toContain("apply");
+    expect(ctx.log.at(-1)).toBe("removeFolder");
+  });
+
+  test("a signal while the clone is made removes the folder and leaves; none is handled after the engine starts", async () => {
+    const signals = fakeSignals();
+    let release;
+    const ctx = makeApplyContext({
+      signals,
+      ctx: {
+        installFrozen: () =>
+          new Promise((resolve) => {
+            ctx.log.push("install");
+            release = () => resolve(true);
+          }),
+      },
+    });
+    const running = run(GOOD, ctx);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(signals.count()).toBe(3);
+    signals.emit("SIGTERM");
+    expect(ctx.log).toContain("removeFolder");
+    expect(ctx.log).toContain("exit:3");
+    expect(ctx.errors.join("\n")).toMatch(/^STOP: SIGTERM while the clone was being made/m);
+    release();
+    await running;
+    expect(signals.count()).toBe(0);
+  });
+
+  test("a stack file that read other state store settings stops the apply", async () => {
+    const plans = [stackPlan([CREATE]), stackPlan([NOOP])];
+    const engine = fakeEngine({ plans, log: [] });
+    const ctx = makeApplyContext({
+      engine: {
+        ...engine,
+        plan: async (options) => ({
+          ...(await engine.plan(options)),
+          stackSettings: { stateStore: { backend: "local" } },
+        }),
+      },
+    });
+    expect((await run(GOOD, ctx)).exit).toBe(3);
+    expect(stopLine(ctx)).toContain("different state store settings");
+    expect(ctx.log).not.toContain("apply");
+  });
+
+  test("the lock is the same object in the same bucket as before: one key per stack and stage", async () => {
+    let held;
+    const ctx = makeApplyContext({
+      plans: [PLAN, stackPlan([NOOP])],
+      engineOptions: {
+        onApply: () => (held = Object.keys(Object.fromEntries(ctx.bucket.objects))),
+      },
+    });
+    expect((await run(GOOD, ctx)).exit).toBe(0);
+    expect(held.filter((key) => key.startsWith("locks/"))).toEqual([lockKey("demo-app", "prod")]);
   });
 });
 

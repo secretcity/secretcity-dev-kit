@@ -8,9 +8,9 @@
 // ignored `.env` at the repository root. They stay in memory: never printed, never put on a command
 // line. Every line this process prints passes through a scrub that removes the token, its SHA-256
 // and the derived R2 secret, as a last defence.
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -28,16 +28,25 @@ import {
   EXIT,
   Stop,
   Usage,
+  escapeForDisplay,
   namesProblem,
   readCatalogToolVersions,
   readInstalledToolVersions,
 } from "./infra-guard.mjs";
-import { checkCheckoutForApply, describeCheckoutForPlan, makeGit } from "./infra-git.mjs";
+import {
+  checkoutNote,
+  cloneBranch,
+  confirmCheckout,
+  makeGit,
+  remoteProblem,
+} from "./infra-git.mjs";
 import { readLock } from "./infra-lock.mjs";
-import { runApply, runApplyEngine } from "./infra-apply.mjs";
+import { STAGE, runApply, runApplyEngine } from "./infra-apply.mjs";
+import { parseApplyArguments } from "./infra-guard.mjs";
 import { childChannel, runEngineInChild } from "./infra-child.mjs";
+import { makeCloneFolder, withoutNodeModulesBin } from "./clone-folder.mjs";
 import { exportDocument, exportKeyFor, writeStateExport } from "./infra-export.mjs";
-import { runDrift, runPlan } from "./infra-plan.mjs";
+import { runDrift, runPlan, runPlanFromClone } from "./infra-plan.mjs";
 import { runUnlock } from "./infra-unlock.mjs";
 import { STACKS, takeStackFlag } from "./infra-stacks.mjs";
 import { makeEngine } from "./infra-engine.mjs";
@@ -45,6 +54,7 @@ import { deriveS3Credentials, makeBucket } from "./r2-s3.mjs";
 import { readRepositoryRecord } from "./repository-record.mjs";
 import {
   ALCHEMY_PASSED_THROUGH,
+  baselineCheckRefusal,
   checkStateStore,
   confirmStoreCurrent,
   exportBucketName,
@@ -148,6 +158,11 @@ export function makeContext({
   // Credentials and the stack's inputs reach Alchemy in this process's environment only.
   const prepareEnvironment = () => {
     process.env.CI = "true";
+    // BASELINE_CHECK_* is the baseline checker's own; none of it reaches Alchemy (the refusal stops a
+    // run that carries it, and this takes it out of the environment Alchemy reads regardless).
+    for (const name of Object.keys(process.env)) {
+      if (name.startsWith("BASELINE_CHECK_")) delete process.env[name];
+    }
     // Alchemy reads these in this process, so any left in the shell could move the plan to another
     // mode, profile or store. The same three survive here as in `alchemyInvocation`.
     for (const name of Object.keys(process.env)) {
@@ -285,7 +300,8 @@ export function makeContext({
     return { reasons };
   };
 
-  const channel = overrides.channel ?? (command === "apply-engine" ? childChannel() : undefined);
+  const session = {};
+  const channel = overrides.channel ?? (command.endsWith("-engine") ? childChannel() : undefined);
   const ctx = {
     out,
     err,
@@ -296,19 +312,45 @@ export function makeContext({
     bucket: theBucket,
     engine,
     inputs: overrides.inputs ?? inputs,
+    // The clone this process runs from (set from the start message in the engine commands): it must
+    // be the commit the parent fetched and still the tip of the branch on the recorded remote.
     checkout:
       overrides.checkout ??
-      (() =>
-        describeCheckoutForPlan({ git: makeGit(base), root: base, branch: stackChoice.branch })),
+      (() => ({
+        commit: confirmCheckout({
+          git: makeGit(base),
+          remote: session.remote,
+          branch: stackChoice.branch,
+          expectedCommit: session.commit,
+        }).commit,
+        label: `origin/${stackChoice.branch}`,
+      })),
     checkoutForApply:
       overrides.checkoutForApply ??
-      ((expectedRemote) =>
-        checkCheckoutForApply({
+      ((expectedRemote, branch) =>
+        confirmCheckout({
           git: makeGit(base),
-          root: base,
-          expectedRemote,
-          branch: stackChoice.branch,
+          remote: expectedRemote,
+          branch,
+          expectedCommit: session.commit,
         })),
+    session,
+    remoteProblem: overrides.remoteProblem ?? ((url) => remoteProblem(url)),
+    tempFolder: overrides.tempFolder ?? (() => makeCloneFolder({ env: process.env })),
+    cloneRemote:
+      overrides.cloneRemote ??
+      (({ remote, branch, folder }) =>
+        cloneBranch({ git: makeGit(folder), remote, branch, folder })),
+    checkoutNote:
+      overrides.checkoutNote ??
+      (({ commit, branch }) => checkoutNote({ git: makeGit(base), commit, branch })),
+    hasEntry: overrides.hasEntry ?? ((path) => existsSync(path)),
+    confirmClone:
+      overrides.confirmClone ??
+      (({ folder, remote, branch, commit }) =>
+        confirmCheckout({ git: makeGit(folder), remote, branch, expectedCommit: commit })),
+    removeFolder:
+      overrides.removeFolder ?? ((folder) => rmSync(folder, { recursive: true, force: true })),
     storeCheck:
       overrides.storeCheck ??
       (() =>
@@ -357,14 +399,26 @@ export function makeContext({
         }
         return names.map((name) => ({ name, sql: readFileSync(join(folder, name), "utf8") }));
       }),
+    // `--ignore-scripts`: the clone's dependencies are installed without running their install scripts.
     installFrozen:
       overrides.installFrozen ??
-      (async () =>
-        spawnSync("vp", ["install", "--frozen-lockfile"], {
-          cwd: base,
-          stdio: ["ignore", 2, 2],
-          env: process.env,
-        }).status === 0),
+      ((folder) =>
+        // Asynchronous, so a signal is handled while it runs; the checkout's own `node_modules/.bin`
+        // is off PATH, so `vp` is the one installed on the machine and not one from the checkout.
+        new Promise((resolve) => {
+          const child = spawn("vp", ["install", "--frozen-lockfile", "--ignore-scripts"], {
+            cwd: folder,
+            stdio: ["ignore", 2, 2],
+            env: { ...process.env, PATH: withoutNodeModulesBin(process.env.PATH) },
+          });
+          const stop = () => child.kill("SIGTERM");
+          process.once("exit", stop);
+          child.on("error", () => resolve(false));
+          child.on("exit", (code) => {
+            process.off("exit", stop);
+            resolve(code === 0);
+          });
+        })),
     ask:
       overrides.ask ??
       (command === "apply-engine"
@@ -388,14 +442,26 @@ export function makeContext({
               prompt.question(question, (answer) => end(answer.trim()));
             })),
     channel,
+    applying: () => channel.notify("applying"),
     runEngine:
       overrides.runEngine ??
-      ((params) =>
+      (({ folder, engineCommand, stackKey, start }) =>
         runEngineInChild({
-          entry: fileURLToPath(import.meta.url),
-          args: ["apply-engine", "--stack", stackChoice.key],
-          start: params,
+          entry: join(folder, "tooling", "kit", "infra.mjs"),
+          args: [engineCommand, "--stack", stackKey],
+          cwd: folder,
+          start,
           ask: (question, options) => ctx.ask(question, options),
+          // The credentials come from this checkout's .env or environment; the clone has neither.
+          env: {
+            ...Object.fromEntries(
+              Object.entries(process.env).filter(([name]) => !name.startsWith("BASELINE_CHECK_")),
+            ),
+            // The clone's own tools, not the checkout's.
+            PATH: `${join(folder, "node_modules", ".bin")}:${withoutNodeModulesBin(process.env.PATH)}`,
+            CLOUDFLARE_API_TOKEN: loaded.token,
+            CLOUDFLARE_ACCOUNT_ID: loaded.accountId,
+          },
         })),
     signals: overrides.signals ?? {
       on: (name, fn) => process.on(name, fn),
@@ -457,24 +523,35 @@ export async function runStateExport(argv, ctx) {
 }
 
 /**
- * `apply-engine`: the second half of `infra:apply`, started only by the first half. It refuses to
- * run without the channel the parent opens, so typing it in a shell does nothing.
+ * The engine commands (`plan-engine`, `drift-engine`, `apply-engine`) are the second half of the
+ * guarded commands, run from the clone by the first half. Each refuses to run without the channel
+ * the parent opens, so typing one in a shell does nothing. The channel is not authentication:
+ * any process that opens it could start one, and docs/design/guarded-apply.md says so.
  */
-export async function runApplyEngineCommand(argv, ctx) {
-  if (argv.length > 0) throw new Usage("apply-engine takes no arguments");
+const engineCommand = (name, run) => async (argv, ctx) => {
+  if (argv.length > 0) throw new Usage(`${name} takes no arguments`);
   if (ctx.channel === undefined)
     throw new Stop(
-      "apply-engine runs only as part of vp run infra:apply, which starts it with a channel for the confirmations",
+      `${name} runs only as part of the guarded command that starts it, from a clone, with a channel for the confirmations`,
     );
-  const params = await ctx.channel.waitForStart();
-  return runApplyEngine(params, ctx);
-}
+  const start = await ctx.channel.waitForStart();
+  ctx.session.commit = start.commit;
+  ctx.session.remote = start.remote;
+  return run(Array.isArray(start.args) ? start.args : [], ctx);
+};
+
+export const runApplyEngineCommand = engineCommand("apply-engine", (args, ctx) => {
+  const { code, allowDestroy } = parseApplyArguments(args);
+  return runApplyEngine({ code, allowDestroy, stage: STAGE }, ctx);
+});
 
 const COMMANDS = {
+  plan: (argv, ctx) => runPlanFromClone(argv, ctx, "plan"),
+  drift: (argv, ctx) => runPlanFromClone(argv, ctx, "drift"),
+  "plan-engine": engineCommand("plan-engine", runPlan),
+  "drift-engine": engineCommand("drift-engine", runDrift),
   "apply-engine": runApplyEngineCommand,
-  plan: runPlan,
   apply: runApply,
-  drift: runDrift,
   unlock: runUnlock,
   "state-export": runStateExport,
 };
@@ -493,29 +570,55 @@ export async function main({
     );
     return EXIT.usage;
   }
+  // A shell that carries BASELINE_CHECK_* is a checker's. Plan, drift, apply, state-export and the
+  // engines refuse it here, before the context reads `.env`, so no credential is loaded at all.
+  if (command !== "unlock") {
+    const leftover = baselineCheckRefusal(env);
+    if (leftover !== "") {
+      console.error(`STOP: ${leftover}`);
+      return EXIT.stopped;
+    }
+  }
   // plan and drift force CI=true; apply and unlock refuse a caller that has it, and set it for Alchemy later.
-  if (command === "plan" || command === "drift") process.env.CI = "true";
+  const forcesCi = ["plan", "drift", "plan-engine", "drift-engine"].includes(command);
+  if (forcesCi) process.env.CI = "true";
   let ctx;
   try {
-    const { stack, rest } = takeStackFlag(given);
+    const { stack, rest } = takeStackFlag(given, base);
     ctx = makeContext({
       stack,
       command,
-      env: command === "plan" || command === "drift" ? { ...env, CI: "true" } : env,
+      env: forcesCi ? { ...env, CI: "true" } : env,
       base,
       overrides,
     });
     return await COMMANDS[command](rest, ctx);
   } catch (error) {
+    // Nothing in here may throw or reject: a hostile error (a throwing `name` getter, a revoked
+    // Proxy) still ends as a STOP line and exit 3.
     const report = ctx?.err ?? ((line) => console.error(line));
-    if (error instanceof Usage || error instanceof Stop) {
-      report(`STOP: ${error.message}`);
-      return error.exit;
+    const safely = (fn, otherwise) => {
+      try {
+        return fn();
+      } catch {
+        return otherwise;
+      }
+    };
+    const known = safely(() => error instanceof Usage || error instanceof Stop, false);
+    const exit = known ? safely(() => error.exit, EXIT.stopped) : EXIT.stopped;
+    try {
+      if (known) report(`STOP: ${error.message}`);
+      else
+        report(
+          `STOP: an unexpected error stopped this before anything was applied: ${safely(() => (error instanceof Error ? escapeForDisplay(`${error.name}: ${error.message}`) : "an error"), "an error")}`,
+        );
+    } catch {
+      safely(
+        () => console.error("STOP: an error stopped this before anything was applied"),
+        undefined,
+      );
     }
-    report(
-      `STOP: an unexpected error stopped this before anything was applied: ${error instanceof Error ? error.name : "error"}${error instanceof Error ? `: ${error.message}` : ""}`,
-    );
-    return EXIT.stopped;
+    return exit;
   }
 }
 

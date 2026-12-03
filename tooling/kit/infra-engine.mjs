@@ -9,6 +9,8 @@
 //
 // This file is the only reader of Alchemy's engine plan shapes marked internal (`native`), through
 // plan-code.mjs; engine-shape.test.mjs pins them to the catalog version.
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import * as Alchemist from "alchemy/Alchemist";
 import * as State from "alchemy/State";
 import * as Effect from "effect/Effect";
@@ -50,7 +52,10 @@ export function makeEngine({ entrypoint = "alchemy.run.ts", stateStore, env = pr
           return yield* Alchemist.plan({ stack, stage, operation: "deploy", ...build });
         }),
       );
-      return { stackPlan: value, stage, close: closer(scope) };
+      // What the stack file read from service.yaml when it loaded (the module is cached, so this is
+      // the same load): the guarded commands compare it with what they checked.
+      const loaded = await import(pathToFileURL(resolve(entrypoint)).href).catch(() => ({}));
+      return { stackPlan: value, stage, stackSettings: loaded.stackSettings, close: closer(scope) };
     },
 
     /** Applies the very plan object of `handle`. Needs a `storeChecked` token from confirmStoreCurrent. */

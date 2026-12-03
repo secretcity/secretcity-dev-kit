@@ -47,14 +47,10 @@ frame: # optional: the frame's settings (BL-304, BL-505); origins may be empty
   atlasUrl: https://assets.example.com # the asset register: where asset names link to
 alchemy: # optional: bindings whose resource another stack declares (BL-602)
   external:
-    - {
-        binding: CATALOG_DB,
-        owner: "Shared stack (infra/shared)",
-        reason: "The shared stack owns the catalog",
-      }
+    - { binding: CATALOG_DB, owner: shared, reason: "The shared stack owns the catalog" }
 ```
 
-`alchemy.external` is a list of `{ binding, owner, reason? }`. `binding` is the name of a D1, R2, KV or Queue binding written by hand in the Worker's `env` in `alchemy.run.ts` for a resource another stack declares, `owner` names that stack, and `reason` is free text. The catalog validator checks the shape.
+`alchemy.external` is a list of `{ binding, owner, reason? }`. `binding` is the name of a D1, R2, KV or Queue binding in the Worker's `env` in `alchemy.run.ts` that is a ref to a resource another stack declares, written `yield* Cloudflare.D1.Database.ref("Catalog", { stack: "shared" })` (also `R2.Bucket.ref`, `KV.Namespace.ref`, `Queues.Queue.ref`); `owner` is the stack name the ref names, and `reason` is free text. A hand-written `{ type: "d1", ... }` object is not a binding: Alchemy uploads it as JSON text, so the checker refuses neither it nor judges it, and the Worker would get a variable, not the database. A Preview's ref reads its own stage of the other stack (leave out `stage`, or give the Preview's own), never `prod`. The catalog validator checks the shape.
 
 `frame` holds the frame's settings. `assistant.origin` is the one origin the assistant panel frames: the same value reaches `AppFrame` (through `src/frame-settings.ts`, where the field is still called `dockOrigin`) and the Content Security Policy's `frame-src`, so the panel can only frame what the policy allows. `assistant.enabled`, when set, locks the panel on or off and becomes `ASSISTANT_ENABLED_IN_CODE` in `src/assistant-setting.ts`. The older `frame.dockOrigin` is still read in place of `frame.assistant`, never beside it. `atlasUrl` is where `AssetRef` links an asset's name. Both are empty until those services are deployed; the catalog validator checks the shape. In the kit `vp run frame:generate` writes the two files (`src/frame-settings.ts` and the `frame-src` in `public/_headers`); it is kit tooling and is not vendored, so an app in a monorepo edits the two files by hand and `baseline-check` holds them to `service.yaml`.
 
@@ -92,7 +88,7 @@ access:
 
 - On every request the Worker calls `authorizeAppRole` after `authenticateAccessRequest`. An address in `adminEmails` is an admin at once. An address in `memberEmails` is a member. Addresses are compared lower-cased, against the address in the verified Access token only.
 - Groups are an optional second source. They come from the Access token's `custom.groups` claim, or from `get-identity` on the team domain when the token carries none (cached per identity nonce for a minute). They are resolved even when an address decides the role, because a later check may refuse by group. Admin (by address or group) wins over member. If the lookup fails, the request is refused with 503.
-- Anyone not listed is refused: HTTP 403 `not-in-allowed-group`, a page for a browser, the shell shows "Not on the list". A malformed `APP_ROLES` refuses everyone with 503. A policy with no admin at all is valid (a fresh copy) but nobody can administer the app; `baseline-check` warns (BL-205) and `vp run deploy` asks for your address.
+- Anyone not listed is refused: HTTP 403 `not-in-allowed-group`, a page for a browser, the shell shows "Not on the list". A malformed `APP_ROLES` refuses everyone with 503. A policy with no admin at all is valid (a fresh copy) but nobody can administer the app; `baseline-check` warns (BL-205); put your address in `service.yaml` `access.adminEmails` and commit it through a pull request.
 - `syncAppUser` writes the derived role to the person's `app_users` row, which is a cache and profile. A list change applies on the next deploy, a group change on the next request. There are no invitations and no first-user admin.
 - The Preview agent keeps its configured role (`PREVIEW_AGENT_ROLE`). The local development identity uses `LOCAL_USER_GROUPS`, by default the first admin group, and is an admin when the policy has neither (local development only; BL-501 keeps it out of production).
 - Admission is the role AND an optional `admission` check (`AppAdmission`) that can only refuse. A check that throws refuses with 503.
@@ -145,18 +141,18 @@ The detailed spec is [`design-system.md`](design-system.md); Kumo overrides are 
 
 - **Service tokens.** Access service tokens (machine clients) carry `common_name`, the token's client id, and no email. `authenticateAccessRequest(request, env, { allowServiceTokens: true })` also accepts them and resolves to `{ kind: "service", subject, commonName }` beside `{ kind: "person", subject, email, displayName, local }`. The default is `false`: a web app that does not opt in only ever sees a person and rejects service tokens (`access-identity-invalid`). The signature, issuer, audience, expiry and algorithm checks are identical for both kinds.
 - **No `fetch` handler.** BL-501 skips (passes with an info note) when the Worker's main module exports no `fetch` handler. The check is textual: following `export { default } from` re-exports from the Worker `entrypoint`, the default export is an object literal or a class, directly or through a `const`, and its top-level members have no `fetch`; or the module has no default export at all (named `WorkerEntrypoint`, Durable Object and Workflow classes). Anything it cannot read as one of those (`export default app`, a spread, a call expression) counts as having a handler, so the rule still runs.
-- **Resources another stack owns.** List their bindings in `alchemy.external` (section 1). An app whose bindings are all external, that declares no Access applications, needs no `alchemy.run.ts` and no `infra:plan`/`infra:apply` scripts; `baseline-check` reports an info note instead.
+- **Resources another stack owns.** List their bindings in `alchemy.external` (section 1). An app whose bindings are all external still declares its Worker in `alchemy.run.ts` (BL-601); it has nothing else for the stack to create.
 
 ## 6. Configuration (Alchemy)
 
 Alchemy is the single source of truth for every Cloudflare resource in its scope ([`architecture.md`](architecture.md#who-owns-what) has the owner matrix). The stack also declares the Worker itself with `Cloudflare.Website.Vite`, so what it creates is what the Worker binds.
 
-| Id     | Rule                                                                                                                                                                                                                                 |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| BL-601 | The app has `alchemy.run.ts` whose stack name is `service.yaml` `id` and whose infra scripts fix no stage but `prod` (the guarded commands run production only); a headless service has one too, since the stack declares its Worker |
-| BL-602 | Every D1, R2, KV and Queue the Worker binds is constructed in the stack (`alchemy.run.ts`, or `infra/app.ts` for the app's own), or written by hand and listed in `service.yaml` `alchemy.external` with its owner                   |
-| BL-603 | No resource id is written into the repository: no `deployment.json`, no id in `alchemy.run.ts` or `infra/app.ts`, no placeholder id; Alchemy keeps the ids                                                                           |
-| BL-604 | Alchemy and Effect versions come from the workspace catalog at the baseline's pins                                                                                                                                                   |
+| Id     | Rule                                                                                                                                                                                                                                                                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| BL-601 | The app has `alchemy.run.ts` whose stack name is `service.yaml` `id` and whose infra scripts fix no stage but `prod` (the guarded commands run production only); a headless service has one too, since the stack declares its Worker                                                 |
+| BL-602 | Every D1, R2, KV and Queue the Worker binds is constructed in the stack (`alchemy.run.ts`, or `infra/app.ts` for the app's own), or a ref (`Resource.ref(id, { stack })`) to a resource another stack owns, listed in `service.yaml` `alchemy.external` with that stack as its owner |
+| BL-603 | No resource id is written into the repository: no `deployment.json`, no id in `alchemy.run.ts` or `infra/app.ts`, no placeholder id; Alchemy keeps the ids                                                                                                                           |
+| BL-604 | Alchemy and Effect versions come from the workspace catalog at the baseline's pins                                                                                                                                                                                                   |
 
 ## 7. Delivery (Alchemy, Previews, verification)
 

@@ -3,7 +3,8 @@
 import { makeFakeBucket } from "./fake-bucket.mjs";
 import { planCode, planDocument } from "./plan-code.mjs";
 import { runApplyEngine } from "./infra-apply.mjs";
-import { stateStoreHash } from "./infra-plan.mjs";
+import { runDrift, runPlan, stateStoreHash } from "./infra-plan.mjs";
+import { parseApplyArguments } from "./infra-guard.mjs";
 import { confirmStoreCurrent } from "./state-store.mjs";
 
 export const ACCOUNT = "0123456789abcdef0123456789abcdef";
@@ -85,6 +86,7 @@ export function fakeEngine({
   rows = [],
   output = null,
   readError,
+  stackSettings = {},
 } = {}) {
   let planned = 0;
   return {
@@ -94,6 +96,8 @@ export function fakeEngine({
       planned += 1;
       const handle = {
         stackPlan: plan,
+        // What the stack file reports it read from service.yaml (alchemy.run.ts exports it).
+        stackSettings: { stackName: STACK, stateStore: STORE, ...stackSettings },
         stage,
         closed: false,
         close: async () => {
@@ -150,7 +154,7 @@ export function fakeSignals() {
 }
 
 /**
- * A full context for `runApply` and friends: a clean checkout at COMMIT, a current store and a
+ * A full context for `runApply` and friends: a fresh clone at COMMIT, a current store and a
  * private bucket, the repository recorded, a typed stage name, and a one-resource plan. Pass
  * `overrides` to change any port. `ctx.log` records the order of the outside calls; `ctx.bucket` is
  * the fake bucket (so tests can read the export, the lock and the record); `ctx.output` collects
@@ -205,14 +209,40 @@ export function makeApplyContext(overrides = {}) {
       log.push(`checkout:${remote}`);
       return { commit: COMMIT };
     },
-    checkout: () => ({ commit: COMMIT, label: "origin/main", dirty: [], untracked: [] }),
+    checkout: () => ({ commit: COMMIT, label: "origin/main" }),
+    session: {},
+    remoteProblem: () => undefined,
+    tempFolder: () => {
+      log.push("tempFolder");
+      return "/tmp/kit-infra-fake";
+    },
+    cloneRemote: ({ remote, branch }) => {
+      log.push(`clone:${remote}:${branch}`);
+      return { commit: COMMIT };
+    },
+    checkoutNote: () => undefined,
+    hasEntry: () => true,
+    confirmClone: () => {
+      log.push("confirmClone");
+    },
+    removeFolder: () => {
+      log.push("removeFolder");
+    },
     installFrozen: async () => {
       log.push("install");
       return true;
     },
     inputs: async () => ({ reasons: [] }),
     // The engine half runs in the same process here; the real command runs it in a fresh child.
-    runEngine: (params) => runApplyEngine(params, ctx),
+    runEngine: async ({ engineCommand, start }) => {
+      log.push(`engine:${engineCommand}`);
+      ctx.session.commit = start.commit;
+      ctx.session.remote = start.remote;
+      if (engineCommand === "plan-engine") return runPlan(start.args, ctx);
+      if (engineCommand === "drift-engine") return runDrift(start.args, ctx);
+      const { code, allowDestroy } = parseApplyArguments(start.args);
+      return runApplyEngine({ code, allowDestroy, stage: "prod" }, ctx);
+    },
     // The real type is read from the provider (d1-type.test.mjs pins it to this string).
     d1Type: async () => "Cloudflare.D1Database",
     migrations: async () => [],
@@ -232,6 +262,9 @@ export function makeApplyContext(overrides = {}) {
       return "prod";
     },
     readLock: async () => ({ exists: false }),
+    applying: async () => {
+      log.push("applying");
+    },
     signals,
     exitNow: (code) => log.push(`exit:${code}`),
     clock: () => bucket.time,

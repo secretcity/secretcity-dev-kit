@@ -24,6 +24,7 @@ import { describe, expect, test, vi } from "vite-plus/test";
 vi.setConfig({ testTimeout: 60_000 });
 import { localDevInvocation } from "./local-dev.mjs";
 import { alchemyInvocation, confirmStoreCurrent } from "./state-store.mjs";
+import { stackTestRoot } from "./stack-test-root.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const REGISTER = new URL(
@@ -41,10 +42,14 @@ const STACK_ENV = {
  * repository, so its imports resolve, with optional edits. Returns the stack file and a cleanup.
  */
 function stackCopy({ appFile, serviceYaml } = {}) {
-  const folder = mkdtempSync(join(root, ".stack-copy-"));
+  const folder = mkdtempSync(join(stackTestRoot(root), "stack-copy-"));
   mkdirSync(join(folder, "infra"));
+  writeFileSync(join(folder, "infra/context.ts"), readFileSync(join(root, "infra/context.ts")));
   copyFileSync(join(root, "alchemy.run.ts"), join(folder, "alchemy.run.ts"));
-  writeFileSync(join(folder, "infra/app.ts"), appFile ?? readFileSync(join(root, "infra/app.ts")));
+  writeFileSync(
+    join(folder, "infra/app.ts"),
+    appFile ?? readFileSync(join(root, "tooling/kit/fixtures/infra-app.ts.txt")),
+  );
   writeFileSync(
     join(folder, "service.yaml"),
     serviceYaml ?? readFileSync(join(root, "service.yaml")),
@@ -100,7 +105,7 @@ describe("a production or Preview run never uses local state, and dev never the 
 
   test("infra/app.ts setting ALCHEMY_DEV at module load does not move a prod run to local state", () => {
     const copy = stackCopy({
-      appFile: `process.env.ALCHEMY_DEV = "true";\n${readFileSync(join(root, "infra/app.ts"), "utf8")}`,
+      appFile: `process.env.ALCHEMY_DEV = "true";\n${readFileSync(join(root, "tooling/kit/fixtures/infra-app.ts.txt"), "utf8")}`,
     });
     try {
       const result = evaluate(copy.file, "prod");

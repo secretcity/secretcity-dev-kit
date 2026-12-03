@@ -67,15 +67,46 @@ describe("the mode and stage are read before the app's code runs", () => {
   });
 });
 
+describe("no kit binding is an un-yielded resource Effect", () => {
+  test("every resource the stack declares is yielded before it can go into env", () => {
+    const own = read("alchemy.run.ts").replace(/^\s*(\/\/|\/?\*).*$/gm, "");
+    // `const x = Cloudflare.Family.Kind(...)` (no yield*; `web`, the Worker itself, is the one exception) would leave an Effect to be put in env, which
+    // leaves the Worker's props unresolved at plan time and breaks the 1.x adoption (docs/state.md).
+    expect(own).not.toMatch(/(const|let)\s+(?!web\b)\w+\s*=\s*Cloudflare\.\w+(\.\w+)?\s*\(/);
+    expect(own).toMatch(/const users = yield\* Cloudflare\.D1\.Database\(/);
+    expect(own).toMatch(/DB: users,/);
+  });
+});
+
 describe("the stack and the kit's scripts never take over or force", () => {
   test("nothing adopts resources", () => {
-    // The reference site's own stack is checked where the kit has it; an app made from the kit
-    // does not (copier.yml leaves apps/reference out).
-    const stacks = ["alchemy.run.ts", "infra/app.ts", "apps/reference/alchemy.run.ts"].filter(
-      (path) => existsSync(join(root, path)),
-    );
-    for (const path of stacks) {
-      expect(withoutComments(read(path)), path).not.toMatch(/\badopt\b|--adopt/);
+    // The app's own extension never adopts. The stack adopts in one way only: the Web Worker, through
+    // `adopt(adoptsWorker)` (alchemy.adoptWorker, production, tooling/kit/infra-adopt.mjs guards the
+    // plan), with the Access application pinned to `adopt(false)`.
+    expect(withoutComments(read("infra/app.ts")), "infra/app.ts").not.toMatch(/\badopt\b|--adopt/);
+    // Whole-line comments only: the block-comment pattern above would also eat code between the two
+    // glob strings of the Worker's memo settings.
+    const own = read("alchemy.run.ts").replace(/^\s*(\/\/|\/?\*).*$/gm, "");
+    expect(own).not.toMatch(/--adopt|adopt\(true\)/);
+    // One adopt(adoptsWorker) for the Worker; every other use is the pin adopt(false): the Worker's
+    // props effect, the Access application, both databases and the app's own effect.
+    expect([...own.matchAll(/\badopt\(([^)]*)\)/g)].map((match) => match[1]).sort()).toEqual([
+      "adoptsWorker",
+      "false",
+      "false",
+      "false",
+      "false",
+      "false",
+    ]);
+    // The engine never takes the global switch.
+    expect(withoutComments(read("tooling/kit/infra-engine.mjs"))).toMatch(/adopt: false/);
+    // The reference site's own stack never adopts anything, in any form. It is checked where the kit
+    // has it; an app made from the kit does not (copier.yml leaves apps/reference out).
+    const referenceStack = "apps/reference/alchemy.run.ts";
+    if (existsSync(join(root, referenceStack))) {
+      expect(withoutComments(read(referenceStack)), referenceStack).not.toMatch(
+        /\badopt\b|--adopt/,
+      );
     }
     const kit = readdirSync(join(root, "tooling/kit"))
       .filter((name) => name.endsWith(".mjs") && !/\.test\./.test(name))

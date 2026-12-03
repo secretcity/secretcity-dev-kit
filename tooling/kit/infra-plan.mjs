@@ -21,8 +21,16 @@ import {
   parsePlanArguments,
   toolProblem,
 } from "./infra-guard.mjs";
+import { adoptionHeadline, adoptionNote, adoptionProblem } from "./infra-adopt.mjs";
 import { describeHolder } from "./infra-lock.mjs";
-import { stackFlagFor, stackNameProblem } from "./infra-stacks.mjs";
+import { launchInClone } from "./infra-clone.mjs";
+import { baselineCheckRefusal } from "./state-store.mjs";
+import {
+  stackFlagFor,
+  stackNameProblem,
+  stateBackendProblem,
+  stateStoreProblem,
+} from "./infra-stacks.mjs";
 
 const DESTROYING = new Set(["delete", "orphaned", "replace"]);
 
@@ -180,6 +188,7 @@ export function planBody(document) {
   const destroys = countDestroys(document);
   const lines = rowLines(document);
   return [
+    ...adoptionHeadline(document),
     ...lines,
     ...(lines.length > 0 ? [""] : []),
     `summary     create ${summary.create}, update ${summary.update + summary.adopted}, replace ${summary.replace}, delete ${summary.delete + summary.orphaned}, run ${summary.run}, unchanged ${summary.noop}`,
@@ -189,15 +198,33 @@ export function planBody(document) {
 
 /** Stops with exit 3 when the credentials or manifest are not usable. */
 function loadSettingsOrStop(ctx) {
+  // A shell that carries BASELINE_CHECK_* is a checker's: no plan is made in it (as for `deploy`).
+  const leftover = baselineCheckRefusal(ctx.env ?? {});
+  if (leftover !== "") throw new Stop(leftover);
   const settings = ctx.settings();
   const problem = namesProblem({ stack: settings.stack, stateStore: settings.stateStore });
   if (problem) throw new Stop(problem);
+  // Plan, drift and their parent all read the settings that run; local state cannot be planned from a clone.
+  const backend = stateBackendProblem(settings.stateStore);
+  if (backend) throw new Stop(backend);
   const tools = toolProblem(settings.tools);
   if (tools) throw new Stop(tools);
   return settings;
 }
 
-/** Runs `infra:plan`. Resolves the exit code. */
+/**
+ * `infra:plan` and `infra:drift` as the person runs them: check the arguments, the settings and the
+ * recorded repository, then run the command from a fresh clone of that repository (`plan-engine` or
+ * `drift-engine`), so the plan describes the branch tip and not whatever the checkout holds.
+ */
+export async function runPlanFromClone(argv, ctx, command = "plan") {
+  parsePlanArguments(argv);
+  const settings = loadSettingsOrStop(ctx);
+  const record = await ctx.recordedRepository();
+  return launchInClone(ctx, { command, args: argv, settings, record });
+}
+
+/** Runs `infra:plan` from the clone. Resolves the exit code. */
 export async function runPlan(argv, ctx) {
   const { stage, json } = parsePlanArguments(argv);
   const settings = loadSettingsOrStop(ctx);
@@ -208,16 +235,6 @@ export async function runPlan(argv, ctx) {
     fromEnvironment: settings.accountId,
   });
   if (pin) reasons.push(pin);
-  if (checkout.dirty.length > 0) {
-    reasons.push(
-      `the tree has uncommitted changes (${checkout.dirty.slice(0, 5).map(escapeForDisplay).join(", ")}); commit them through a pull request first`,
-    );
-  }
-  if (checkout.untracked.length > 0) {
-    reasons.push(
-      `the tree has untracked files (${checkout.untracked.slice(0, 5).map(escapeForDisplay).join(", ")}); remove or commit them first`,
-    );
-  }
 
   const store = await ctx.storeCheck();
   if (store.store !== "current") {
@@ -257,24 +274,35 @@ export async function runPlan(argv, ctx) {
   let body = [];
   if (inputs.reasons.length === 0) {
     const handle = await ctx.engine.plan({ stage }).catch((error) => {
-      throw new Stop(`could not plan: ${error instanceof Error ? error.message : "an error"}`);
+      throw new Stop(
+        `could not plan: ${error instanceof Error ? escapeForDisplay(error.message) : "an error"}`,
+      );
     });
     const wrongName = stackNameProblem(handle.stackPlan, settings.stack, settings.folder);
-    if (wrongName) {
+    const wrongStore = stateStoreProblem(handle.stackSettings?.stateStore, settings.stateStore);
+    if (wrongName || wrongStore) {
       await handle.close?.();
-      throw new Stop(wrongName);
+      throw new Stop(wrongName ?? wrongStore);
     }
     try {
       try {
         document = planDocument(handle.stackPlan);
       } catch (error) {
         if (!(error instanceof NotHashable)) throw error;
-        reasons.push(`the plan cannot be hashed: ${error.message}`);
+        reasons.push(`the plan cannot be hashed: ${escapeForDisplay(error.message)}`);
       }
     } finally {
       await handle.close?.();
     }
     if (document) {
+      const unadoptable = adoptionProblem({
+        document,
+        stack: settings.stack,
+        adoptWorker: handle.stackSettings?.adoptWorker,
+      });
+      if (unadoptable) throw new Stop(unadoptable);
+      const unneeded = adoptionNote({ document, adoptWorker: handle.stackSettings?.adoptWorker });
+      if (unneeded) note.push(unneeded);
       body = planBody(document);
       if (reasons.length === 0) {
         code = planCode({
@@ -330,7 +358,7 @@ export async function runPlan(argv, ctx) {
   } else {
     ctx.out(`PLAN CODE: ${code}`);
     ctx.out(
-      `apply it:   vp run infra:apply ${code}${countDestroys(document) > 0 ? " --allow-destroy" : ""}${stackFlagFor(settings)}`,
+      `apply it:   vp run infra:apply ${countDestroys(document) > 0 || stackFlagFor(settings) !== "" ? "-- " : ""}${code}${countDestroys(document) > 0 ? " --allow-destroy" : ""}${stackFlagFor(settings)}`,
     );
   }
   return EXIT.done;
@@ -350,32 +378,35 @@ export async function runDrift(argv, ctx) {
   const inputs = await ctx.inputs();
   if (inputs.reasons.length > 0)
     throw new Stop(`cannot plan to compare: ${inputs.reasons.join("; ")}`);
-  if (checkout.label !== `origin/${settings.branch}`) {
-    ctx.err(
-      `note: HEAD is not a clean origin/${settings.branch} (${checkout.label}), so pending changes are measured against this checkout`,
-    );
-  }
   const lock = await ctx.readLock(stage).catch(() => ({ error: "unreadable" }));
 
   const handle = await ctx.engine.plan({ stage }).catch((error) => {
-    throw new Stop(`could not plan: ${error instanceof Error ? error.message : "an error"}`);
+    throw new Stop(
+      `could not plan: ${error instanceof Error ? escapeForDisplay(error.message) : "an error"}`,
+    );
   });
+  const wrongStore = stateStoreProblem(handle.stackSettings?.stateStore, settings.stateStore);
+  if (wrongStore) {
+    await handle.close?.();
+    throw new Stop(wrongStore);
+  }
   let document;
   let state;
   try {
     document = planDocument(handle.stackPlan);
     state = await ctx.engine.readState(handle);
   } catch (error) {
-    if (error instanceof NotHashable) throw new Stop(`the plan cannot be read: ${error.message}`);
+    if (error instanceof NotHashable)
+      throw new Stop(`the plan cannot be read: ${escapeForDisplay(error.message)}`);
     throw new Stop(
-      `could not read the state: ${error instanceof Error ? error.message : "an error"}`,
+      `could not read the state: ${error instanceof Error ? escapeForDisplay(error.message) : "an error"}`,
     );
   } finally {
     await handle.close?.();
   }
   const scan = await ctx.engine.scanDrift({ stage }).catch((error) => {
     throw new Stop(
-      `could not scan for drift: ${error instanceof Error ? error.message : "an error"}`,
+      `could not scan for drift: ${error instanceof Error ? escapeForDisplay(error.message) : "an error"}`,
     );
   });
 

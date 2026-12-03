@@ -8,14 +8,16 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, test } from "vite-plus/test";
 import { makeContext } from "./infra.mjs";
 import { runApply } from "./infra-apply.mjs";
-import { checkCheckoutForApply, describeCheckoutForPlan, makeGit } from "./infra-git.mjs";
-import { runPlan } from "./infra-plan.mjs";
+import { cloneBranch, confirmCheckout, makeGit } from "./infra-git.mjs";
+import { runDrift, runPlan } from "./infra-plan.mjs";
 import {
   STACKS,
   STACK_KEYS,
   stackEntry,
   stackFlagFor,
+  stackKeysFor,
   stackNameProblem,
+  stateStoreProblem,
   takeStackFlag,
 } from "./infra-stacks.mjs";
 import { Usage } from "./infra-guard.mjs";
@@ -28,6 +30,8 @@ import {
   NOOP,
   STORE,
   TOOLS,
+  codeFor,
+  fakeEngine,
   fakeSignals,
   makeApplyContext,
   stackPlan,
@@ -169,7 +173,8 @@ describe("the reference stack through plan and apply", () => {
       },
     });
     expect(await runApply([code], ctx)).toBe(0);
-    expect(asked).toEqual(["release", "release", "release"]);
+    expect(asked).toEqual(["release"]);
+    expect(ctx.log).toContain("clone:https://github.com/acme/demo-app:release");
     expect(ctx.output).toContain(`commit      ${COMMIT}  (origin/release)`);
     expect(
       [...ctx.bucket.objects.keys()].some((key) => key.startsWith(`state/${REFERENCE_NAME}/prod/`)),
@@ -207,14 +212,14 @@ describe("the reference stack through plan and apply", () => {
       plans: [plan],
       ctx: {
         settings: () => settings,
-        checkout: () => ({ commit: COMMIT, label: "origin/release", dirty: [], untracked: [] }),
+        checkout: () => ({ commit: COMMIT, label: "origin/release" }),
       },
     });
     const exit = await runPlan([], ctx);
     expect(exit).toBe(0);
     expect(ctx.output).toContain(`PLAN CODE: ${code}`);
     expect(
-      ctx.output.some((line) => line.endsWith(`vp run infra:apply ${code} --stack reference`)),
+      ctx.output.some((line) => line.endsWith(`vp run infra:apply -- ${code} --stack reference`)),
     ).toBe(true);
   });
 });
@@ -240,80 +245,90 @@ describe("ALCHEMY_DEV", () => {
   });
 });
 
-describe("the branch the checkout must be at", () => {
+describe("the branch the clone is made from", () => {
   const roots = [];
   afterAll(() => roots.forEach((root) => rmSync(root, { recursive: true, force: true })));
   const env = {
     PATH: process.env.PATH,
     HOME: tmpdir(),
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_CONFIG_NOSYSTEM: "1",
     GIT_AUTHOR_NAME: "t",
     GIT_AUTHOR_EMAIL: "t@example.test",
     GIT_COMMITTER_NAME: "t",
     GIT_COMMITTER_EMAIL: "t@example.test",
   };
   const sh = (cwd, ...args) => {
-    const result = spawnSync("git", args, { cwd, env, encoding: "utf8" });
+    const result = spawnSync("git", args, {
+      cwd,
+      env: { ...env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+      encoding: "utf8",
+    });
     if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
     return result.stdout.trim();
   };
-  /** A remote with main one commit ahead of release, and a clone at the commit of `at`. */
-  const repos = (at) => {
+  /** A remote with main one commit ahead of release. */
+  const remote = () => {
     const base = mkdtempSync(join(tmpdir(), "infra-stacks-"));
     roots.push(base);
-    const remote = join(base, "remote.git");
+    const bare = join(base, "remote.git");
     const work = join(base, "work");
     mkdirSync(work);
-    sh(base, "init", "--bare", "-b", "main", remote);
+    sh(base, "init", "--bare", "-b", "main", bare);
     sh(work, "init", "-b", "main");
     writeFileSync(join(work, "a.txt"), "one\n");
     sh(work, "add", "-A");
     sh(work, "commit", "-m", "first");
-    sh(work, "remote", "add", "origin", remote);
+    sh(work, "remote", "add", "origin", bare);
     sh(work, "branch", "release");
+    const release = sh(work, "rev-parse", "HEAD");
     writeFileSync(join(work, "a.txt"), "two\n");
     sh(work, "commit", "-am", "second");
     sh(work, "push", "origin", "main", "release");
-    sh(work, "checkout", at);
-    const git = makeGit(work, env);
-    return { git, work, remote };
+    return { base, bare, release, main: sh(work, "rev-parse", "HEAD") };
+  };
+  const clone = (r, branch) => {
+    const folder = mkdtempSync(join(tmpdir(), "infra-stacks-clone-"));
+    roots.push(folder);
+    const git = makeGit(folder, { env, allowLocalRemotes: true });
+    return { folder, git, result: () => cloneBranch({ git, remote: r.bare, branch, folder }) };
   };
 
-  test("the reference stack is applied from origin/release, and main is refused for it", () => {
-    const { git, work, remote } = repos("release");
-    expect(
-      checkCheckoutForApply({ git, root: work, expectedRemote: remote, branch: "release" }).commit,
-    ).toMatch(/^[0-9a-f]{40}$/);
-    expect(() => checkCheckoutForApply({ git, root: work, expectedRemote: remote })).toThrow(
-      /is not origin\/main .*behind origin\/main/,
-    );
+  test("the reference stack is cloned at the tip of release, the app at the tip of main", () => {
+    const r = remote();
+    expect(clone(r, "release").result().commit).toBe(r.release);
+    expect(clone(r, "main").result().commit).toBe(r.main);
   });
 
-  test("the app is not applied from release, and the reference stack is not applied from main", () => {
-    const { git, work, remote } = repos("main");
-    expect(checkCheckoutForApply({ git, root: work, expectedRemote: remote }).commit).toMatch(
-      /^[0-9a-f]{40}$/,
-    );
+  test("a branch that does not exist on the remote cannot be cloned", () => {
+    const r = remote();
+    expect(() => clone(r, "nope").result()).toThrow(/could not fetch nope/);
+  });
+
+  test("a branch that moved after the clone is not the tip any more", () => {
+    const r = remote();
+    const c = clone(r, "release");
+    c.result();
+    sh(join(r.base, "work"), "push", "origin", `${r.main}:refs/heads/release`);
     expect(() =>
-      checkCheckoutForApply({ git, root: work, expectedRemote: remote, branch: "release" }),
-    ).toThrow(/is not origin\/release .*ahead of origin\/release/);
+      confirmCheckout({ git: c.git, remote: r.bare, branch: "release", expectedCommit: r.release }),
+    ).toThrow(/moved while this ran/);
   });
+});
 
-  test("a branch that does not exist on the remote cannot be confirmed", () => {
-    const { git, work, remote } = repos("main");
-    expect(() =>
-      checkCheckoutForApply({ git, root: work, expectedRemote: remote, branch: "nope" }),
-    ).toThrow(/cannot be confirmed|disagree/);
-  });
-
-  test("the plan labels the checkout by the stack's branch", () => {
-    const { git, work } = repos("release");
-    sh(work, "fetch", "origin");
-    expect(describeCheckoutForPlan({ git, root: work, branch: "release" }).label).toBe(
-      "origin/release",
-    );
-    expect(describeCheckoutForPlan({ git, root: work }).label).toBe("not origin/main");
+describe("the stacks a copy offers", () => {
+  test("a copy without apps/reference/alchemy.run.ts lists only the app", () => {
+    const base = mkdtempSync(join(tmpdir(), "infra-stacks-copy-"));
+    try {
+      expect(stackKeysFor(`${base}/`)).toEqual(["app"]);
+      expect(() => takeStackFlag(["--stack", "reference"], `${base}/`)).toThrow(
+        /must be one of: app$/,
+      );
+      mkdirSync(join(base, "apps", "reference"), { recursive: true });
+      writeFileSync(join(base, "apps", "reference", "alchemy.run.ts"), "");
+      expect(stackKeysFor(`${base}/`)).toEqual(["app", "reference"]);
+      expect(takeStackFlag(["--stack", "reference"], `${base}/`).stack.key).toBe("reference");
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });
 
@@ -406,5 +421,41 @@ describe("the account inputs a plan needs, per stack", () => {
       expect(keys).toHaveLength(1);
       expect(keys[0]).toMatch(key);
     }
+  });
+});
+
+describe("the stack file's report of the state store it read", () => {
+  test("a stack file that exports no stackSettings is refused, naming the export", () => {
+    for (const missing of [undefined, null, "x"]) {
+      expect(stateStoreProblem(missing, STORE)).toMatch(/does not export `stackSettings`/);
+    }
+  });
+
+  test("the raw service.yaml mapping and the settings with defaults filled in mean the same", () => {
+    const filled = { backend: "cloudflare", workerName: "alchemy-state-store" };
+    expect(stateStoreProblem({}, filled)).toBeUndefined();
+    expect(stateStoreProblem({ workerName: "alchemy-state-store" }, filled)).toBeUndefined();
+    expect(stateStoreProblem({ backend: "local" }, { backend: "local" })).toBeUndefined();
+    expect(stateStoreProblem({ workerName: "other" }, filled)).toMatch(/different state store/);
+    expect(stateStoreProblem({ domain: "s.example.com" }, filled)).toMatch(/different state store/);
+    expect(stateStoreProblem({ backend: "local" }, filled)).toMatch(/different state store/);
+  });
+
+  test("plan, drift and apply each refuse a stack file that exports nothing", async () => {
+    const engineWithout = () => {
+      const engine = fakeEngine({ plans: [stackPlan([CREATE]), stackPlan([NOOP])], log: [] });
+      return {
+        ...engine,
+        plan: async (options) => ({ ...(await engine.plan(options)), stackSettings: undefined }),
+      };
+    };
+    const forPlan = makeApplyContext({ engine: engineWithout() });
+    await expect(runPlan([], forPlan)).rejects.toThrow(/does not export `stackSettings`/);
+    const forDrift = makeApplyContext({ engine: engineWithout() });
+    await expect(runDrift([], forDrift)).rejects.toThrow(/does not export `stackSettings`/);
+    const forApply = makeApplyContext({ engine: engineWithout() });
+    expect(await runApply([codeFor(stackPlan([CREATE]))], forApply)).toBe(3);
+    expect(forApply.errors.join("\n")).toMatch(/does not export `stackSettings`/);
+    expect(forApply.log).not.toContain("apply");
   });
 });

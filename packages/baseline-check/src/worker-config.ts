@@ -83,9 +83,11 @@ export function evaluateStack(stackFile: string): StackEvaluation {
     },
   });
   if (run.status !== 0) {
-    const detail = (run.stderr || run.error?.message || "unknown error")
-      .split("\n")
-      .find((line) => /error/i.test(line));
+    const lines = (run.stderr || run.error?.message || "unknown error").split("\n");
+    // The thrown error's own line ("Error: ..."), not the source line Node prints above it.
+    const detail =
+      lines.find((line) => /^[A-Za-z]*Error: /.test(line)) ??
+      lines.find((line) => /error/i.test(line));
     return { ok: false, error: (detail ?? "unknown error").trim() };
   }
   let parsed: JsonRecord | undefined;
@@ -105,6 +107,18 @@ export function evaluateStack(stackFile: string): StackEvaluation {
     const workers = (Array.isArray(stage.workers) ? stage.workers : [])
       .map(recordOf)
       .filter((item): item is JsonRecord => item !== undefined);
+    // Only one Worker may carry a kit id. Alchemy registers the kit's Worker first and hands a later
+    // declaration with the same id the kit's Worker back, dropping its props: the kit's Worker is
+    // what deploys, but the first one recorded here would be the other.
+    const kitWorkers = workers.filter((candidate) =>
+      KIT_WORKER_IDS.some((id) => candidate.id === id),
+    );
+    if (kitWorkers.length > 1) {
+      return {
+        ok: false,
+        error: `the ${label} stage declares ${kitWorkers.length} Workers with a kit id (${KIT_WORKER_IDS.join(" or ")}); only the kit's Worker may carry one, so name the others differently`,
+      };
+    }
     // The kit's own Worker, by id. An extra Worker from infra/app.ts is recorded before it (that
     // file runs inside the Worker's program), so the first one recorded is not the kit's.
     const worker =
@@ -125,12 +139,28 @@ export function evaluateStack(stackFile: string): StackEvaluation {
         id: candidate.id,
         name: candidate.name,
       }));
-    normalised[label] = normaliseStackWorker(worker, dirname(stackFile), [
-      ...(Array.isArray(stage.resources)
-        ? stage.resources.filter((item): item is JsonRecord => recordOf(item) !== undefined)
-        : []),
-      ...otherWorkers,
-    ]);
+    try {
+      normalised[label] = {
+        ...normaliseStackWorker(worker, dirname(stackFile), [
+          ...(Array.isArray(stage.resources)
+            ? stage.resources.filter((item): item is JsonRecord => recordOf(item) !== undefined)
+            : []),
+          ...otherWorkers,
+        ]),
+        // Each extra Worker's own bindings, normalised like the kit Worker's, so the rules judge
+        // what it binds (D1, R2, KV, Queues, Durable Objects) as well as its name.
+        extraWorkers: workers
+          .filter((candidate) => candidate !== worker)
+          .map((candidate) => normaliseStackWorker(candidate, dirname(stackFile), [])),
+      };
+    } catch (error) {
+      // A binding the checker cannot classify: refused, naming it, never skipped.
+      const reason = error instanceof Error ? error.message : String(error);
+      return {
+        ok: false,
+        error: `the ${label} stage binds something the checker cannot judge: ${reason}`,
+      };
+    }
   }
   const { production, preview, previewSecond } = normalised;
   return production && preview && previewSecond
@@ -173,58 +203,79 @@ export function normaliseStackWorker(
   const namespaces: JsonRecord[] = [];
   const producers: JsonRecord[] = [];
   const durableObjects: JsonRecord[] = [];
+  const secrets: string[] = [];
   for (const [binding, value] of Object.entries(env)) {
     const entry = recordOf(value);
     if (entry === undefined) {
-      vars[binding] = binding === "APP_ROLES" ? withoutPlaceholder(value) : value;
+      // Only a text value a test or an older evaluation wrote straight into env.
+      vars[binding] = value;
+      continue;
+    }
+    if (entry.secret === true) {
+      // A Redacted value: bound as secret_text, never read. It is not a variable.
+      secrets.push(binding);
+      continue;
+    }
+    if (Object.hasOwn(entry, "data")) {
+      // Plain data: text, numbers, booleans, null, arrays and plain objects of these. Never a resource.
+      vars[binding] = binding === "APP_ROLES" ? withoutPlaceholder(entry.data) : entry.data;
       continue;
     }
     const name = typeof entry.name === "string" ? entry.name : undefined;
-    if (entry.external === true) {
-      // Written by hand for a resource another stack owns (service.yaml alchemy.external).
-      switch (entry.type) {
-        case "d1":
-          databases.push({
-            binding,
-            database_name: name,
-            database_id: entry.id,
+    // A ref to a resource another stack owns (`Resource.ref(id, { stack, stage })`): judged against
+    // service.yaml `alchemy.external` (BL-602). It has no name of its own here.
+    const external =
+      entry.ref === true
+        ? {
             external: true,
-          });
-          break;
-        case "r2":
-          buckets.push({ binding, bucket_name: name, external: true });
-          break;
-        case "kv":
-          namespaces.push({ binding, id: entry.id, external: true });
-          break;
-        case "queue":
-          producers.push({ binding, queue: name, external: true });
-          break;
-        case "durable-object":
-          durableObjects.push({ binding, worker: entry.worker, class_name: entry.exportName });
-          break;
-        default:
-          break;
-      }
-      continue;
-    }
+            owner: typeof entry.stack === "string" ? entry.stack : undefined,
+            stage: typeof entry.stage === "string" ? entry.stage : undefined,
+          }
+        : {};
+    const refId = `ref:${String(entry.stack)}/${String(entry.stage)}/${String(entry.id)}`;
     switch (entry.resource) {
       case "Database":
-        databases.push({ binding, database_name: name, database_id: `database:${name ?? ""}` });
+        databases.push({
+          binding,
+          database_name: name,
+          database_id: entry.ref === true ? refId : `database:${name ?? ""}`,
+          ...external,
+        });
         break;
       case "Bucket":
-        buckets.push({ binding, bucket_name: name });
+        buckets.push({ binding, bucket_name: name, ...external });
         break;
       case "Namespace":
         // Named by title, so a namespace titled for each stage differs between stages and a fixed
         // title is the same namespace in both.
-        namespaces.push({ binding, id: `namespace:${name ?? String(entry.id)}`, title: name });
+        namespaces.push({
+          binding,
+          id: entry.ref === true ? refId : `namespace:${name ?? String(entry.id)}`,
+          title: name,
+          ...external,
+        });
         break;
       case "Queue":
-        producers.push({ binding, queue: name });
+        producers.push({ binding, queue: name, ...external });
+        break;
+      case "DurableObject":
+        // `worker` is the script the class lives in; none means this Worker's own class, which the
+        // stage creates for itself.
+        durableObjects.push({
+          binding,
+          worker: typeof entry.scriptName === "string" ? entry.scriptName : undefined,
+          class_name: typeof entry.className === "string" ? entry.className : undefined,
+        });
+        break;
+      case "Index":
+      case "Connection":
+      case "Worker":
+        // Judged by name through `declared` (BL-704, BL-709), not as a binding list.
         break;
       default:
-        break;
+        throw new Error(
+          `binding ${binding} is a ${String(entry.resource)} the checker cannot classify`,
+        );
     }
   }
   const rootDirectory = typeof worker.rootDir === "string" ? worker.rootDir : ".";
@@ -246,6 +297,7 @@ export function normaliseStackWorker(
       directory: assets.directory,
     },
     vars,
+    secrets,
     d1_databases: databases,
     r2_buckets: buckets,
     kv_namespaces: namespaces,
@@ -257,6 +309,9 @@ export function normaliseStackWorker(
       kind: resource.kind,
       id: resource.id,
       name: resource.name,
+      ...(typeof resource.removalPolicy === "string"
+        ? { removalPolicy: resource.removalPolicy }
+        : {}),
     })),
   };
 }
