@@ -8,6 +8,7 @@ import {
   checkExitCode,
   checkReport,
   checkStateStore,
+  confirmStoreCurrent,
   exportBucketName,
   makeReader,
   parseExpectedStoreVersion,
@@ -44,6 +45,12 @@ const notFound = (code, message = "") => ({
 const settingsPath = (name = "alchemy-state-store") =>
   `/accounts/${ACCOUNT}/workers/scripts/${name}/settings`;
 const bucketPath = (name = BUCKET) => `/accounts/${ACCOUNT}/r2/buckets/${name}`;
+/** The three reads of a private bucket: the bucket, its r2.dev setting and its custom domains. */
+const privateBucket = (name = BUCKET) => ({
+  [bucketPath(name)]: ok({ name }),
+  [`${bucketPath(name)}/domains/managed`]: ok({ enabled: false }),
+  [`${bucketPath(name)}/domains/custom`]: ok({ domains: [] }),
+});
 
 const check = (table, stateStore = STORE, expectedVersion = 8) =>
   checkStateStore({ reader: stubReader(table), accountId: ACCOUNT, stateStore, expectedVersion });
@@ -83,7 +90,7 @@ describe("state:check, one result per case", () => {
   test("missing: the Worker does not exist (Cloudflare error 10007)", async () => {
     const result = await check({
       [settingsPath()]: notFound(10007, "workers.api.error.script_not_found"),
-      [bucketPath()]: ok({ name: BUCKET }),
+      ...privateBucket(),
     });
     expect(result).toMatchObject({ store: "missing", bucket: "present" });
     expect(checkExitCode(result)).toBe(CHECK_EXIT.missing);
@@ -99,13 +106,13 @@ describe("state:check, one result per case", () => {
   });
 
   test("current: the recorded version is the one Alchemy expects, and the bucket is there", async () => {
-    const result = await check({ [settingsPath()]: settingsWith(8), [bucketPath()]: ok({}) });
+    const result = await check({ [settingsPath()]: settingsWith(8), ...privateBucket() });
     expect(result).toMatchObject({ store: "current", bucket: "present", observed: 8, expected: 8 });
     expect(checkExitCode(result)).toBe(CHECK_EXIT.current);
   });
 
   test("outdated: the store records an older version", async () => {
-    const result = await check({ [settingsPath()]: settingsWith(7), [bucketPath()]: ok({}) });
+    const result = await check({ [settingsPath()]: settingsWith(7), ...privateBucket() });
     expect(result).toMatchObject({ store: "outdated", observed: 7, expected: 8 });
     expect(checkExitCode(result)).toBe(CHECK_EXIT.outdated);
   });
@@ -125,7 +132,7 @@ describe("state:check, one result per case", () => {
     const store = { ...STORE, domain };
     const domainPath = `/accounts/${ACCOUNT}/workers/domains?hostname=${domain}`;
     const result = await check(
-      { [settingsPath()]: settingsWith(8), [bucketPath()]: ok({}), [domainPath]: ok([]) },
+      { [settingsPath()]: settingsWith(8), ...privateBucket(), [domainPath]: ok([]) },
       store,
     );
     expect(result.store).toBe("outdated");
@@ -139,7 +146,7 @@ describe("state:check, one result per case", () => {
     const result = await check(
       {
         [settingsPath()]: settingsWith(8),
-        [bucketPath()]: ok({}),
+        ...privateBucket(),
         [domainPath]: ok([{ hostname: domain, service: "alchemy-state-store" }]),
       },
       store,
@@ -151,7 +158,7 @@ describe("state:check, one result per case", () => {
     for (const status of [401, 403]) {
       const result = await check({
         [settingsPath()]: { status, ok: false, body: { success: false, errors: [] } },
-        [bucketPath()]: ok({}),
+        ...privateBucket(),
       });
       expect(result.store).toBe("unknown");
       expect(checkExitCode(result)).toBe(CHECK_EXIT.unknown);
@@ -165,20 +172,20 @@ describe("state:check, one result per case", () => {
       ok({ bindings: [] }),
     ];
     for (const answer of cases) {
-      const result = await check({ [settingsPath()]: answer, [bucketPath()]: ok({}) });
+      const result = await check({ [settingsPath()]: answer, ...privateBucket() });
       expect(result.store).toBe("unknown");
       expect(checkExitCode(result)).toBe(CHECK_EXIT.unknown);
     }
   });
 
   test("cannot tell: a store newer than this Alchemy is left alone", async () => {
-    const result = await check({ [settingsPath()]: settingsWith(9), [bucketPath()]: ok({}) });
+    const result = await check({ [settingsPath()]: settingsWith(9), ...privateBucket() });
     expect(result.store).toBe("unknown");
     expect(result.reason).toMatch(/newer/);
   });
 
   test("cannot tell: Alchemy's expected version could not be read", async () => {
-    const result = await check({ [bucketPath()]: ok({}) }, STORE, null);
+    const result = await check({ ...privateBucket() }, STORE, null);
     expect(result.store).toBe("unknown");
     expect(checkExitCode(result)).toBe(CHECK_EXIT.unknown);
   });
@@ -193,7 +200,7 @@ describe("state:check, one result per case", () => {
   });
 
   test("local state has no store to create: current, and only the bucket is read", async () => {
-    const reader = stubReader({ [bucketPath()]: ok({}) });
+    const reader = stubReader(privateBucket());
     const result = await checkStateStore({
       reader,
       accountId: ACCOUNT,
@@ -201,18 +208,45 @@ describe("state:check, one result per case", () => {
       expectedVersion: 8,
     });
     expect(result.store).toBe("current");
-    expect(reader.calls).toEqual([bucketPath()]);
+    expect(reader.calls.every((path) => path.includes("/r2/buckets/"))).toBe(true);
+    expect(reader.calls.some((path) => path.includes("/workers/"))).toBe(false);
   });
 
   test("a store with its own name reads that Worker and keeps its own bucket", async () => {
     const result = await check(
       {
         [settingsPath("acme-state")]: settingsWith(8),
-        [bucketPath("acme-state-exports")]: ok({}),
+        ...privateBucket("acme-state-exports"),
       },
       { backend: "cloudflare", workerName: "acme-state" },
     );
     expect(result).toMatchObject({ store: "current", bucketName: "acme-state-exports" });
+  });
+
+  test("a public bucket (r2.dev on, or a custom domain) reads as public, exits cannot-tell", async () => {
+    const worker = { [settingsPath()]: settingsWith(8) };
+    const bucket = (managed, custom) => ({
+      [bucketPath()]: ok({}),
+      [`${bucketPath()}/domains/managed`]: managed,
+      [`${bucketPath()}/domains/custom`]: custom,
+    });
+    const cases = [
+      [ok({ enabled: true }), ok({ domains: [] })],
+      [ok({ enabled: false }), ok({ domains: [{ domain: "x.example.com" }] })],
+    ];
+    for (const [managed, custom] of cases) {
+      const result = await check({ ...worker, ...bucket(managed, custom) });
+      expect(result.bucket).toBe("public");
+      expect(checkExitCode(result)).toBe(CHECK_EXIT.unknown);
+      expect(checkReport(result).join("\n")).toMatch(/^STOP: /m);
+    }
+    const malformed = await check({ ...worker, ...bucket(ok({}), ok({ domains: [] })) });
+    expect(malformed.bucket).toBe("unknown");
+    const refused = await check({
+      ...worker,
+      ...bucket({ status: 403, ok: false, body: {} }, ok({ domains: [] })),
+    });
+    expect(refused.bucket).toBe("unknown");
   });
 
   test("the exit codes are distinct, and zero only for current", () => {
@@ -226,6 +260,24 @@ describe("state:check, one result per case", () => {
 });
 
 describe("the read-only reader", () => {
+  test("every request carries a time limit, and a hung request ends as an error", async () => {
+    let seen;
+    const reader = makeReader({
+      token: "t".repeat(40),
+      timeoutMs: 5,
+      fetchImpl: (_url, init) => {
+        seen = init;
+        return new Promise((_resolve, reject) =>
+          init.signal.addEventListener("abort", () => reject(init.signal.reason)),
+        );
+      },
+    });
+    await expect(reader.get("/accounts/x/r2/buckets/y")).rejects.toMatchObject({
+      name: "TimeoutError",
+    });
+    expect(seen.signal).toBeInstanceOf(AbortSignal);
+  });
+
   test("sends GET and nothing else, with the token only in the authorization header", async () => {
     const seen = [];
     const reader = makeReader({
@@ -319,6 +371,78 @@ describe("how Alchemy is started", () => {
     }
     const run = alchemyInvocation("bootstrap", { env: { ...base, CI: "" } });
     expect("CI" in run.env).toBe(false);
+  });
+
+  test("options that move Alchemy off the checked store or environment are refused for every kind", () => {
+    const refused = [
+      ["--env-file", "ci-off.env"],
+      ["--env-file=ci-off.env"],
+      ["--profile", "other"],
+      ["--profile=other"],
+      ["--config", "other.ts"],
+      ["--config=other.ts"],
+      ["-c", "other.ts"],
+      ["--adopt"],
+    ];
+    for (const kind of ["plan", "read", "deploy", "dev"]) {
+      for (const extra of refused) {
+        expect(() =>
+          alchemyInvocation(kind, { env: base, args: ["x/prod", ...extra], storeState: "current" }),
+        ).toThrow(/refusing/);
+      }
+    }
+    expect(() => alchemyInvocation("bootstrap", { env: base, args: ["--env-file", "f"] })).toThrow(
+      /refusing/,
+    );
+  });
+
+  test("--yes and -y in a caller's arguments are refused without a token from confirmStoreCurrent", async () => {
+    for (const kind of ["plan", "read", "deploy", "dev"]) {
+      for (const yes of ["--yes", "-y", "--yes=true"]) {
+        for (const storeChecked of [undefined, true, { checkedCurrent: true }, "yes", null]) {
+          expect(() =>
+            alchemyInvocation(kind, {
+              env: base,
+              args: [yes],
+              storeState: "current",
+              storeChecked,
+            }),
+          ).toThrow(/refusing/);
+        }
+      }
+    }
+  });
+
+  test("a token issued after a current check lets --yes through; no other check issues one", async () => {
+    const current = {
+      reader: stubReader({ [settingsPath()]: settingsWith(8), ...privateBucket() }),
+      accountId: ACCOUNT,
+      stateStore: STORE,
+      expectedVersion: 8,
+    };
+    const storeChecked = await confirmStoreCurrent(current);
+    const invocation = alchemyInvocation("plan", { env: base, args: ["-y"], storeChecked });
+    expect(invocation.args).toContain("-y");
+    expect(invocation.env.CI).toBe("true");
+
+    const outdated = {
+      ...current,
+      reader: stubReader({ [settingsPath()]: settingsWith(7), ...privateBucket() }),
+    };
+    await expect(confirmStoreCurrent(outdated)).rejects.toThrow(/outdated/);
+    const missing = {
+      ...current,
+      reader: stubReader({ [settingsPath()]: notFound(10007), ...privateBucket() }),
+    };
+    await expect(confirmStoreCurrent(missing)).rejects.toThrow(/missing/);
+    const refused = {
+      ...current,
+      reader: stubReader({
+        [settingsPath()]: { status: 403, ok: false, body: {} },
+        ...privateBucket(),
+      }),
+    };
+    await expect(confirmStoreCurrent(refused)).rejects.toThrow(/unknown/);
   });
 
   test("the caller's environment is never changed, and an unknown kind is refused", () => {

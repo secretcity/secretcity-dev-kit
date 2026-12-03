@@ -121,8 +121,8 @@ export default Alchemy.Stack(
     });
     // The bucket for dated state exports is deliberately NOT declared here. It belongs to the
     // account, not to this stack: `vp run state:bootstrap` creates it, so `alchemy destroy` on
-    // this stack cannot remove the backups (docs/state.md; tooling/kit/state-store.test.mjs holds
-    // that as a test).
+    // this stack cannot remove the backups (docs/state.md; tooling/kit/state-exports-not-in-stack.test.mjs
+    // holds that as a test).
 
     // Cloudflare Access in front of the Worker and its Preview URLs. Only the people listed in
     // service.yaml `access` get through, signing in by a one-time PIN or the named login method;

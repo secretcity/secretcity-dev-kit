@@ -11,6 +11,8 @@ vp run state:check       # read-only: missing, current or outdated
 vp run state:bootstrap   # a person's step: creates or upgrades, after a typed yes
 ```
 
+The terminal check in `state:bootstrap` (and in `vp run deploy`) is a guard against unattended runs, not proof that a person is present: a pseudo-terminal such as `script` passes it. What keeps it a person's step is the typed `yes`, which an agent is told never to supply, and review.
+
 **`vp run state:check`** makes read requests to the Cloudflare API and nothing else. It never creates, upgrades or writes, and it never starts Alchemy. It prints the store's verdict on the first line and the bucket's presence on the second:
 
 ```text
@@ -26,7 +28,7 @@ export-bucket: present (alchemy-state-store-exports)
 | 20        | Cannot tell: no credentials, a refused read (401 or 403), a failed request, a store newer than this Alchemy, or a Worker that records no store version. | Fix what the first line says. Nothing is assumed missing, so none is made. |
 | 2         | Wrong usage (it takes no arguments).                                                                                                                    |                                                                            |
 
-A refused read is never reported as `missing`: Alchemy itself treats a store it cannot see as one to create, and creating over a live store replaces its access token and encryption key. The check reads the store Worker's settings (`GET /accounts/<id>/workers/scripts/<name>/settings`) and compares the `ALCHEMY_STATE_STORE_VERSION` value Alchemy records there with the `STATE_STORE_VERSION` constant in the installed Alchemy source.
+The check also reads the export bucket's public-access settings (its r2.dev address and its custom domains). A bucket that is reachable from the internet, or whose settings cannot be read, exits 20, and a public one prints a `STOP:` line: it holds decrypted state, so turn public access off in the dashboard before any export. A refused read is never reported as `missing`: Alchemy itself treats a store it cannot see as one to create, and creating over a live store replaces its access token and encryption key. The check reads the store Worker's settings (`GET /accounts/<id>/workers/scripts/<name>/settings`) and compares the `ALCHEMY_STATE_STORE_VERSION` value Alchemy records there with the `STATE_STORE_VERSION` constant in the installed Alchemy source.
 
 With `alchemy.stateStore.backend: local` there is no store to create; the check reports the store as `current` and reads only the bucket.
 
@@ -64,23 +66,42 @@ So the kit starts every Alchemy process through one function, `alchemyInvocation
 Every `vp run deploy` first writes the stack's whole state, as one JSON document, to the account's retained export bucket, at `state/<id>/prod/<UTC time>.json`. If the export fails, the deploy stops before changing anything. The first deploy has nothing to export, but the bucket must exist: the deploy stops and names `vp run state:bootstrap` if it does not.
 
 - **One bucket per store, outside every app stack.** It is named after the state store's Worker: `<workerName>-exports`, with any `_` written as `-`. The default store gives `alchemy-state-store-exports`; an app's own store `acme-state` gives `acme-state-exports`. Many stacks share it, each under its own `state/<id>/` prefix.
-- **Retained.** `vp run state:bootstrap` creates the bucket directly through the Cloudflare API, and `alchemy.run.ts` does not declare it. Alchemy destroys only what a stack's state records, so `alchemy destroy` on an app cannot remove the backups. A test runs the stack's program with recorders for its Cloudflare resources and fails if the bucket (or any R2 bucket) appears among them (`tooling/kit/state-exports-not-in-stack.test.mjs`). R2 also refuses to delete a bucket that still holds objects.
+- **Retained.** `vp run state:bootstrap` creates the bucket directly through the Cloudflare API, and `alchemy.run.ts` does not declare it. Alchemy destroys only what a stack's state records, so `alchemy destroy` on an app cannot remove the backups. A test runs the stack's program with recorders for its Cloudflare resources and fails if the bucket (or any R2 bucket) appears among them (`tooling/kit/state-exports-not-in-stack.test.mjs`). It reads the stack as declared, not Alchemy's own plan or destroy graph; that is a sound stand-in because a destroy removes only what the state records and the state records only what the stack declares, but it would not see a bucket that a stack later takes over with `--adopt`. R2 also refuses to delete a bucket that still holds objects.
 - Take an export by hand with `vp run state:export`.
 - The export is the state as the store holds it, decrypted. Treat the bucket as sensitive: keep it private, with no public access and no custom domain. The kit's stack holds no secret values today; never pass a secret to a resource in `alchemy.run.ts` as plain text.
 - To read an export: dashboard → R2 → the bucket, or `cf r2 objects get <key> --bucket-name <bucket>`.
 
 ### An app deployed with a 1.x kit
 
-A 1.x app has its own bucket, `<id>-infra-state`, declared in its stack. 2.0 no longer declares it, so the next `vp run infra:plan` lists it for deletion. Do not apply that plan until you have run `vp run state:bootstrap` and copied the old exports into the new bucket (or accepted losing them): a destroy stops on a bucket that still holds objects, but the stack no longer protects the objects' copy. The kit's migration for 2.0 handles this; until then, treat the deletion line as a prompt to copy first.
+A 1.x app has its own bucket, `<id>-infra-state`, declared in its stack. 2.0 no longer declares it, so the next `vp run infra:plan` lists it for deletion, and `vp run deploy` prints a warning naming it while nothing has changed. The first 2.0 apply then stops part-way with `BucketNotEmpty`: R2 refuses to delete a bucket that holds objects, and the 1.x declaration had no force-destroy. No export is lost, but the apply does not finish until the old bucket is empty. So, before that apply:
+
+1. Run `vp run state:bootstrap` (it makes the new bucket).
+2. Copy every export across. This fish loop takes one file at a time through a temporary file, because an export is decrypted state; it deletes the file after each copy. Check the shape of the `list` output on your `cf` version first and adjust the `jq` path if it differs:
+
+   ```fish
+   set old <id>-infra-state
+   set new alchemy-state-store-exports
+   set tmp (mktemp)
+   for key in (cf r2 objects list --bucket-name $old --prefix state/ | jq -r '.result[].key')
+     cf r2 objects get $key --bucket-name $old > $tmp
+     and cf r2 objects put $key --bucket-name $new --file $tmp
+     or echo "copy failed: $key"
+   end
+   rm $tmp
+   ```
+
+3. Check the new bucket holds every key (`cf r2 objects list --bucket-name $new --prefix state/`), then empty the old bucket yourself (`cf r2 objects bulk-delete`, a deletion only you run) and apply.
+
+The kit's migration for 2.0 is meant to do this for you.
 
 ## Reading the live state
 
 ```sh
-vp exec alchemy state read <id>/prod --recursive
+CI=true vp exec alchemy state read <id>/prod --recursive
 ```
 
-prints every resource record for this stack as JSON (with the credentials from `.env` in your environment, and `CI=true` set so the read can never create a store). `vp exec alchemy state read <id>/prod/output` prints only the outputs `vp run deploy` writes to `apps/web/deployment.json`.
+prints every resource record for this stack as JSON. Always run Alchemy by hand with `CI=true` in the same command, as above: with it, a missing or outdated store is refused; without it, Alchemy creates a missing store without asking and offers to upgrade an outdated one. Put the credentials from `.env` in your environment first (in fish, `env CI=true vp exec ...` also works). `CI=true vp exec alchemy state read <id>/prod/output` prints only the outputs `vp run deploy` writes to `apps/web/deployment.json`.
 
 ## Taking it all down
 
-To remove the app from the account: delete the Worker (dashboard → Workers & Pages), then run `vp exec alchemy destroy --stage prod` with `KIT_WORKER_ID=none` set (run `vp run state:check` first: it must say `current`), which removes the databases and the Access application. **The export bucket stays**, with every backup in it. The state store stays for other stacks; `vp exec alchemy state teardown --backend cloudflare` removes it once nothing else uses it, and the export bucket is then deleted by hand when you no longer want the backups. All of these change the account and cannot be undone: export first.
+To remove the app from the account: delete the Worker (dashboard → Workers & Pages), then run `CI=true KIT_WORKER_ID=none vp exec alchemy destroy --stage prod` (run `vp run state:check` first: it must say `current`; with `CI=true` a destroy never creates a store), which removes the databases and the Access application. **The export bucket stays**, with every backup in it. The state store stays for other stacks; `vp exec alchemy state teardown --backend cloudflare` removes it once nothing else uses it, and the export bucket is then deleted by hand when you no longer want the backups. All of these change the account and cannot be undone: export first.
