@@ -64,6 +64,15 @@ export function withoutSignInSettings(source) {
   return document.toString({ lineWidth: 0 });
 }
 
+/** The kit's dev runner reads the app folder from the kit's layout; a generated app is its own folder. */
+export function adaptDevScript(source) {
+  const from = 'new URL("../../", import.meta.url)';
+  if (!source.includes(from)) {
+    throw new Error(`create-app sync: tooling/kit/dev.mjs no longer contains ${from}.`);
+  }
+  return source.replace(from, 'new URL("./", import.meta.url)');
+}
+
 /** The template as { relative path: bytes }, computed from the kit's sources. */
 export function computeTemplate() {
   const files = new Map();
@@ -83,6 +92,13 @@ export function computeTemplate() {
   for (const file of listFiles(migrationsFolder)) {
     files.set(`migrations/${file}`, readFileSync(join(migrationsFolder, file)));
   }
+  // Local development: the credential-free command (local-dev.mjs) and its runner, run from the
+  // generated app's own folder.
+  files.set("local-dev.mjs", readFileSync(join(root, "tooling/kit/local-dev.mjs")));
+  files.set(
+    "dev.mjs",
+    Buffer.from(adaptDevScript(readFileSync(join(root, "tooling/kit/dev.mjs"), "utf8"))),
+  );
   // The app-owned extension point of the stack.
   files.set("infra/app.ts", readFileSync(join(root, "infra/app.ts")));
   return files;

@@ -36,9 +36,6 @@ export const CHECK_EXIT = Object.freeze({
   unknown: 20,
 });
 
-/** The one stage `vp run dev` uses; its state is local and its resources are emulated. */
-export const LOCAL_STAGE = "local";
-
 /** The text binding Alchemy writes on the store Worker with the version it deployed (Deploy.ts:123, 211). */
 export const STATE_STORE_VERSION_BINDING = "ALCHEMY_STATE_STORE_VERSION";
 
@@ -432,31 +429,20 @@ function requireToken(token, { env, stateStore, stage, now }, why) {
  *   `recursive` and `logLevel` options, not positional arguments.
  * - `deploy`: `alchemy deploy --yes`. `--yes` makes Alchemy create or upgrade a store even in CI, so
  *   this needs `storeChecked`, `stateStore` and the account id in `env`.
- * - `dev`: `alchemy dev` always upgrades an outdated store and creates a missing one, CI or not
- *   (alchemy/src/Cli/exec.ts:78). So the kit starts it with local state only: the stack keeps state
- *   under `.alchemy/` when ALCHEMY_DEV is set, the child gets no Cloudflare or Alchemy
- *   credentials, no `.env` and the `local` stage. Dev needs no account and no store.
+ * - `dev`: always refused. `alchemy dev` upgrades an outdated store and creates a missing one, CI or
+ *   not (alchemy/src/Cli/exec.ts:78), and the kit's local dev is `cf dev` with local state.
  * - `bootstrap`: `alchemy state bootstrap`, the one command that creates or upgrades the store. It
  *   takes no arguments and refuses when the caller's environment sets `CI`; the child's has none.
  *
  * Options: `env`, `args` (see the allowlist above), `storeChecked` (a token from
  * {@link confirmStoreCurrent}, bound to account, store and stage, ten minutes), `stateStore` (the
- * `service.yaml` setting the token is compared with), `statePath`, `recursive`, `logLevel`, and
- * `now` (for tests). Every `--yes`, whether the kind adds it or the caller passes it, needs the
- * token. Returns `{ command, args, env }` for `spawnSync`. The base environment is never mutated.
+ * `service.yaml` setting the token is compared with), `statePath`, `recursive` and `logLevel`.
+ * Every `--yes`, whether the kind adds it or the caller passes it, needs the token, checked against
+ * the real clock. Returns `{ command, args, env }` for `spawnSync`. The base environment is never mutated.
  */
 export function alchemyInvocation(
   kind,
-  {
-    env = {},
-    args = [],
-    storeChecked,
-    stateStore,
-    statePath,
-    recursive = false,
-    logLevel,
-    now = Date.now(),
-  } = {},
+  { env = {}, args = [], storeChecked, stateStore, statePath, recursive = false, logLevel } = {},
 ) {
   const base = { ...env };
   // ALCHEMY_STAGE is removed from the child's environment: the stage is always passed as --stage.
@@ -471,25 +457,13 @@ export function alchemyInvocation(
     delete base.CI;
     return { command: "vp", args: alchemy("state", "bootstrap"), env: base };
   }
-  if (!["plan", "read", "deploy", "dev"].includes(kind)) {
-    throw new Error(`unknown Alchemy command kind: ${kind}`);
-  }
-
   if (kind === "dev") {
-    // Local development never touches an account or the state store. The stack (alchemy.run.ts)
-    // keeps state under .alchemy/ whenever ALCHEMY_DEV is set, which `alchemy dev` sets itself.
-    // Every Cloudflare and Alchemy credential is removed from the child's environment, `.env`
-    // is replaced by an empty file, and the stage is the local one, so a dev run cannot reach an
-    // account even if the stack were changed to try. It takes no arguments and no token.
-    if (args.length > 0) throw refuse("dev takes no arguments.");
-    const child = Object.fromEntries(
-      Object.entries(base).filter(([name]) => !/^(?:CLOUDFLARE_|ALCHEMY_|KIT_)/.test(name)),
+    throw refuse(
+      "Alchemy dev mode is not supported; `vp run dev` uses `cf dev` with local state. `alchemy dev` would create or upgrade the state store even with CI set.",
     );
-    return {
-      command: "vp",
-      args: alchemy("dev", "--stage", LOCAL_STAGE, "--env-file", "/dev/null"),
-      env: { ...child, CI: "true" },
-    };
+  }
+  if (!["plan", "read", "deploy"].includes(kind)) {
+    throw new Error(`unknown Alchemy command kind: ${kind}`);
   }
 
   let { stage = STAGE, yes } = parseCallerArguments(args);
@@ -520,7 +494,7 @@ export function alchemyInvocation(
   if (yes) {
     requireToken(
       storeChecked,
-      { env: base, stateStore, stage, now },
+      { env: base, stateStore, stage, now: Date.now() },
       "--yes lets Alchemy create or upgrade the state store",
     );
   }

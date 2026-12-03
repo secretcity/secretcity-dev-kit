@@ -85,8 +85,11 @@ describe("a generated web app", () => {
     expect(pkg.scripts["infra:plan"]).toBe("vp exec alchemy plan --stage prod");
     // The dev script starts alchemy dev with no credentials and no account state.
     const dev = built.text.get("dev.mjs") ?? "";
-    expect(dev).toContain('"alchemy", "dev", "--stage", "local"');
-    expect(dev).toContain("CLOUDFLARE_|ALCHEMY_|KIT_");
+    expect(dev).toContain("localDevInvocation");
+    expect(dev).toContain('new URL("./", import.meta.url)');
+    const local = built.text.get("local-dev.mjs") ?? "";
+    expect(local).toContain('"alchemy", "dev", "--stage", LOCAL_STAGE');
+    expect(local).toContain("CLOUDFLARE_|ALCHEMY_|KIT_");
     // The stack file sits in the app's own folder, so the Worker project reaches it one folder up.
     expect(built.text.get("worker/types.ts")).toContain('from "../alchemy.run.ts"');
     const tsconfig = built.text.get("worker/tsconfig.json") ?? "";

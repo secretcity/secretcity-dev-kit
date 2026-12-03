@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, test } from "vite-plus/test";
+import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import {
   CHECK_EXIT,
-  LOCAL_STAGE,
   STATE_STORE_VERSION_BINDING,
   alchemyInvocation,
   bootstrapPlan,
@@ -330,6 +329,7 @@ describe("what bootstrap would do", () => {
 });
 
 describe("how Alchemy is started", () => {
+  afterEach(() => vi.useRealTimers());
   const base = { CLOUDFLARE_ACCOUNT_ID: ACCOUNT, PATH: "/usr/bin" };
   const OTHER_ACCOUNT = "fedcba9876543210fedcba9876543210";
   const currentReader = () => stubReader({ [settingsPath()]: settingsWith(8), ...privateBucket() });
@@ -354,38 +354,6 @@ describe("how Alchemy is started", () => {
         expect(invocation.args).not.toContain("bootstrap");
         expect(invocation.args).not.toContain("--yes");
       }
-    }
-  });
-
-  test("dev uses local state and cannot reach an account", () => {
-    const secrets = {
-      ...base,
-      CLOUDFLARE_API_TOKEN: "t".repeat(40),
-      CLOUDFLARE_API_KEY: "k",
-      ALCHEMY_PROFILE: "work",
-      ALCHEMY_STAGE: "prod",
-      KIT_LOGIN_METHOD_ID: "x",
-      HOME: "/home/me",
-    };
-    // It needs no store check: it never reads the store.
-    const invocation = alchemyInvocation("dev", { env: secrets });
-    expect(invocation.args.slice(0, 3)).toEqual(["exec", "alchemy", "dev"]);
-    expect(invocation.args).toContain("--stage");
-    expect(invocation.args[invocation.args.indexOf("--stage") + 1]).toBe(LOCAL_STAGE);
-    // `.env` is replaced by an empty file, so no credential comes in through it either.
-    expect(invocation.args[invocation.args.indexOf("--env-file") + 1]).toBe("/dev/null");
-    expect(invocation.env.CI).toBe("true");
-    for (const name of Object.keys(invocation.env)) {
-      expect(name).not.toMatch(/^(?:CLOUDFLARE_|ALCHEMY_|KIT_)/);
-    }
-    expect(invocation.env.HOME).toBe("/home/me");
-    expect(invocation.args).not.toContain("--yes");
-    expect(invocation.args).not.toContain("bootstrap");
-  });
-
-  test("dev takes no arguments and no token, whatever the caller passes", () => {
-    for (const args of [["--yes"], ["--stage", "prod"], ["--env-file", "x"], ["other.run.ts"]]) {
-      expect(() => alchemyInvocation("dev", { env: base, args })).toThrow(/refusing/);
     }
   });
 
@@ -443,7 +411,7 @@ describe("how Alchemy is started", () => {
       ["--stage=--env-file"],
       ["--stage", "prod", "--stage", "pr-1"],
     ];
-    for (const kind of ["plan", "deploy", "dev"]) {
+    for (const kind of ["plan", "deploy"]) {
       for (const args of refused) {
         expect(
           () =>
@@ -475,17 +443,11 @@ describe("how Alchemy is started", () => {
     expect(
       deployWith(token, { args: ["--yes"] }).args.filter((arg) => arg === "--yes"),
     ).toHaveLength(1);
-    // dev never reads the store, so a token changes nothing about it: local stage, no --yes.
-    const dev = alchemyInvocation("dev", { env: base, stateStore: STORE, storeChecked: token });
-    expect(dev.args).toEqual([
-      "exec",
-      "alchemy",
-      "dev",
-      "--stage",
-      LOCAL_STAGE,
-      "--env-file",
-      "/dev/null",
-    ]);
+    // dev mode is refused even with a real token: the kit's dev is `cf dev` with local state.
+    expect(() =>
+      alchemyInvocation("dev", { env: base, stateStore: STORE, storeChecked: token }),
+    ).toThrow(/Alchemy dev mode is not supported; `vp run dev` uses `cf dev` with local state/);
+    expect(() => alchemyInvocation("dev", { env: base })).toThrow(/dev mode is not supported/);
     expect(
       alchemyInvocation("plan", {
         env: base,
@@ -497,9 +459,12 @@ describe("how Alchemy is started", () => {
   });
 
   test("a token is bound to its account, its store and its stage, and lasts ten minutes", async () => {
-    const t0 = 1_000_000;
-    const token = await issue({ now: t0 });
-    const ok = (extra = {}) => deployWith(token, { now: t0 + 60_000, ...extra });
+    // The clock is the test runner's, not an option of alchemyInvocation.
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    const token = await issue({ now: 1_000_000 });
+    vi.setSystemTime(1_000_000 + 60_000);
+    const ok = (extra = {}) => deployWith(token, extra);
     expect(() => ok()).not.toThrow();
     expect(() => ok({ env: { ...base, CLOUDFLARE_ACCOUNT_ID: OTHER_ACCOUNT } })).toThrow(/account/);
     expect(() => ok({ stateStore: { backend: "cloudflare", workerName: "acme-state" } })).toThrow(
@@ -508,9 +473,18 @@ describe("how Alchemy is started", () => {
     expect(() => ok({ stateStore: { backend: "local" } })).toThrow(/store/);
     expect(() => ok({ stateStore: undefined })).toThrow(/stateStore/);
     expect(() => ok({ args: ["--stage", "pr-3"] })).toThrow(/stage/);
-    expect(() => deployWith(token, { now: t0 + 10 * 60_000 })).not.toThrow();
-    expect(() => deployWith(token, { now: t0 + 10 * 60_000 + 1 })).toThrow(/ten minutes/);
-    expect(() => deployWith(token, { now: t0 - 1 })).toThrow(/ten minutes/);
+    vi.setSystemTime(1_000_000 + 10 * 60_000);
+    expect(() => deployWith(token)).not.toThrow();
+    vi.setSystemTime(1_000_000 + 10 * 60_000 + 1);
+    expect(() => deployWith(token)).toThrow(/ten minutes/);
+    vi.setSystemTime(1_000_000 - 1);
+    expect(() => deployWith(token)).toThrow(/ten minutes/);
+  });
+
+  test("alchemyInvocation has no clock option: a caller cannot keep an expired token alive", async () => {
+    const issuedAt = Date.now() - 60 * 60 * 1000;
+    const old = await issue({ now: issuedAt });
+    expect(() => deployWith(old, { now: issuedAt })).toThrow(/ten minutes/);
   });
 
   test("a token for the default store does not open a store of its own, nor the reverse", async () => {
@@ -579,16 +553,14 @@ describe("no path other than state:bootstrap can create the store", () => {
     expect(reaching).toEqual(["state:bootstrap"]);
   });
 
-  test("dev: the dev scripts reach Alchemy only through the local-state invocation", () => {
-    // `alchemy dev` upgrades or creates the store even with CI set (alchemy/src/Cli/exec.ts:78), so
-    // it is started only with local state and no credentials (tested above).
+  test("dev: the local dev scripts never start Alchemy, so they cannot create or upgrade a store", () => {
+    // `alchemy dev` would: it upgrades or creates the store even with CI set (alchemy/src/Cli/exec.ts:78).
+    // The dev kind of alchemyInvocation refuses outright (tested above).
     for (const name of ["dev", "dev:cloudflare"]) {
       expect(scripts[name], name).not.toMatch(/alchemy|state-bootstrap|deploy\.mjs/);
     }
-    // The dev script is the one file that starts it, through alchemyInvocation("dev").
-    const dev = read("dev.mjs");
-    expect(dev.match(/alchemyInvocation\("([a-z]+)"/g)).toEqual(['alchemyInvocation("dev"']);
-    expect(dev).not.toMatch(/["']exec["']\s*,\s*["']alchemy["']/);
+    // Local dev builds its own credential-free command (local-dev.test.mjs); it never calls this one.
+    expect(read("dev.mjs")).not.toContain("alchemyInvocation");
   });
 
   test("plan and deploy reach Alchemy only through alchemyInvocation, never the bootstrap kind", () => {

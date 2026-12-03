@@ -122,33 +122,6 @@ export function serviceYaml(identity: AppIdentity, kitServiceYaml: string): stri
   return header + document.toString().replace(/^(?:#[^\n]*\n)+/, "");
 }
 
-/**
- * `vp run dev` in a generated app: `alchemy dev` on a local stage, with the stack's local state under
- * `.alchemy/` and local emulation of every binding. It is the kit's tooling/kit/dev.mjs without the
- * kit's other scripts: the child gets no Cloudflare, Alchemy or kit variables and an empty `.env`, so
- * it works on a fresh copy with no account and cannot reach one.
- */
-const DEV_SCRIPT = `// \`vp run dev\`: the app on a local URL, with local emulation of D1 and every other binding.
-//
-// It starts \`alchemy dev\` on the local stage. The stack (alchemy.run.ts) keeps Alchemy's state under
-// .alchemy/ whenever ALCHEMY_DEV is set, which \`alchemy dev\` sets itself. The child gets no Cloudflare,
-// Alchemy or kit variables and an empty .env file, so it never reads or creates anything in an account.
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
-
-const folder = fileURLToPath(new URL(".", import.meta.url));
-const environment = Object.fromEntries(
-  Object.entries(process.env).filter(([name]) => !/^(?:CLOUDFLARE_|ALCHEMY_|KIT_)/.test(name)),
-);
-
-const result = spawnSync(
-  "vp",
-  ["exec", "alchemy", "dev", "--stage", "local", "--env-file", "/dev/null"],
-  { cwd: folder, env: { ...environment, CI: "true" }, stdio: "inherit" },
-);
-process.exit(result.status ?? 1);
-`;
-
 const SCRIPTS_WEB = {
   dev: "node dev.mjs",
   test: "vp test run",
@@ -338,7 +311,8 @@ export function buildApp(
   if (identity.kind === "service") {
     text.set("package.json", packageJson(identity, textOf(template, "package.json")));
     text.set(".gitignore", `node_modules\ndist\n${GITIGNORE_BASELINE_STATE}`);
-    text.set("dev.mjs", DEV_SCRIPT);
+    text.set("dev.mjs", textOf(template, "dev.mjs"));
+    text.set("local-dev.mjs", textOf(template, "local-dev.mjs"));
     for (const [path, bytes] of service) text.set(path, decoder.decode(bytes));
     return { text, binary };
   }
@@ -370,7 +344,6 @@ export function buildApp(
       "src/frame-settings.ts",
     ),
   );
-  text.set("dev.mjs", DEV_SCRIPT);
   text.set(
     "worker/types.ts",
     stackPathsOfApp(textOf(template, "worker/types.ts"), "worker/types.ts"),
