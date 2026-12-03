@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -18,6 +19,8 @@ import { defaultKitApp, kitAppText } from "./kit-app.mjs";
 import { buildSnapshot, renderSnapshot, SNAPSHOT_PATH } from "./kit-files.mjs";
 
 export const kitRoot = fileURLToPath(new URL("../../", import.meta.url));
+/** True in the kit itself; an app made from it has no copier.yml. */
+export const inKit = existsSync(join(kitRoot, "copier.yml"));
 export const REPOSITORY = "https://github.com/secretcity/secretcity-dev-kit.git";
 
 let template;

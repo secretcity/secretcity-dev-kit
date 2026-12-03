@@ -16,289 +16,300 @@ import {
   snapshotFreshness,
 } from "./kit-files.mjs";
 import { kitRoot, makeApp } from "./upgrade-fixture.mjs";
+import { inKit } from "./upgrade-fixture.mjs";
 
-const folders = [];
-afterEach(() => {
-  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
-});
-
-/** A tiny kit in a Git repository: enough files for the snapshot, the overlay and the kit modes. */
-function tinyKit({ overlay = false } = {}) {
-  const root = mkdtempSync(join(tmpdir(), "tiny-kit-"));
-  folders.push(root);
-  const put = (path, text) => {
-    execFileSync("mkdir", ["-p", join(root, path, "..")]);
-    writeFileSync(join(root, path), text);
-  };
-  put(
-    "copier.yml",
-    "_exclude:\n  - copier.yml\n  - node_modules\n  - \"{% if forge != 'github' %}.github{% endif %}\"\n  - \"{% if forge != 'gitlab' %}.gitlab-ci.yml{% endif %}\"\n",
-  );
-  put("service.yaml", "id: tiny\nrepository: o/tiny\nforge: github\n");
-  put("package.json", `${JSON.stringify({ name: "tiny", version: "1.0.0" })}\n`);
-  put("AGENTS.md", "# Tiny\n");
-  put("src/a.ts", "export const a = 1;\n");
-  put(".github/ci.yml", "x\n");
-  put(".gitlab-ci.yml", "x\n");
-  put("notes/node_modules/skip.js", "x\n");
-  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
-  return root;
-}
-
-const run = (root, ...argv) => {
-  const out = [];
-  const err = [];
-  const exitCode = runKitFiles({
-    root,
-    argv,
-    write: (line) => out.push(line),
-    warn: (line) => err.push(line),
-  });
-  return { exitCode, out: out.join("\n"), err: err.join("\n") };
-};
-
-describe("the snapshot", () => {
-  test("it holds hashes of normalised text, links, texts for structured files, and the forge files", () => {
-    const root = tinyKit();
-    const snapshot = buildSnapshot(root);
-    expect(Object.keys(snapshot.files)).toEqual([
-      ".github/ci.yml",
-      ".gitlab-ci.yml",
-      "AGENTS.md",
-      "package.json",
-      "service.yaml",
-      "src/a.ts",
-    ]);
-    expect(snapshot.files["AGENTS.md"].text).toBe("# Tiny\n");
-    expect(snapshot.files["src/a.ts"].text).toBeUndefined();
-    expect(snapshot.forgeFiles).toEqual({ github: [".github/"], gitlab: [".gitlab-ci.yml"] });
-    expect(snapshot.kit).toEqual({ repository: "https://github.com/o/tiny.git", version: "1.0.0" });
-    expect(digestOf(Buffer.from("a\r\nb\rc\n"))).toBe(digestOf(Buffer.from("a\nb\nc\n")));
-    expect(digestOf(Buffer.from([0, 13, 10]))).not.toBe(digestOf(Buffer.from([0, 10])));
+// These tests exercise the kit's own files (copier.yml, the snapshot), so they run in the kit and not in an app made from it.
+describe.skipIf(!inKit)("kit tooling", () => {
+  const folders = [];
+  afterEach(() => {
+    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
   });
 
-  test("it is written one entry per line, sorted, and rewriting it changes nothing", () => {
-    const root = tinyKit();
-    expect(run(root).exitCode).toBe(0);
-    const first = readFileSync(join(root, SNAPSHOT_PATH), "utf8");
-    expect(first.endsWith("}\n")).toBe(true);
-    expect(first.split("\n").filter((line) => line.startsWith('    "')).length).toBe(6);
-    expect(run(root).exitCode).toBe(0);
-    expect(readFileSync(join(root, SNAPSHOT_PATH), "utf8")).toBe(first);
-    expect(first).toBe(renderSnapshot(buildSnapshot(root)));
-  });
-
-  test("a stale snapshot fails the kit's check and --check", async () => {
-    const root = tinyKit();
-    run(root);
-    expect(snapshotFreshness(root).stale).toBe(false);
-    writeFileSync(join(root, "src/a.ts"), "export const a = 2;\n");
-    expect(snapshotFreshness(root)).toEqual({ stale: true, differences: 1 });
-    const result = run(root, "--check");
-    expect(result.exitCode).toBe(1);
-    expect(result.err).toContain(
-      "does not describe this tree (1 file(s) differ). Run vp run kit:files and commit the result.",
-    );
-    const kit = await check({ root });
-    expect(kit.exitCode).toBe(1);
-    expect(kit.err).toBe(
-      "kit:upstream-check: tooling/kit/kit-files.json does not describe this tree (1 file(s) differ). Run vp run kit:files and commit the result.",
-    );
-  });
-
-  test("the kit itself passes while its snapshot is current", async () => {
-    const root = tinyKit();
-    run(root);
-    const result = await check({ root });
-    expect(result.exitCode).toBe(0);
-    expect(result.out).toBe(
-      "kit:upstream-check: this is the kit itself (no kit-app.json), and tooling/kit/kit-files.json describes this tree.",
-    );
-  });
-
-  test("a file name outside the path grammar is refused", () => {
-    const root = tinyKit();
-    writeFileSync(join(root, "bad name.txt"), "x");
-    const result = run(root);
-    expect(result.exitCode).toBe(2);
-    expect(result.err).toContain("outside the path grammar");
-  });
-
-  test("in an app it refuses, and says why", () => {
-    const app = makeApp();
-    const result = run(app.root);
-    app.dispose();
-    expect(result.exitCode).toBe(2);
-    expect(result.err).toBe(
-      "kit:files: refused. The snapshot describes the kit an app was copied from; in an app, rewriting it would bless the app's own edits. It changes only with copier update.",
-    );
-  });
-
-  test("an unknown argument exits 2", () => {
-    expect(run(tinyKit(), "--force").exitCode).toBe(2);
-  });
-});
-
-describe("Copier's exclude patterns", () => {
-  test("match the way gitignore-style patterns do", () => {
-    const excluded = makeExcluder(
-      readExcludes(readFileSync(join(kitRoot, "copier.yml"), "utf8")).plain,
-    );
-    for (const path of [
+  /** A tiny kit in a Git repository: enough files for the snapshot, the overlay and the kit modes. */
+  function tinyKit({ overlay = false } = {}) {
+    const root = mkdtempSync(join(tmpdir(), "tiny-kit-"));
+    folders.push(root);
+    const put = (path, text) => {
+      execFileSync("mkdir", ["-p", join(root, path, "..")]);
+      writeFileSync(join(root, path), text);
+    };
+    put(
       "copier.yml",
-      "NOTICE.md",
-      "apps/reference/src/x.ts",
-      "a/node_modules/b.js",
-      "x/dist/y.js",
-      "apps/web/.dev.vars",
-      "kit-overlay.json",
-      ".git/config",
-      "pkg/__pycache__/a.pyc",
-      "~tmp",
-    ]) {
-      expect(excluded(path), path).toBe(true);
-    }
-    for (const path of [
-      "AGENTS.md",
-      "apps/web/src/main.tsx",
-      "docs/dist-notes.md",
-      "packages/ui/src/tokens.css",
-    ]) {
-      expect(excluded(path), path).toBe(false);
-    }
-  });
-});
-
-describe("kit:init's manifest", () => {
-  test("the default manifest lists the frozen paths and values, in the shape the formatter keeps", () => {
-    const text = kitAppText(
-      defaultKitApp({ repository: "https://github.com/o/r.git", tag: "v2.0.0" }),
+      "_exclude:\n  - copier.yml\n  - node_modules\n  - \"{% if forge != 'github' %}.github{% endif %}\"\n  - \"{% if forge != 'gitlab' %}.gitlab-ci.yml{% endif %}\"\n",
     );
-    expect(JSON.parse(text).paths).toHaveLength(11);
-    expect(text).toContain('"package.json": ["name", "version"]');
-    expect(text.endsWith("}\n")).toBe(true);
-  });
+    put("service.yaml", "id: tiny\nrepository: o/tiny\nforge: github\n");
+    put("package.json", `${JSON.stringify({ name: "tiny", version: "1.0.0" })}\n`);
+    put("AGENTS.md", "# Tiny\n");
+    put("src/a.ts", "export const a = 1;\n");
+    put(".github/ci.yml", "x\n");
+    put(".gitlab-ci.yml", "x\n");
+    put("notes/node_modules/skip.js", "x\n");
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
+    return root;
+  }
 
-  test("the kit's address is normalised, and a local path or a credential is never recorded", () => {
-    expect(normaliseSource("gh:o/r")).toBe("https://github.com/o/r.git");
-    expect(normaliseSource("gl:team/sub/r")).toBe("https://gitlab.com/team/sub/r.git");
-    expect(normaliseSource("git@host.example:o/r.git")).toBe("https://host.example/o/r.git");
-    expect(normaliseSource("https://github.com/o/r")).toBe("https://github.com/o/r.git");
-    expect(normaliseSource("/Users/me/kit")).toBeUndefined();
-    expect(normaliseSource("https://user:token@github.com/o/r.git")).toBeUndefined();
-    const snapshot = { kit: { repository: "https://github.com/o/kit.git", version: "2.0.0" } };
-    expect(
-      kitSource({ answers: { _src_path: "/Users/me/kit", _commit: "abc1234" }, snapshot }),
-    ).toMatchObject({
-      repository: "https://github.com/o/kit.git",
-      tag: "v2.0.0",
+  const run = (root, ...argv) => {
+    const out = [];
+    const err = [];
+    const exitCode = runKitFiles({
+      root,
+      argv,
+      write: (line) => out.push(line),
+      warn: (line) => err.push(line),
     });
-    expect(
-      kitSource({ answers: { _src_path: "gh:o/r", _commit: "v2.1.0" }, snapshot }),
-    ).toMatchObject({
-      repository: "https://github.com/o/r.git",
-      tag: "v2.1.0",
-    });
-  });
-});
+    return { exitCode, out: out.join("\n"), err: err.join("\n") };
+  };
 
-describe("an overlay", () => {
-  function overlayRepo() {
-    const root = tinyKit();
-    run(root);
-    writeFileSync(
-      join(root, "kit-overlay.json"),
-      JSON.stringify({
-        core: { tag: "v1.0.0" },
-        paths: ["AGENTS.overlay.md"],
-        values: {},
-        forbidden: [],
-      }),
-    );
-    run(root);
-    const git = (...args) =>
-      execFileSync(
-        "git",
-        [
-          "-c",
-          "user.name=t",
-          "-c",
-          "user.email=t@example.test",
-          "-c",
-          "commit.gpgsign=false",
-          ...args,
-        ],
-        { cwd: root, stdio: "ignore" },
+  describe("the snapshot", () => {
+    test("it holds hashes of normalised text, links, texts for structured files, and the forge files", () => {
+      const root = tinyKit();
+      const snapshot = buildSnapshot(root);
+      expect(Object.keys(snapshot.files)).toEqual([
+        ".github/ci.yml",
+        ".gitlab-ci.yml",
+        "AGENTS.md",
+        "package.json",
+        "service.yaml",
+        "src/a.ts",
+      ]);
+      expect(snapshot.files["AGENTS.md"].text).toBe("# Tiny\n");
+      expect(snapshot.files["src/a.ts"].text).toBeUndefined();
+      expect(snapshot.forgeFiles).toEqual({ github: [".github/"], gitlab: [".gitlab-ci.yml"] });
+      expect(snapshot.kit).toEqual({
+        repository: "https://github.com/o/tiny.git",
+        version: "1.0.0",
+      });
+      expect(digestOf(Buffer.from("a\r\nb\rc\n"))).toBe(digestOf(Buffer.from("a\nb\nc\n")));
+      expect(digestOf(Buffer.from([0, 13, 10]))).not.toBe(digestOf(Buffer.from([0, 10])));
+    });
+
+    test("it is written one entry per line, sorted, and rewriting it changes nothing", () => {
+      const root = tinyKit();
+      expect(run(root).exitCode).toBe(0);
+      const first = readFileSync(join(root, SNAPSHOT_PATH), "utf8");
+      expect(first.endsWith("}\n")).toBe(true);
+      expect(first.split("\n").filter((line) => line.startsWith('    "')).length).toBe(6);
+      expect(run(root).exitCode).toBe(0);
+      expect(readFileSync(join(root, SNAPSHOT_PATH), "utf8")).toBe(first);
+      expect(first).toBe(renderSnapshot(buildSnapshot(root)));
+    });
+
+    test("a stale snapshot fails the kit's check and --check", async () => {
+      const root = tinyKit();
+      run(root);
+      expect(snapshotFreshness(root).stale).toBe(false);
+      writeFileSync(join(root, "src/a.ts"), "export const a = 2;\n");
+      expect(snapshotFreshness(root)).toEqual({ stale: true, differences: 1 });
+      const result = run(root, "--check");
+      expect(result.exitCode).toBe(1);
+      expect(result.err).toContain(
+        "does not describe this tree (1 file(s) differ). Run vp run kit:files and commit the result.",
       );
-    git("add", "-A");
-    git("commit", "-q", "-m", "kit");
-    git("tag", "-a", "v1.0.0", "-m", "release");
-    return { root, git };
-  }
+      const kit = await check({ root });
+      expect(kit.exitCode).toBe(1);
+      expect(kit.err).toBe(
+        "kit:upstream-check: tooling/kit/kit-files.json does not describe this tree (1 file(s) differ). Run vp run kit:files and commit the result.",
+      );
+    });
 
-  test("passes unchanged, and fails on a changed kit file", async () => {
-    const { root } = overlayRepo();
-    const first = await check({ root });
-    expect(first.err).toBe("");
-    expect(first.exitCode).toBe(0);
-    writeFileSync(join(root, "AGENTS.overlay.md"), "mine\n");
-    run(root); // the overlay's snapshot describes its own files too
-    expect((await check({ root })).exitCode).toBe(0);
-    writeFileSync(join(root, "src/a.ts"), "export const a = 9;\n");
-    run(root);
-    const result = await check({ root }, ["--json"]);
-    expect(result.exitCode).toBe(1);
-    expect(JSON.parse(result.out)).toMatchObject({ mode: "overlay", state: "overlay", kit: null });
-    expect(JSON.parse(result.out).findings[0]).toMatchObject({
-      path: "src/a.ts",
-      code: "overlay-file-changed",
+    test("the kit itself passes while its snapshot is current", async () => {
+      const root = tinyKit();
+      run(root);
+      const result = await check({ root });
+      expect(result.exitCode).toBe(0);
+      expect(result.out).toBe(
+        "kit:upstream-check: this is the kit itself (no kit-app.json), and tooling/kit/kit-files.json describes this tree.",
+      );
+    });
+
+    test("a file name outside the path grammar is refused", () => {
+      const root = tinyKit();
+      writeFileSync(join(root, "bad name.txt"), "x");
+      const result = run(root);
+      expect(result.exitCode).toBe(2);
+      expect(result.err).toContain("outside the path grammar");
+    });
+
+    test("in an app it refuses, and says why", () => {
+      const app = makeApp();
+      const result = run(app.root);
+      app.dispose();
+      expect(result.exitCode).toBe(2);
+      expect(result.err).toBe(
+        "kit:files: refused. The snapshot describes the kit an app was copied from; in an app, rewriting it would bless the app's own edits. It changes only with copier update.",
+      );
+    });
+
+    test("an unknown argument exits 2", () => {
+      expect(run(tinyKit(), "--force").exitCode).toBe(2);
     });
   });
 
-  test("a tag that is not in the clone is exit 2, and a stale snapshot fails", async () => {
-    const { root } = overlayRepo();
-    writeFileSync(
-      join(root, "kit-overlay.json"),
-      JSON.stringify({ core: { tag: "v9.9.9" }, paths: [], values: {} }),
-    );
-    expect((await check({ root })).exitCode).toBe(2);
-    writeFileSync(
-      join(root, "kit-overlay.json"),
-      JSON.stringify({ core: { tag: "v1.0.0" }, paths: ["AGENTS.overlay.md"], values: {} }),
-    );
-    writeFileSync(join(root, "AGENTS.overlay.md"), "mine\n");
-    expect((await check({ root })).exitCode).toBe(1);
+  describe("Copier's exclude patterns", () => {
+    test("match the way gitignore-style patterns do", () => {
+      const excluded = makeExcluder(
+        readExcludes(readFileSync(join(kitRoot, "copier.yml"), "utf8")).plain,
+      );
+      for (const path of [
+        "copier.yml",
+        "NOTICE.md",
+        "apps/reference/src/x.ts",
+        "a/node_modules/b.js",
+        "x/dist/y.js",
+        "apps/web/.dev.vars",
+        "kit-overlay.json",
+        ".git/config",
+        "pkg/__pycache__/a.pyc",
+        "~tmp",
+      ]) {
+        expect(excluded(path), path).toBe(true);
+      }
+      for (const path of [
+        "AGENTS.md",
+        "apps/web/src/main.tsx",
+        "docs/dist-notes.md",
+        "packages/ui/src/tokens.css",
+      ]) {
+        expect(excluded(path), path).toBe(false);
+      }
+    });
   });
 
-  test("kit:overlay-check and kit:upstream-check run the same file", () => {
-    const scripts = JSON.parse(readFileSync(join(kitRoot, "package.json"), "utf8")).scripts;
-    expect(scripts["kit:overlay-check"]).toBe(scripts["kit:upstream-check"]);
-    expect(scripts["kit:upstream-check"]).toBe("node tooling/kit/check-upstream.mjs");
-    expect(scripts.ready).toContain("vp run kit:upstream-check");
-    expect(scripts.ready).not.toContain("kit:overlay-check");
+  describe("kit:init's manifest", () => {
+    test("the default manifest lists the frozen paths and values, in the shape the formatter keeps", () => {
+      const text = kitAppText(
+        defaultKitApp({ repository: "https://github.com/o/r.git", tag: "v2.0.0" }),
+      );
+      expect(JSON.parse(text).paths).toHaveLength(11);
+      expect(text).toContain('"package.json": ["name", "version"]');
+      expect(text.endsWith("}\n")).toBe(true);
+    });
+
+    test("the kit's address is normalised, and a local path or a credential is never recorded", () => {
+      expect(normaliseSource("gh:o/r")).toBe("https://github.com/o/r.git");
+      expect(normaliseSource("gl:team/sub/r")).toBe("https://gitlab.com/team/sub/r.git");
+      expect(normaliseSource("git@host.example:o/r.git")).toBe("https://host.example/o/r.git");
+      expect(normaliseSource("https://github.com/o/r")).toBe("https://github.com/o/r.git");
+      expect(normaliseSource("/Users/me/kit")).toBeUndefined();
+      expect(normaliseSource("https://user:token@github.com/o/r.git")).toBeUndefined();
+      const snapshot = { kit: { repository: "https://github.com/o/kit.git", version: "2.0.0" } };
+      expect(
+        kitSource({ answers: { _src_path: "/Users/me/kit", _commit: "abc1234" }, snapshot }),
+      ).toMatchObject({
+        repository: "https://github.com/o/kit.git",
+        tag: "v2.0.0",
+      });
+      expect(
+        kitSource({ answers: { _src_path: "gh:o/r", _commit: "v2.1.0" }, snapshot }),
+      ).toMatchObject({
+        repository: "https://github.com/o/r.git",
+        tag: "v2.1.0",
+      });
+    });
   });
-});
 
-test("kit:files, kit:init and the check never touch the rule block", () => {
-  const sources = ["kit-files.mjs", "init-app.mjs", "check-upstream.mjs"].map((file) =>
-    readFileSync(join(kitRoot, "tooling/kit", file), "utf8"),
-  );
-  for (const source of sources) expect(source).not.toMatch(/writeFileSync\([^)]*AGENTS\.md/);
-});
+  describe("an overlay", () => {
+    function overlayRepo() {
+      const root = tinyKit();
+      run(root);
+      writeFileSync(
+        join(root, "kit-overlay.json"),
+        JSON.stringify({
+          core: { tag: "v1.0.0" },
+          paths: ["AGENTS.overlay.md"],
+          values: {},
+          forbidden: [],
+        }),
+      );
+      run(root);
+      const git = (...args) =>
+        execFileSync(
+          "git",
+          [
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.test",
+            "-c",
+            "commit.gpgsign=false",
+            ...args,
+          ],
+          { cwd: root, stdio: "ignore" },
+        );
+      git("add", "-A");
+      git("commit", "-q", "-m", "kit");
+      git("tag", "-a", "v1.0.0", "-m", "release");
+      return { root, git };
+    }
 
-test("the kit's own snapshot describes this tree (run vp run kit:files when it fails)", () => {
-  expect(snapshotFreshness(kitRoot)).toEqual({ stale: false, differences: 0 });
-});
+    test("passes unchanged, and fails on a changed kit file", async () => {
+      const { root } = overlayRepo();
+      const first = await check({ root });
+      expect(first.err).toBe("");
+      expect(first.exitCode).toBe(0);
+      writeFileSync(join(root, "AGENTS.overlay.md"), "mine\n");
+      run(root); // the overlay's snapshot describes its own files too
+      expect((await check({ root })).exitCode).toBe(0);
+      writeFileSync(join(root, "src/a.ts"), "export const a = 9;\n");
+      run(root);
+      const result = await check({ root }, ["--json"]);
+      expect(result.exitCode).toBe(1);
+      expect(JSON.parse(result.out)).toMatchObject({
+        mode: "overlay",
+        state: "overlay",
+        kit: null,
+      });
+      expect(JSON.parse(result.out).findings[0]).toMatchObject({
+        path: "src/a.ts",
+        code: "overlay-file-changed",
+      });
+    });
 
-test("every file in the app's generated list is held by a ready step", () => {
-  const ready = JSON.parse(readFileSync(join(kitRoot, "package.json"), "utf8")).scripts.ready;
-  for (const step of [
-    "tokens:check",
-    "brand:check",
-    "frame:check",
-    "create-app:check-template",
-    "kit:upstream-check",
-  ]) {
-    expect(ready).toContain(step);
-  }
+    test("a tag that is not in the clone is exit 2, and a stale snapshot fails", async () => {
+      const { root } = overlayRepo();
+      writeFileSync(
+        join(root, "kit-overlay.json"),
+        JSON.stringify({ core: { tag: "v9.9.9" }, paths: [], values: {} }),
+      );
+      expect((await check({ root })).exitCode).toBe(2);
+      writeFileSync(
+        join(root, "kit-overlay.json"),
+        JSON.stringify({ core: { tag: "v1.0.0" }, paths: ["AGENTS.overlay.md"], values: {} }),
+      );
+      writeFileSync(join(root, "AGENTS.overlay.md"), "mine\n");
+      expect((await check({ root })).exitCode).toBe(1);
+    });
+
+    test("kit:overlay-check and kit:upstream-check run the same file", () => {
+      const scripts = JSON.parse(readFileSync(join(kitRoot, "package.json"), "utf8")).scripts;
+      expect(scripts["kit:overlay-check"]).toBe(scripts["kit:upstream-check"]);
+      expect(scripts["kit:upstream-check"]).toBe("node tooling/kit/check-upstream.mjs");
+      expect(scripts.ready).toContain("vp run kit:upstream-check");
+      expect(scripts.ready).not.toContain("kit:overlay-check");
+    });
+  });
+
+  test("kit:files, kit:init and the check never touch the rule block", () => {
+    const sources = ["kit-files.mjs", "init-app.mjs", "check-upstream.mjs"].map((file) =>
+      readFileSync(join(kitRoot, "tooling/kit", file), "utf8"),
+    );
+    for (const source of sources) expect(source).not.toMatch(/writeFileSync\([^)]*AGENTS\.md/);
+  });
+
+  test("the kit's own snapshot describes this tree (run vp run kit:files when it fails)", () => {
+    expect(snapshotFreshness(kitRoot)).toEqual({ stale: false, differences: 0 });
+  });
+
+  test("every file in the app's generated list is held by a ready step", () => {
+    const ready = JSON.parse(readFileSync(join(kitRoot, "package.json"), "utf8")).scripts.ready;
+    for (const step of [
+      "tokens:check",
+      "brand:check",
+      "frame:check",
+      "create-app:check-template",
+      "kit:upstream-check",
+    ]) {
+      expect(ready).toContain(step);
+    }
+  });
 });
