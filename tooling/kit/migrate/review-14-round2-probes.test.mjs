@@ -401,3 +401,133 @@ describe("B4: an interrupted update", () => {
     expect(read(app, "infra/app.ts")).toBe("return Effect.succeed({ env: {} });\n");
   });
 });
+
+// Review 14 round 4: a declaration with options is refused; the person follows the printed steps to the end,
+// writes infra/app.ts by hand as the message says, and the first 2.0 plan must touch nothing.
+describe("round 4: the hand steps of the options refusal, through to Plan.make", () => {
+  const UPLOADS_BINDING = BINDINGS.slice(0, BINDINGS.indexOf("      JOBS:"));
+  const hinted = (both) =>
+    LITERAL.replace(
+      'name: "chores-uploads-production",',
+      'name: "chores-uploads-production",\n      locationHint: "weur",',
+    ).replace(
+      'name: "chores-uploads-preview",',
+      both
+        ? 'name: "chores-uploads-preview",\n      locationHint: "weur",'
+        : 'name: "chores-uploads-preview",',
+    );
+  const declarationOf = (text, id) => {
+    const start = text.indexOf(`    const ${id[0].toLowerCase()}${id.slice(1)} = yield*`);
+    return text.slice(start, text.indexOf("    });\n", start) + "    });\n".length);
+  };
+  /** The printed steps: delete the binding and the declaration(s), commit, update; then write infra/app.ts by hand. */
+  function followSteps(app, both, carryTwin) {
+    const original = read(app, "alchemy.run.ts");
+    const production = declarationOf(original, "UploadsProduction");
+    const preview = declarationOf(original, "UploadsPreview");
+    put(
+      app,
+      "apps/web/cloudflare.config.ts",
+      read(app, "apps/web/cloudflare.config.ts").replace(UPLOADS_BINDING, ""),
+    );
+    let stripped = original.replace(production, "");
+    if (both) stripped = stripped.replace(preview, "");
+    put(app, "alchemy.run.ts", stripped);
+    git(app, "add", "-A");
+    git(app, "commit", "-q", "-m", "carry UPLOADS by hand, as the refusal says");
+    const second = before({ app, kit, ...quiet() });
+    const hint = 'locationHint: "weur", ';
+    const byHand = [
+      '    const uploads = yield* Cloudflare.R2.Bucket("UploadsProduction", {',
+      `      name: "chores-uploads-production", ${hint}`,
+      "    }).pipe(Alchemy.RemovalPolicy.retain(context.isProduction));",
+      ...(carryTwin
+        ? [
+            "    if (context.isProduction) {",
+            '      yield* Cloudflare.R2.Bucket("UploadsPreview", {',
+            `        name: "chores-uploads-preview", ${both ? hint : ""}`,
+            "      }).pipe(Alchemy.RemovalPolicy.retain());",
+            "    }",
+          ]
+        : []),
+    ].join("\n");
+    const stash = read(app, STASH_PATH);
+    const infra = stash
+      .replace("    return {", `${byHand}\n    return {`)
+      .replace(/env: \{ /, "env: { UPLOADS: uploads, ");
+    return { second, infra };
+  }
+  const seedWith = (both) => {
+    const seed = state12({ locationHint: "weur" });
+    if (both) seed.app.prod.UploadsPreview.props.locationHint = "weur";
+    return seed;
+  };
+
+  for (const both of [false, true]) {
+    const label = both ? "both twins hinted" : "production hinted only";
+    test(`${label}: refused, each message right for its twin`, () => {
+      const app = makeApp(hinted(both));
+      const { out, ...io } = quiet();
+      expect(before({ app, kit, ...io })).toBe(1);
+      const text = out.join("\n");
+      expect(text).toContain("Its 1.x Preview twin UploadsPreview is declared too");
+      const previewMessage = text
+        .split("\n- ")
+        .find((m) => m.includes("its declaration UploadsPreview"));
+      if (both) {
+        expect(previewMessage).toContain("must never be returned in `env`");
+        expect(previewMessage).not.toContain("return it in `env` as UPLOADS");
+      } else expect(previewMessage).toBeUndefined();
+      expect(tree(app)).toBe("");
+    });
+
+    test(`${label}: the steps followed to the end plan no delete, replace, adopt or create`, async () => {
+      const app = makeApp(hinted(both));
+      before({ app, kit, ...quiet() });
+      git(app, "checkout", "-q", "--", ".");
+      const { second, infra } = followSteps(app, both, true);
+      expect(second).toBe(0);
+      expect(harmful(await planFirst20(infra, seedWith(both)))).toEqual([]);
+    });
+
+    test(`${label}: control, without the twin the plan deletes UploadsPreview`, async () => {
+      const app = makeApp(hinted(both));
+      const { infra } = followSteps(app, both, false);
+      expect((await planFirst20(infra, seedWith(both))).UploadsPreview).toBe("delete");
+    });
+  }
+});
+const tree = (app) => git(app, "status", "--porcelain=v1", "-uall");
+
+describe("round 4: a declaration with a chained .pipe(...)", () => {
+  test("the comment and the guide say it is not listed and is refused; what does the code do?", () => {
+    const app = makeApp(
+      LITERAL.replace(
+        'name: "chores-uploads-production",\n    });',
+        'name: "chores-uploads-production",\n    }).pipe(Alchemy.RemovalPolicy.retain());',
+      ),
+    );
+    expect(read(app, "alchemy.run.ts")).toContain("}).pipe(Alchemy.RemovalPolicy.retain());");
+    const { out, ...io } = quiet();
+    const code = before({ app, kit, ...io });
+    // As documented (config-conversion.mjs:455-456, docs/migrating-to-2.md:32): refused, nothing changed.
+    expect({ code, tree: tree(app) }).toEqual({ code: 1, tree: "" });
+  });
+});
+
+describe("round 4: what a chained .pipe(...) declaration actually gets", () => {
+  test("it keeps every stack id and saves the author's alchemy.run.ts (the outcome is safe)", async () => {
+    const app = makeApp(
+      LITERAL.replace(
+        'name: "chores-uploads-production",\n    });',
+        'name: "chores-uploads-production",\n    }).pipe(Alchemy.RemovalPolicy.retain());',
+      ),
+    );
+    expect(before({ app, kit, ...quiet() })).toBe(0);
+    expect(ids(read(app, STASH_PATH))).toEqual(ALL);
+    expect(read(app, "docs/app/migration-2-0/alchemy.run.ts.1x.txt")).toContain(
+      ".pipe(Alchemy.RemovalPolicy.retain())",
+    );
+    expect(harmful(await planFirst20(read(app, STASH_PATH), state12()))).toEqual([]);
+  });
+});
