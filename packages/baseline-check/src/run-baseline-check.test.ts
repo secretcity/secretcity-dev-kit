@@ -855,6 +855,18 @@ describe("Worker conventions (BL-501 to BL-505)", () => {
     expect(found[0]?.line).toBe(5);
   });
 
+  test("BL-504 reports a backslash-continued command on its own line, not an earlier step with the same first word", () => {
+    const project = freshFixture();
+    project.writeFile(
+      ".github/workflows/ci.yml",
+      "jobs:\n  ready:\n    steps:\n      - run: wrangler --version\n      - run: |\n          npx wrangler \\\n            deploy\n",
+    );
+    const found = check(project).findings.filter((f) => f.ruleId === "BL-504");
+    expect(found.map((f) => [f.message, f.line])).toEqual([
+      ['A workflow runs "wrangler deploy".', 6],
+    ]);
+  });
+
   test("BL-505 requires a same-origin CSP", () => {
     const project = freshFixture();
     project.replaceInFile(

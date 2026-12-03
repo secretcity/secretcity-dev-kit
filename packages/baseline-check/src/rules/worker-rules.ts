@@ -111,13 +111,24 @@ function lineOfStep(raw: string, command: string): number | undefined {
   // The step's own line, not a comment and not another step's trailing comment.
   const real = lines.findIndex((line) => !/^[ \t]*#/.test(line) && holds(line, pattern));
   if (real >= 0) return real + 1;
-  // A command continued over a backslash: its first word is on the step's line.
-  const started = lines.findIndex(
-    (line) =>
-      !/^[ \t]*#/.test(line) &&
-      holds(line, new RegExp(first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))),
-  );
-  if (started >= 0) return started + 1;
+  // A command continued over a backslash: the line that starts it ends in a backslash, and the lines
+  // it continues over, joined, hold the whole command. An earlier line that only has the first
+  // word (`wrangler --version`) is never the step.
+  const firstWord = new RegExp(first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    if (/^[ \t]*#/.test(line) || !firstWord.test(line)) continue;
+    let joined = "";
+    let cursor = index;
+    while (cursor < lines.length && /\\\s*$/.test(lines[cursor] ?? "")) {
+      joined += `${(lines[cursor] ?? "").replace(/\\\s*$/, " ")}`;
+      cursor += 1;
+    }
+    if (cursor > index) {
+      joined += lines[cursor] ?? "";
+      if (pattern.test(joined)) return index + 1;
+    }
+  }
   const any = lines.findIndex((line) => pattern.test(line));
   return any >= 0 ? any + 1 : undefined;
 }
