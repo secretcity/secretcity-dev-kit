@@ -105,6 +105,18 @@ export function evaluateStack(stackFile: string): StackEvaluation {
     const workers = (Array.isArray(stage.workers) ? stage.workers : [])
       .map(recordOf)
       .filter((item): item is JsonRecord => item !== undefined);
+    // Only one Worker may carry a kit id. Alchemy registers the kit's Worker first and hands a later
+    // declaration with the same id the kit's Worker back, dropping its props: the kit's Worker is
+    // what deploys, but the first one recorded here would be the other.
+    const kitWorkers = workers.filter((candidate) =>
+      KIT_WORKER_IDS.some((id) => candidate.id === id),
+    );
+    if (kitWorkers.length > 1) {
+      return {
+        ok: false,
+        error: `the ${label} stage declares ${kitWorkers.length} Workers with a kit id (${KIT_WORKER_IDS.join(" or ")}); only the kit's Worker may carry one, so name the others differently`,
+      };
+    }
     // The kit's own Worker, by id. An extra Worker from infra/app.ts is recorded before it (that
     // file runs inside the Worker's program), so the first one recorded is not the kit's.
     const worker =
@@ -125,12 +137,19 @@ export function evaluateStack(stackFile: string): StackEvaluation {
         id: candidate.id,
         name: candidate.name,
       }));
-    normalised[label] = normaliseStackWorker(worker, dirname(stackFile), [
-      ...(Array.isArray(stage.resources)
-        ? stage.resources.filter((item): item is JsonRecord => recordOf(item) !== undefined)
-        : []),
-      ...otherWorkers,
-    ]);
+    normalised[label] = {
+      ...normaliseStackWorker(worker, dirname(stackFile), [
+        ...(Array.isArray(stage.resources)
+          ? stage.resources.filter((item): item is JsonRecord => recordOf(item) !== undefined)
+          : []),
+        ...otherWorkers,
+      ]),
+      // Each extra Worker's own bindings, normalised like the kit Worker's, so the rules judge
+      // what it binds (D1, R2, KV, Queues, Durable Objects) as well as its name.
+      extraWorkers: workers
+        .filter((candidate) => candidate !== worker)
+        .map((candidate) => normaliseStackWorker(candidate, dirname(stackFile), [])),
+    };
   }
   const { production, preview, previewSecond } = normalised;
   return production && preview && previewSecond

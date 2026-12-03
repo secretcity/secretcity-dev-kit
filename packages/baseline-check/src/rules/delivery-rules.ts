@@ -284,19 +284,29 @@ interface IdentifiedResource {
   readonly identity: string;
 }
 
-/** The ids and names of the resources a Worker binds, to compare production with a Preview. */
-function resourceIdentities(scope: Record<string, unknown> | undefined): IdentifiedResource[] {
+/**
+ * A stage's kit Worker followed by every extra Worker the stack declares (infra/app.ts can add
+ * them), each normalised the same way, so a rule judges what all of them bind.
+ */
+function workersOf(stage: Record<string, unknown> | undefined): Record<string, unknown>[] {
+  return stage === undefined ? [] : [stage, ...listOf(stage.extraWorkers)];
+}
+
+/** The ids and names of the resources a stage's Workers bind, to compare production with a Preview. */
+function resourceIdentities(stage: Record<string, unknown> | undefined): IdentifiedResource[] {
   const identities: IdentifiedResource[] = [];
   const add = (kind: string, value: unknown) => {
     if (typeof value === "string" && value !== "") identities.push({ kind, identity: value });
   };
-  for (const database of listOf(scope?.d1_databases)) {
-    add("D1 database id", database.database_id);
-    add("D1 database", database.database_name);
+  for (const scope of workersOf(stage)) {
+    for (const database of listOf(scope.d1_databases)) {
+      add("D1 database id", database.database_id);
+      add("D1 database", database.database_name);
+    }
+    for (const bucket of listOf(scope.r2_buckets)) add("R2 bucket", bucket.bucket_name);
+    for (const namespace of listOf(scope.kv_namespaces)) add("KV namespace id", namespace.id);
+    for (const producer of listOf(recordOf(scope.queues)?.producers)) add("Queue", producer.queue);
   }
-  for (const bucket of listOf(scope?.r2_buckets)) add("R2 bucket", bucket.bucket_name);
-  for (const namespace of listOf(scope?.kv_namespaces)) add("KV namespace id", namespace.id);
-  for (const producer of listOf(recordOf(scope?.queues)?.producers)) add("Queue", producer.queue);
   return identities;
 }
 
@@ -365,11 +375,14 @@ const previewIsolated: StaticRule = {
           .map((entry) => ({ what, name: String(entry[key]) }));
       const named = [
         ...(typeof stageScope.name === "string" ? [{ what: "Worker", name: stageScope.name }] : []),
-        // A resource the Worker binds is created when the Worker is, though the stack never yields it.
-        ...bound(stageScope.d1_databases, "D1.Database", "database_name"),
-        ...bound(stageScope.r2_buckets, "R2.Bucket", "bucket_name"),
-        ...bound(stageScope.kv_namespaces, "KV.Namespace", "title"),
-        ...bound(recordOf(stageScope.queues)?.producers, "Queue", "queue"),
+        // A resource a Worker binds is created when the Worker is, though the stack never yields it.
+        // Every Worker of the stage counts, the extra ones too.
+        ...workersOf(stageScope).flatMap((worker) => [
+          ...bound(worker.d1_databases, "D1.Database", "database_name"),
+          ...bound(worker.r2_buckets, "R2.Bucket", "bucket_name"),
+          ...bound(worker.kv_namespaces, "KV.Namespace", "title"),
+          ...bound(recordOf(worker.queues)?.producers, "Queue", "queue"),
+        ]),
         ...listOf(stageScope.declared).flatMap((item) =>
           typeof item.name === "string"
             ? [
@@ -621,7 +634,7 @@ const reservedStateNames: StaticRule = {
         return record === undefined ? [] : [record];
       },
     );
-    for (const scope of [production, preview, ...previewStages]) {
+    for (const scope of [production, preview, ...previewStages].flatMap(workersOf)) {
       const names: { what: string; name: unknown }[] = [
         { what: "Worker", name: scope.name },
         ...listOf(scope.declared).map((item) => ({
@@ -638,10 +651,10 @@ const reservedStateNames: StaticRule = {
         })),
       ];
       for (const { what, name } of names) {
-        if (typeof name !== "string" || !reserved.has(name) || seen.has(`${what}:${name}`)) {
+        if (typeof name !== "string" || !reserved.has(name) || seen.has(name)) {
           continue;
         }
-        seen.add(`${what}:${name}`);
+        seen.add(name);
         found.push(
           finding(
             "BL-709",
@@ -721,7 +734,8 @@ const previewOwnsDurableObjects: StaticRule = {
     const preview = recordOf(config.data?.previews);
     if (typeof ownName !== "string" || preview === undefined) return [];
     const severity = claimsBaselineAtLeast050(project) ? "error" : "warn";
-    return listOf(preview.durable_objects)
+    return workersOf(preview)
+      .flatMap((scope) => listOf(scope.durable_objects))
       .filter((binding) => binding.worker === ownName)
       .map((binding) =>
         finding(
