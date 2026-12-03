@@ -318,7 +318,7 @@ describe("the note about the person's own checkout", () => {
 void mkdirSync;
 
 describe("the clean git environment", () => {
-  test("drops every GIT_ variable but the ones the guard sets, and points XDG_CONFIG_HOME at nothing", () => {
+  test("drops every GIT_ variable but the ones the guard sets, and keeps the person's XDG_CONFIG_HOME", () => {
     const cleaned = cleanGitEnvironment({
       PATH: "/usr/bin",
       HOME: "/home/x",
@@ -341,9 +341,23 @@ describe("the clean git environment", () => {
       "GIT_TERMINAL_PROMPT",
     ]);
     expect(cleaned).not.toHaveProperty("SSH_ASKPASS");
-    expect(cleaned.XDG_CONFIG_HOME).toBe("/dev/null");
+    expect(cleaned.XDG_CONFIG_HOME).toBe("/home/x/.config");
     expect(cleaned.HOME).toBe("/home/x");
   });
+
+  const hasGh = spawnSync("gh", ["--version"], { encoding: "utf8" }).status === 0;
+  test.skipIf(!hasGh)(
+    "the real gh can load its configuration in the guard's git environment",
+    () => {
+      // Asks gh for a configuration value only; never for a credential.
+      const result = spawnSync("gh", ["config", "get", "git_protocol"], {
+        env: cleanGitEnvironment(process.env),
+        encoding: "utf8",
+      });
+      expect(result.status).toBe(0);
+      expect(result.stdout.trim()).toMatch(/^(https|ssh)$/);
+    },
+  );
 
   test("a global attributes file in XDG_CONFIG_HOME, and core.attributesFile, do not reach the clone", () => {
     const r = remoteAndPerson();

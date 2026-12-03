@@ -132,7 +132,7 @@ async function preflight(ctx, { inClone }) {
  * Runs the apply: the part that talks to the person. It checks the account, the store and the
  * record of the repository, makes a fresh clone of the recorded remote at the tip of the branch,
  * installs from the frozen lockfile there, and runs the engine from that clone in a fresh process
- * (`ctx.runEngine`, which runs `runApplyEngine` there). The person's checkout is not run or read.
+ * (`ctx.runEngine`, which runs `runApplyEngine` there). The checkout's guard half, `vp` and `node_modules` are trusted; its state is not used.
  * Resolves the exit code; a Stop or Usage thrown here is the caller's to print.
  */
 export async function runApply(argv, ctx) {
@@ -163,12 +163,14 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
   let signals = 0;
   const onSignal = (name) => () => {
     signals += 1;
-    if (signals > 1) ctx.exitNow(name === "SIGINT" ? 130 : 143);
+    if (signals > 1) ctx.exitNow(name === "SIGINT" ? 130 : name === "SIGHUP" ? 129 : 143);
     else controller.abort();
   };
   const handlers = [
     ["SIGINT", onSignal("SIGINT")],
     ["SIGTERM", onSignal("SIGTERM")],
+    // A closed terminal: the same as Ctrl-C, so the lock is released in the `finally` below.
+    ["SIGHUP", onSignal("SIGHUP")],
   ];
   for (const [name, handler] of handlers) ctx.signals.on(name, handler);
 

@@ -101,6 +101,7 @@ test("plan-engine and drift-engine refuse in a shell too", () => {
 test("when the parent goes away every waiting question is rejected, and so is a pending start", async () => {
   const { EventEmitter } = await import("node:events");
   const proc = new EventEmitter();
+  proc.connected = true;
   proc.send = () => {};
   const channel = childChannel(proc);
   const waiting = channel.ask("\nType the stage name (prod): ");

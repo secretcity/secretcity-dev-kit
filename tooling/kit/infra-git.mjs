@@ -1,11 +1,13 @@
 // How `infra:plan` and `infra:apply` get the code they run: a fresh clone of the recorded remote at
 // the fetched branch tip, in a new temporary folder (docs/design/guarded-apply.md, "A fresh clone").
-// The person's working copy is not asked to be clean and is not trusted: nothing in it is run, read
-// as configuration or compared. Only the clone is.
+// The person's working copy is not asked to be clean, and its state (git configuration, index, refs
+// and files) is not trusted or used. Trusted, stated honestly: the checkout's own guard half, its
+// `vp` and `node_modules`, the person's ssh setup and `gh` sign-in. Only the clone's code is run.
 //
-// Every git command here runs with the person's and the system's git configuration switched off, no
-// replacement objects, no hooks, no file monitor, no local transport, and none of the `GIT_*`
-// variables that point git at another repository, another object store or other configuration.
+// Every git command here runs with the person's and the system's git configuration switched off
+// (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`), no replacement objects, no hooks, no
+// file monitor, no attributes or ignore file, no local transport, and none of the `GIT_*` variables
+// that point git at another repository, another object store or other configuration.
 // The one thing added back, for the commands that touch the remote, is a fixed credential helper
 // for github.com (`gh auth git-credential`), passed as separate arguments and never through a shell.
 // ssh remotes use the person's own `~/.ssh`. docs/design/guarded-apply.md says what is trusted.
@@ -37,9 +39,11 @@ export function cleanGitEnvironment(env = process.env) {
   for (const [name, value] of Object.entries(env)) {
     if (!name.startsWith("GIT_") && name !== "SSH_ASKPASS") kept[name] = value;
   }
-  // XDG_CONFIG_HOME names where git looks for a global attributes and ignore file; `/dev/null` is a
-  // folder that has none. HOME stays, because ssh reads the person's own `~/.ssh` from it.
-  return { ...kept, ...GUARD_SETS, XDG_CONFIG_HOME: "/dev/null", LC_ALL: "C" };
+  // HOME and XDG_CONFIG_HOME stay: ssh reads the person's own `~/.ssh` from HOME, and the credential
+  // helper (`gh`) keeps its sign-in under XDG_CONFIG_HOME. `GIT_CONFIG_GLOBAL=/dev/null` already
+  // replaces both global git files, and `core.attributesFile` and `core.excludesFile` are forced
+  // below, so nothing git itself would read from either place is read.
+  return { ...kept, ...GUARD_SETS, LC_ALL: "C" };
 }
 
 /**
@@ -56,6 +60,8 @@ export function makeGit(folder, { env = process.env, allowLocalRemotes = false }
     "core.fsmonitor=false",
     "-c",
     "core.attributesFile=/dev/null",
+    "-c",
+    "core.excludesFile=/dev/null",
     "-c",
     `protocol.file.allow=${allowLocalRemotes ? "always" : "never"}`,
     "-c",
@@ -168,14 +174,14 @@ export function confirmCheckout({ git, remote, branch, expectedCommit }) {
 /**
  * A sentence when the person's own checkout is not at the commit that is being planned or applied,
  * else `undefined`. It is a note, not a refusal, and it reads only `HEAD` (no `git status`, which
- * would run the checkout's own filters): the person's checkout is never what runs.
+ * would run the checkout's own filters): the person's checkout state is never what the guard uses.
  */
 export function checkoutNote({ git, commit, branch }) {
   const head = git(["rev-parse", "--verify", "HEAD^{commit}"]);
   const here = head.stdout.trim();
   if (head.status !== 0 || here === "") return undefined;
   if (here !== commit)
-    return `your checkout is at ${here.slice(0, 12)}, not ${branch} ${commit.slice(0, 12)}. This runs from a clean clone of ${branch}; nothing in your checkout is used`;
+    return `your checkout is at ${here.slice(0, 12)}, not ${branch} ${commit.slice(0, 12)}. This runs from a clean clone of ${branch}; the state of your checkout (its configuration, index, refs and files) is not used`;
   return undefined;
 }
 

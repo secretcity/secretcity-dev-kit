@@ -3,8 +3,9 @@
 // the clone is still the tip, and run the second half (the engine) from the clone, in its own
 // process. The folder is removed afterwards, on success and on every failure.
 //
-// The person's checkout supplies the plan code, the typed answers and the credentials from `.env`;
-// nothing in it is run. docs/design/guarded-apply.md ("A fresh clone") says why.
+// The person's checkout supplies the plan code, the typed answers and the credentials from `.env`.
+// Its guard half, its `vp` and its `node_modules` are trusted (they start this); its state is not
+// used. docs/design/guarded-apply.md ("A fresh clone", "Trusted, stated honestly") says why.
 import { join } from "node:path";
 import { Stop } from "./infra-guard.mjs";
 import { stateBackendProblem } from "./infra-stacks.mjs";

@@ -318,10 +318,10 @@ export default Alchemy.Stack(
   {
     providers: Cloudflare.providers(),
     // Under `alchemy dev` state is local, so dev never reaches the account's state store. Elsewhere
-    // `backend: local` keeps state in `.alchemy/state` on the machine that deploys, for an account
-    // where no store hostname can be reached without an Access sign-in (docs/state.md). That is for
-    // production only: a Preview stage runs on a CI runner whose local state is thrown away, so the
-    // program below refuses a Preview when service.yaml says `backend: local`.
+    // `backend: local` keeps state in `.alchemy/state` on the machine that deploys (docs/state.md).
+    // The guarded commands (`infra:plan`, `infra:apply`, `infra:drift`) refuse it, because they run
+    // from a fresh clone whose `.alchemy` would be thrown away. A Preview stage runs on a CI runner
+    // whose local state is also thrown away, so the program below refuses a Preview too.
     state:
       isLocalDev || stateStore.backend === "local"
         ? Alchemy.localState()

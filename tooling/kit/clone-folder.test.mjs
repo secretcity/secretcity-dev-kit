@@ -65,10 +65,10 @@ describe("a node_modules above the clone", () => {
     const cache = folder();
     mkdirSync(join(cache, "node_modules"));
     expect(() => makeCloneFolder({ env: { XDG_CACHE_HOME: cache } })).toThrow(
-      /node_modules exists above/,
+      /node_modules is in or above/,
     );
     expect(ancestorModulesProblem("/a/b/c", (path) => path === "/a/node_modules")).toMatch(
-      /\/a\/node_modules exists above/,
+      /\/a\/node_modules is in or above/,
     );
   });
 

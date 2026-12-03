@@ -3,7 +3,7 @@
 // `node_modules` that anyone on the machine planted above it. The clone therefore goes in a folder
 // only this user can enter, under the user's cache folder, and is refused when any folder above it
 // holds a `node_modules`.
-import { existsSync, lstatSync, mkdirSync, mkdtempSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Stop } from "./infra-guard.mjs";
@@ -17,12 +17,12 @@ export function cloneParentFolder({ env = process.env, home = homedir() } = {}) 
   return join(cache, "secretcity-kit");
 }
 
-/** A sentence when a folder above `folder` holds a `node_modules`, else `undefined`. */
+/** A sentence when `folder` itself, or any folder above it, holds a `node_modules`, else `undefined`. */
 export function ancestorModulesProblem(folder, exists = existsSync) {
-  let current = dirname(resolve(folder));
+  let current = resolve(folder);
   for (;;) {
     if (exists(join(current, "node_modules"))) {
-      return `${current}/node_modules exists above the folder the clone would be made in, and Node would look there for any module the clone does not hold. Remove it, or set XDG_CACHE_HOME to a folder with no node_modules above it`;
+      return `${current}/node_modules is in or above the folder the clone would be made in, and Node would look there for any module the clone does not hold. Remove it, or set XDG_CACHE_HOME to a folder with no node_modules above it`;
     }
     const parent = dirname(current);
     if (parent === current) return undefined;
@@ -54,7 +54,8 @@ export function makeCloneFolder({
       `${parent} can be entered by other users (mode ${(info.mode & 0o777).toString(8)}); run chmod 700 on it, then run this again`,
     );
   }
-  const problem = ancestorModulesProblem(parent);
+  // Node resolves by the real path, so the walk starts from the real cache folder and includes it.
+  const problem = ancestorModulesProblem(realpathSync(parent));
   if (problem) throw new Stop(problem);
   return mkdtempSync(join(parent, "kit-infra-"));
 }

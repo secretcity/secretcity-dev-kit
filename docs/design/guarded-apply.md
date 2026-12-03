@@ -123,10 +123,8 @@ Yes, with care. Nothing in the plan is time-based, but its natural order is not 
 | `vp run infra:unlock -- <lock id>`               | a person, at their own terminal | Clears a stale apply lock.                                                                      |
 
 - **The guarded path is production only, and always plans from `main`** (`release` for the reference stack). Previews
-  (A4) plan `pr-<n>` from the pull request's own checkout, outside this guard. `--stage` accepts only `prod` in this
-  package. The stage pattern the code derivation allows is
-  `^(prod|pr-[1-9][0-9]{0,5})$`; the CI Previews package may enable `pr-<n>` stages for `infra:plan` and `infra:drift`
-  (with its own account pin) without changing anything here. `infra:apply` and `infra:unlock` act on `prod` only.
+  (A4) are outside this guard. `--stage` accepts only `prod` in this package, and `infra:apply` and `infra:unlock` act
+  on `prod` only.
 - `vp run deploy` and `vp run infra:deploy` stop being an apply path: they print the two-step path (plan, then apply with
   the code) and exit 2. `vp run state:export` stays, and writes through the same export function as apply (below),
   without taking the lock.
@@ -506,7 +504,7 @@ for the reference stack), in a new temporary folder made with `mkdtemp`, removed
 failure. The plan runs from a clone too, so its code describes the branch and matches the apply's re-plan.
 
 **What the person's checkout still supplies:** the plan code, the typed answers, the credentials from `.env`, and the
-`service.yaml` that names the repository (it is checked against the retained bucket's record). It is not run. A note
+`service.yaml` that names the repository (it is checked against the retained bucket's record). It is trusted only as stated below (its guard half, `vp` and `node_modules`); its state is not used. A note
 says when it differs from the commit that was cloned.
 
 **How.**
@@ -525,9 +523,11 @@ says when it differs from the commit that was cloned.
    start an engine, which then makes every check of its own and still needs a terminal. It is an arrangement for
    prompts, not a lock.
 5. Every guard git command runs with `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, `--no-replace-objects`,
-   `core.hooksPath=/dev/null`, `core.fsmonitor=false`, `protocol.file.allow=never`, and every `GIT_*` variable that
-   points git at another place, configuration, ssh programme or password programme removed from its environment.
-   `GIT_TERMINAL_PROMPT=0`. The commands that touch the remote add one fixed credential helper, as separate arguments
+   `core.hooksPath=/dev/null`, `core.fsmonitor=false`, `core.attributesFile=/dev/null`,
+   `core.excludesFile=/dev/null`, `protocol.file.allow=never`, `gc.auto=0` and `maintenance.auto=false`, and every
+   `GIT_*` variable removed from its environment except the guard's own five: `GIT_CONFIG_GLOBAL=/dev/null`,
+   `GIT_CONFIG_NOSYSTEM=1`, `GIT_NO_REPLACE_OBJECTS=1`, `GIT_TERMINAL_PROMPT=0` and `GIT_PAGER=cat` (`SSH_ASKPASS` is
+   removed too). `HOME` and `XDG_CONFIG_HOME` are kept, because ssh and `gh` read the person's sign-in from them. The commands that touch the remote add one fixed credential helper, as separate arguments
    and never through a shell: `-c credential.helper= -c 'credential.https://github.com.helper=!gh auth git-credential'`.
    So the supported remotes are `https://github.com/...` (signed in with `gh auth login`) and ssh addresses through the
    person's own `~/.ssh`. Any other form is refused with a message that says so.
@@ -542,7 +542,7 @@ its index, its refs, its files), not the programmes the person chose to start. T
 **Where the clone lives.** Node finds a module a program asks for by walking up the parent folders looking for
 `node_modules`, so a clone under a shared `/tmp` could load one that anyone planted above it. The clone goes in a folder
 only this user can enter, `$XDG_CACHE_HOME/secretcity-kit` or `~/.cache/secretcity-kit` (mode 700, owned by this user,
-not a link), and the command refuses when any folder above the clone holds a `node_modules`.
+not a link), and the command refuses when the cache folder itself, or any folder above it (found from its real path), holds a `node_modules`.
 
 **Signals.** From the moment the folder is made until the engine starts, SIGINT, SIGTERM and SIGHUP remove it and leave
 (exit 3). While the engine runs, the parent passes SIGTERM and SIGHUP on and ignores Ctrl-C (which reaches the engine

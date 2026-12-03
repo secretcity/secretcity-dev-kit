@@ -148,16 +148,23 @@ export function childChannel(proc = process) {
   });
   return {
     waitForStart() {
-      proc.send({ type: "ready" });
-      return started;
+      if (!proc.connected) return Promise.reject(new Error("the parent process went away"));
+      return new Promise((resolve, reject) => {
+        proc.send({ type: "ready" }, (error) => {
+          if (error) reject(new Error("the parent process went away"));
+        });
+        started.then(resolve, reject);
+      });
     },
     ask(question, { signal } = {}) {
       return new Promise((resolve, reject) => {
+        // Once the channel is closed nothing can answer: reject at once, not after a wait.
+        if (!proc.connected) return reject(new Error("the parent process went away"));
         const id = nextId++;
         const abort = () => {
           waiting.delete(id);
           try {
-            proc.send({ type: "cancel", id });
+            proc.send({ type: "cancel", id }, () => {});
           } catch {
             // The parent has gone.
           }
@@ -175,7 +182,13 @@ export function childChannel(proc = process) {
             reject(error);
           },
         });
-        proc.send({ type: "ask", id, question });
+        proc.send({ type: "ask", id, question }, (error) => {
+          if (error && waiting.has(id)) {
+            const entry = waiting.get(id);
+            waiting.delete(id);
+            entry.reject(new Error("the parent process went away"));
+          }
+        });
       });
     },
   };

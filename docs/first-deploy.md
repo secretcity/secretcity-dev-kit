@@ -76,7 +76,7 @@ In order, it:
 
 1. Refuses when `CI` or `ALCHEMY_DEV` is set, when standard input or output is not a terminal, or when an agent started it.
 2. Checks the account, the token's reach and the tool versions, then that the state store is current and the export bucket is present and private. It never creates or upgrades either.
-3. Reads which repository `state:bootstrap` recorded in the retained bucket (not a file of the branch), and makes a fresh clone of it at the fetched tip of `main` in a temporary folder (deleted afterwards), over https through `gh auth login` for a github.com repository or over ssh through your own `~/.ssh`; your checkout is not run or required to be clean. It installs from the frozen lockfile in the clone without running install scripts, then runs the rest from the clone.
+3. Reads which repository `state:bootstrap` recorded in the retained bucket (not a file of the branch), and makes a fresh clone of it at the fetched tip of `main` in a temporary folder (deleted afterwards), over https through `gh auth login` for a github.com repository or over ssh through your own `~/.ssh`; your checkout's state is not used and it need not be clean; its guard half, `vp` and `node_modules` are trusted. It installs from the frozen lockfile in the clone without running install scripts, then runs the rest from the clone.
 4. Takes a lock in the retained bucket, then plans again and refuses, printing the fresh code, if it differs from yours.
 5. Refuses a plan that deletes anything unless you add `--allow-destroy`; the plan lists exactly what goes.
 6. Asks you to type the stage name (`prod`), exports the state to the retained bucket and checks the export, applies the same plan, then plans once more and requires it to be empty.
