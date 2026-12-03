@@ -154,7 +154,11 @@ fresh copy. `infra:plan` for `prod` issues no code while it is empty, and `infra
 
 Stdout carries the result; stderr carries progress, Alchemy's own logs and diagnostics. These line prefixes on stdout
 are frozen and appear at the start of a line: `PLAN CODE: `, `NO PLAN CODE: `, `DONE: `, `IN SYNC`, `DRIFT: `. On
-stderr: `STOP: ` (exit 3) and `INCOMPLETE: ` (exit 5). Every value printed from the plan escapes control characters,
+stderr: `STOP: ` (exit 3), `INCOMPLETE: ` (exit 5, and only exit 5) and `NOTE: ` (no exit code of its own: something the guard
+could not tidy up, such as a scope that failed to close or a signal handler that failed to come off, said without changing
+the outcome; it names the lock and `infra:unlock -- <id>` when the lock may still be held). A tidy-up failure before the
+apply (exit 3) or after a confirmed apply (exit 0) is a `NOTE: `; row 14, an apply confirmed but its lock not released,
+stays `INCOMPLETE: ` with exit 5 as the table says. Every value printed from the plan escapes control characters,
 format characters (Unicode category Cf) and every non-ASCII character as `\u{…}`, so what a person reads is exactly what
 was hashed and a lookalike letter in an address shows as its code point.
 

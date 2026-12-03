@@ -182,12 +182,30 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
     ["SIGHUP", onSignal("SIGHUP")],
   ];
   for (const [name, handler] of handlers) ctx.signals.on(name, handler);
-  // A failure while cleaning up is said and never thrown (see the `finally` below).
+  // The message of anything thrown, without ever throwing itself (a getter can).
+  const describe = (error) => {
+    try {
+      return error instanceof Error ? escapeForDisplay(String(error.message)) : "an error";
+    } catch {
+      return "an error";
+    }
+  };
+  // A failure while cleaning up is said and never thrown (see the `finally` below). The prefix
+  // follows the outcome: INCOMPLETE means exit 5 and nothing else. Before the apply (exit 3) and after
+  // a confirmed apply (exit 0) it is a NOTE; when the outcome is already 5 it stays INCOMPLETE.
+  let doneOutcome = false;
   const reportCleanupFailure = (error) => {
     try {
-      ctx.err(
-        `INCOMPLETE: cleaning up failed (${error instanceof Error ? escapeForDisplay(error.message) : "an error"})${lock !== undefined ? `; the lock ${lock.lockId} may still be held. After checking no apply is running: vp run infra:unlock -- ${lock.lockId}${stackFlagFor(settings)}` : ""}. Check with vp run infra:drift before anything else`,
-      );
+      const held =
+        lock !== undefined
+          ? `; the lock ${lock.lockId} may still be held. After checking no apply is running: vp run infra:unlock -- ${lock.lockId}${stackFlagFor(settings)}`
+          : "";
+      if (phase === "before" || doneOutcome)
+        ctx.err(`NOTE: cleaning up failed (${describe(error)})${held}`);
+      else
+        ctx.err(
+          `INCOMPLETE: cleaning up failed (${describe(error)})${held}. Check with vp run infra:drift before anything else`,
+        );
     } catch {
       // Nothing more can be said.
     }
@@ -416,18 +434,33 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
     lock = undefined;
     ctx.out("lock        released");
     ctx.out(`DONE: applied ${given} at ${commit}`);
+    doneOutcome = true;
     return EXIT.done;
   } catch (error) {
-    if (!(error instanceof Stop)) {
-      // Before the apply began an unexpected error is the caller's (main words it as a stop).
-      if (phase === "before") throw error;
-      ctx.err(
-        `INCOMPLETE: an unexpected error after the apply began (${error instanceof Error ? escapeForDisplay(`${error.name}: ${error.message}`) : "an error"}). Check with vp run infra:drift before anything else`,
-      );
+    // Before the apply began an unexpected error is the caller's (main words it as a stop).
+    if (!(error instanceof Stop) && phase === "before") throw error;
+    // Once the apply began nothing may reject: any failure in the report itself (a stream that is
+    // gone, a message that cannot be read) still ends as exit 5.
+    try {
+      if (!(error instanceof Stop)) {
+        ctx.err(
+          `INCOMPLETE: an unexpected error after the apply began (${describe(error)}). Check with vp run infra:drift before anything else`,
+        );
+        return EXIT.incomplete;
+      }
+      ctx.err(`STOP: ${error.message}`);
+      return phase === "before" ? error.exit : EXIT.incomplete;
+    } catch (inner) {
+      if (phase === "before") throw inner;
+      try {
+        ctx.err(
+          "INCOMPLETE: an error after the apply began could not be reported. Check with vp run infra:drift before anything else",
+        );
+      } catch {
+        // Nothing more can be said.
+      }
       return EXIT.incomplete;
     }
-    ctx.err(`STOP: ${error.message}`);
-    return phase === "before" ? error.exit : EXIT.incomplete;
   } finally {
     // Nothing in here may throw: a throw in a `finally` replaces the outcome, and after the apply began
     // that would let a rejection reach main() and be worded as a stop before anything was applied.
