@@ -67,6 +67,17 @@ describe("the mode and stage are read before the app's code runs", () => {
   });
 });
 
+describe("no kit binding is an un-yielded resource Effect", () => {
+  test("every resource the stack declares is yielded before it can go into env", () => {
+    const own = read("alchemy.run.ts").replace(/^\s*(\/\/|\/?\*).*$/gm, "");
+    // `const x = Cloudflare.Family.Kind(...)` (no yield*; `web`, the Worker itself, is the one exception) would leave an Effect to be put in env, which
+    // leaves the Worker's props unresolved at plan time and breaks the 1.x adoption (docs/state.md).
+    expect(own).not.toMatch(/(const|let)\s+(?!web\b)\w+\s*=\s*Cloudflare\.\w+(\.\w+)?\s*\(/);
+    expect(own).toMatch(/const users = yield\* Cloudflare\.D1\.Database\(/);
+    expect(own).toMatch(/DB: users,/);
+  });
+});
+
 describe("the stack and the kit's scripts never take over or force", () => {
   test("nothing adopts resources", () => {
     // The app's own extension never adopts. The stack adopts in one way only: the Web Worker, through

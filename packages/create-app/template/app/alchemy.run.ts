@@ -273,7 +273,11 @@ export const web = Cloudflare.Website.Vite(
     // taking the database with it. Production keeps the 1.x id and name (docs/state.md, "An app
     // deployed with a 1.x kit"); a Preview or a local run may use any id. No database is ever
     // deleted by a removed declaration: the policy is retain, which drops the state row only.
-    const users = Cloudflare.D1.Database(production ? "UsersProduction" : "Users", {
+    // Yielded here, before it goes into `env`: an un-yielded resource in `env` leaves the Worker's props
+    // unresolved at plan time, which plans the 1.x Worker as a create with a deferred adoption instead of
+    // `adopted` (adopt-upgrade-plan.test.mjs). Only when it is evaluated changes; the id, name, removal
+    // policy and adopt pin are the same.
+    const users = yield* Cloudflare.D1.Database(production ? "UsersProduction" : "Users", {
       name: production ? `${stackName}-users-production` : resourceName("users"),
       migrations: "./migrations",
     }).pipe(Alchemy.RemovalPolicy.retain(production), adopt(false));

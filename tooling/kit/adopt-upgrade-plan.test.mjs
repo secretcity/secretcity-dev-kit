@@ -123,11 +123,11 @@ const rowsOf = (native) => {
 };
 
 describe("the first 2.0 plan of a 1.x app, with alchemy.adoptWorker set", () => {
-  // FINDING (round 17). With `DB: users` an un-yielded effect in env, as alchemy.run.ts has it today, the
-  // Worker's props are not resolved at plan time, so beta.85 plans it `create` with a deferred adoption,
-  // not `adopted`. The guard refuses that plan, and the same plan comes back with the field set after the
-  // two-step, so the standard 1.x upgrade cannot get through until the stack changes (a design call).
-  test("today's stack shape: the Worker is planned create with a deferred adoption, and the guard refuses it", async () => {
+  // With `DB: users` an un-yielded effect in env, the Worker's props are not resolved at plan time, so
+  // beta.85 plans it `create` with a deferred adoption, not `adopted`, and the guard refuses it. The stack
+  // therefore yields the database before env (the next test, and alchemy-stack-shape.test.mjs); an app's
+  // own un-yielded binding in infra/app.ts still lands here, which is what the two-step text is for.
+  test("an un-yielded binding in env: the Worker is planned create with a deferred adoption, and the guard refuses it", async () => {
     const native = await planUpgrade({ yieldDatabase: false });
     const { document, actions } = rowsOf(native);
     expect(actions).toEqual({
@@ -142,7 +142,7 @@ describe("the first 2.0 plan of a 1.x app, with alchemy.adoptWorker set", () => 
     );
   });
 
-  test("with the database yielded before env: the Worker is `adopted`, the guard passes, nothing is replaced or deleted", async () => {
+  test("the stack's shape (the database yielded before env): the Worker is `adopted`, the guard passes, nothing is replaced or deleted", async () => {
     const native = await planUpgrade({ yieldDatabase: true });
     const { document, actions } = rowsOf(native);
     expect(actions).toEqual({
