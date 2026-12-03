@@ -17,6 +17,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { resolveAppSecret } from "../../packages/app-worker/src/app-secret.mjs";
 import { evaluateStack } from "../../packages/baseline-check/src/worker-config.ts";
 import { fixtureDrift } from "./sync-create-app-template.mjs";
+import { inKit } from "./upgrade-fixture.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const FIXTURE = "tooling/kit/fixtures/infra-app.ts.txt";
@@ -94,10 +95,14 @@ describe("probe 2: fixtureDrift", () => {
     }
   });
 
-  test("the kit itself has no drift: the fixture is byte-identical to infra/app.ts", () => {
-    expect(existsSync(join(root, "kit-app.json"))).toBe(false);
-    expect(readFileSync(join(root, FIXTURE))).toEqual(readFileSync(join(root, "infra/app.ts")));
-  });
+  // An app edits infra/app.ts and has kit-app.json, so this holds in the kit only.
+  test.skipIf(!inKit)(
+    "the kit itself has no drift: the fixture is byte-identical to infra/app.ts",
+    () => {
+      expect(existsSync(join(root, "kit-app.json"))).toBe(false);
+      expect(readFileSync(join(root, FIXTURE))).toEqual(readFileSync(join(root, "infra/app.ts")));
+    },
+  );
 });
 
 /** A copy of what sync-create-app-template.mjs reads, under the kit root (so `yaml` resolves). */
