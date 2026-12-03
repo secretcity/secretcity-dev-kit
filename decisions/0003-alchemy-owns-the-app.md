@@ -57,12 +57,11 @@ Only `vp run state:bootstrap`, which a person runs, creates or upgrades a state 
 
 ### 4. The production path
 
-1. `vp run infra:plan` runs Alchemy with `CI=true`, prints the plan, and prints a **plan code**: 12 characters derived from a hash over the plan, the commit, the stage, the Cloudflare account id and the stack name. The same plan, commit, stage, account and stack give the same code; a change to any of them gives a different one. The hash and how the plan is normalised before hashing are the apply work's to choose and document.
+1. `vp run infra:plan` runs, from the same kind of fresh clone, Alchemy with `CI=true`, prints the plan, and prints a **plan code**: 12 characters derived from a hash over the plan, the commit, the stage, the Cloudflare account id and the stack name. The same plan, commit, stage, account and stack give the same code; a change to any of them gives a different one. The hash and how the plan is normalised before hashing are the apply work's to choose and document.
 2. `vp run infra:apply <code>` is run by a person, never by an agent or CI. In this order, it:
    - refuses when the `CI` variable is set, or when standard input is not a terminal;
-   - fetches `main` from the repository's expected remote URL (or reads it with `git ls-remote`), never trusting a local `origin/main`, and refuses unless `HEAD` equals it. The expected URL comes from `service.yaml` `repository`, which is committed and reviewed on `main`, never from the working tree's git configuration;
-   - refuses unless the working tree is clean, counting untracked files as unclean;
-   - installs dependencies with the frozen lockfile;
+   - makes a fresh clone of the repository the retained bucket recorded for the stack, at the fetched tip of its branch (`main`; `release` for the reference stack), in a new temporary folder that is removed afterwards, and refuses unless the fetch and `git ls-remote` agree. The remote comes from the record in the retained bucket, which `service.yaml` `repository` must match, never from the working tree's git configuration; every git command runs without the person's or the system's git configuration. The person's own working tree is not run, read as configuration or required to be clean (amended 3 Dec 2026: rounds 1 and 2 of the review showed that a working copy we do not control cannot be proved clean; `docs/design/guarded-apply.md`, "A fresh clone");
+   - installs dependencies in the clone with the frozen lockfile and without running install scripts, and runs the rest of the apply from the clone;
    - checks the state store (section 2);
    - takes the lock (item 3);
    - plans again and refuses if the new code differs from the one given;

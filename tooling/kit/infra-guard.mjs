@@ -137,8 +137,17 @@ export function parseStage(value, allowed = ["prod"]) {
   );
 }
 
+/**
+ * `vp run <script> -- <arguments>` hands the script a leading `--`. One is accepted and dropped;
+ * a second is an argument like any other, and every parser refuses it.
+ */
+export function withoutLeadingSeparator(argv) {
+  return argv[0] === "--" ? argv.slice(1) : argv;
+}
+
 /** Reads the flags of `plan` and `drift`: `[--stage prod] [--json]`, each at most once. */
-export function parsePlanArguments(argv) {
+export function parsePlanArguments(given) {
+  const argv = withoutLeadingSeparator(given);
   let stage = "prod";
   let json = false;
   let sawStage = false;
@@ -161,7 +170,8 @@ export function parsePlanArguments(argv) {
 }
 
 /** Reads `infra:apply`: exactly one code, optionally `--allow-destroy` once. */
-export function parseApplyArguments(argv) {
+export function parseApplyArguments(given) {
+  const argv = withoutLeadingSeparator(given);
   let allowDestroy = false;
   const positionals = [];
   for (const arg of argv) {
@@ -190,7 +200,8 @@ export function parseApplyArguments(argv) {
 }
 
 /** Reads `infra:unlock`: exactly one lock id. */
-export function parseUnlockArguments(argv) {
+export function parseUnlockArguments(given) {
+  const argv = withoutLeadingSeparator(given);
   if (argv.length !== 1)
     throw new Usage("give exactly one lock id, as in: vp run infra:unlock -- <lock id>");
   const [lockId] = argv;

@@ -64,7 +64,7 @@ The first step is read-only, and an agent may run it for you:
 vp run infra:plan
 ```
 
-It prints what the stack would create or change, ends with a 12-character plan code such as `ABCD-1234-EFGH`, and writes nothing. It prints no code when it cannot stand behind the plan (an unclean tree, untracked files, another account), and says why. The code is a hash of the plan, the commit, the stage, the account, the stack and its folder, the state store and the tool versions.
+It prints what the stack would create or change, ends with a 12-character plan code such as `ABCD-1234-EFGH`, and writes nothing. It runs from a fresh clone of your repository's `main` (the one `state:bootstrap` recorded), not from your checkout, so it describes `main` whatever your checkout holds; a note says when your checkout differs. It prints no code when it cannot stand behind the plan (another account, a missing login method), and says why. The code is a hash of the plan, the commit, the stage, the account, the stack and its folder, the state store and the tool versions.
 
 The second step changes the account. Run it yourself, at your terminal, with the code you read the plan under:
 
@@ -76,7 +76,7 @@ In order, it:
 
 1. Refuses when `CI` or `ALCHEMY_DEV` is set, when standard input or output is not a terminal, or when an agent started it.
 2. Checks the account, the token's reach and the tool versions, then that the state store is current and the export bucket is present and private. It never creates or upgrades either.
-3. Reads which repository `state:bootstrap` recorded in the retained bucket (not a file of the branch), and that your checkout is clean and exactly at `origin/main` of it: fetched from that remote, no changes, no untracked files. It installs from the frozen lockfile.
+3. Reads which repository `state:bootstrap` recorded in the retained bucket (not a file of the branch), and makes a fresh clone of it at the fetched tip of `main` in a temporary folder (deleted afterwards), over https through `gh auth login` for a github.com repository or over ssh through your own `~/.ssh`; your checkout is not run or required to be clean. It installs from the frozen lockfile in the clone without running install scripts, then runs the rest from the clone.
 4. Takes a lock in the retained bucket, then plans again and refuses, printing the fresh code, if it differs from yours.
 5. Refuses a plan that deletes anything unless you add `--allow-destroy`; the plan lists exactly what goes.
 6. Asks you to type the stage name (`prod`), exports the state to the retained bucket and checks the export, applies the same plan, then plans once more and requires it to be empty.

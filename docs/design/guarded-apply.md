@@ -322,7 +322,7 @@ Exported for other packages (from `tooling/kit/plan-code.mjs`): `planDocument(st
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------------- | --------- |
 | 1   | Parse arguments: exactly one code, optionally `--allow-destroy`; `parsePlanCode`                                                                                                                          | `STOP: <problem>`                                                                                                                                                                                 | 2    | no               | none      |
 | 2   | Environment: no CI marker, no agent marker, stdin and stdout are terminals, no `CLOUDFLARE_API_KEY` or `CLOUDFLARE_EMAIL`                                                                                 | `STOP` naming the variable or the missing terminal                                                                                                                                                | 3    | no               | none      |
-| 3   | Repository: `git fetch origin main`; origin is the repository `service.yaml` names; no flagged files; clean tree; no untracked files; `HEAD` is `origin/main`                                             | `STOP` naming the check and the files or commits                                                                                                                                                  | 3    | no               | none      |
+| 3   | Repository: a fresh clone of the recorded remote at the fetched tip of the branch (see "A fresh clone"), `HEAD` equal to `ls-remote`, frozen install in the clone                                         | `STOP` naming the check and the files or commits                                                                                                                                                  | 3    | no               | none      |
 | 4   | Settings and credentials: `service.yaml` valid; stage `prod`; `cloudflare.accountId` set and equal to `CLOUDFLARE_ACCOUNT_ID`; the token reads that account; installed Alchemy versions equal the catalog | `STOP`                                                                                                                                                                                            | 3    | no               | none      |
 | 5   | State store and bucket: the state-store package's check says `current`; the retained bucket exists                                                                                                        | `STOP: run vp run state:bootstrap`                                                                                                                                                                | 3    | no               | none      |
 | 6   | Take the lock                                                                                                                                                                                             | held: `STOP` with the holder, its age and whether it looks stale; other error: `STOP`                                                                                                             | 3    | no               | not taken |
@@ -403,19 +403,19 @@ Each case names the input that shows it. "Refuse" means the stated exit code, th
 | destroys without the flag           | a plan with a `delete`, `orphaned` or `replace` row, or `plan.destroy`; run without `--allow-destroy`                                |
 | flag without destroys               | `--allow-destroy` on a plan with no `delete`, `orphaned` or `replace` row                                                            |
 
-**The repository** (exit 3; tested against real temporary git repositories)
+**The repository** (exit 3; tested against real temporary git repositories). The commands run from a fresh clone, so
+the cases a working copy could hold (dirty, untracked, hidden, ahead, behind, diverged, a wrong or rewritten origin)
+are not checks any more; each is a test that the setting or state has no effect on what is applied (see "A fresh clone").
 
-| Case             | Input                                                                                                                                                                                         |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| dirty tree       | a modified tracked file; a staged change; a deleted tracked file; a mode change                                                                                                               |
-| untracked files  | a new file not matched by a committed `.gitignore`, including one hidden only by `.git/info/exclude` or a global excludes file (the check reads only committed `.gitignore` files)            |
-| hidden changes   | a tracked file marked `git update-index --assume-unchanged` or `--skip-worktree` (`git ls-files -v` shows a lowercase tag or `S`)                                                             |
-| ahead            | `HEAD` is `origin/main` plus one local commit                                                                                                                                                 |
-| behind           | `HEAD` is `origin/main~1`                                                                                                                                                                     |
-| diverged         | `HEAD` and `origin/main` each have a commit the other lacks                                                                                                                                   |
-| fetch fails      | `git fetch origin main` fails (no network): refused, because `origin/main` cannot be confirmed                                                                                                |
-| wrong origin     | `origin` points at a fork, a lookalike owner (`secretclty/…`), another host, or an `insteadOf` rewrite to one; compared after `git remote get-url origin` against `service.yaml` `repository` |
-| not a repository | run outside a git work tree                                                                                                                                                                   |
+| Case                    | Input                                                                                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| fetch fails             | the recorded remote cannot be fetched (no network, no access, no branch): refused, naming `gh auth login`                         |
+| fetch and ls-remote     | the fetched commit and `ls-remote` of the recorded URL disagree: refused                                                          |
+| moved                   | the branch moves after the clone (before the install ends, or before the engine starts): refused                                  |
+| unsupported remote      | a local path, a `file:` URL, `http:`, another host over https, an address with credentials in it: refused before anything is made |
+| local state             | `alchemy.stateStore.backend: local`: refused, naming the shared store                                                             |
+| no guard in the branch  | the clone has no `tooling/kit/infra.mjs`: refused                                                                                 |
+| failure after the clone | every refusal and failure after the folder is made removes it                                                                     |
 
 **Decided: a detached `HEAD` at the right commit is accepted.** The guard binds the commit, not a branch name: if
 `HEAD`'s 40-character id equals `origin/main` after the fetch, the branch label adds nothing, and a person checking out
@@ -468,7 +468,7 @@ runs against in-memory state and a test provider; R2 and git run against fakes o
 | The code reads cleanly                 | same line                                                                                                        | every printed code matches `^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$`; every single-symbol change fails the check symbol                                   | `plan-code.test.mjs` "alphabet" and "check symbol"      |
 | Code input is strict                   | same line, and "tests for each refusal path"                                                                     | every input in "The code argument" table is refused with exit 2                                                                                                                       | `plan-code.test.mjs` "parse refuses" (table-driven)     |
 | A person runs apply                    | "`vp run infra:apply <code>` (run only by a person: …)"; section 4: "Production applies stay the owner's step."  | CI markers, agent markers and missing terminals refuse                                                                                                                                | `infra-guard.test.mjs` "environment"                    |
-| Clean tree at origin/main              | "requires a clean tree at `origin/main`"                                                                         | each case in the repository table refuses; the detached `HEAD` at `origin/main` is accepted                                                                                           | `infra-git.test.mjs`                                    |
+| A clone of the recorded branch tip     | "requires a clean tree at `origin/main`"                                                                         | a fresh clone of the recorded remote at the fetched tip, with a clean git environment; nothing in the person's checkout reaches it                                                    | `infra-git.test.mjs`                                    |
 | Re-plan and compare                    | "re-plans and refuses a different code"                                                                          | each case in the plan table refuses at step 8 with the fresh code printed, and apply is never called                                                                                  | `infra-apply.test.mjs` "code mismatch"                  |
 | Destroys need the flag                 | "refuses destroys without `--allow-destroy`"                                                                     | `delete`, `orphaned`, `replace` and `destroy` plans refuse without the flag; a plan without destroys refuses the flag                                                                 | `infra-apply.test.mjs` "destroy"                        |
 | Export before apply                    | "exports state to the retained bucket"                                                                           | the fake bucket holds the export, with the frozen key and metadata, before the first provider call; an export failure means zero provider calls                                       | `infra-export.test.mjs`, `infra-apply.test.mjs` "order" |
@@ -491,9 +491,64 @@ in a row with `CI=true` and see the same code; `reviewer-adversarial` attacks th
 - **One repository record per stack.** `state:bootstrap` writes `meta/repository/<stack name>.json` for the app and, in a clone that has `apps/reference`, for `secretcity-dev-kit-reference`, each with `If-None-Match: *`. `infra:apply` reads the record under the name of the stack it was asked to apply, so a missing or different record for one stack refuses that stack only. The two records name the same repository, but nothing is shared between them.
 - **Destructive migrations** (`tooling/kit/migration-check.mjs`). When a plan creates, updates or replaces a D1 database, `infra:apply` reads every `.sql` file in the stack folder's `migrations/`, turns each comment into one space (strings stay as they are), splits on `;` outside strings and comments, and flags `DROP TABLE`, `DROP COLUMN`, `DROP INDEX`, `DROP VIEW`, `DROP TRIGGER`, `ALTER TABLE ... RENAME`, `REPLACE INTO`, `INSERT OR REPLACE`, and a `DELETE` or `UPDATE` (found anywhere in a statement outside quotes and comments, including after a `WITH` clause) that has no `WHERE` at the top level of that same statement. A `CREATE TRIGGER ... BEGIN ... END` is one unit and the statements inside are judged one by one. Known limit: a `WHERE` that is always true (`WHERE 1`) counts as a `WHERE`; the typed `yes` exists for what the matcher cannot know, and a person reads the migrations. Flagged statements are listed and need a separate typed `yes` before the typed stage name; anything else stops before the export. A file applied long ago is still read, so the question returns whenever a plan touches a database while such a statement is in the folder.
 
-- **The repository table gains three cases.** The tree is compared by content, not only by `git status`: each tracked file's blob from `git ls-tree -r -z origin/<branch>` is compared with `git hash-object --no-filters` of the file on disk, and its mode with `lstat`, with `core.fileMode`, `core.trustctime` and `core.checkStat` forced by `-c`. A `filter.*` setting, `core.attributesFile`, a non-empty `.git/info/attributes` or a `.gitattributes` `filter=` line stops the apply, because each can make git report a clean tree over different content. Any `url.*.insteadOf` or `url.*.pushInsteadOf` key at any config level stops the apply, and `git ls-remote --get-url <recorded remote>` must return the recorded URL unchanged. The origin is compared with the record after the https, ssh and scp forms are reduced to one host and `owner/repo`.
-- **Two processes.** `infra:apply` runs a parent and a child. The parent does every git check, runs the frozen install, checks again (and stops if the commit moved), and then starts `apply-engine` as a fresh child process, so the engine loads the Alchemy that was just installed. The child reads nothing from the parent but one message with the plan code, the destroy flag and the stage. The stage name and the migration `yes` are typed at the parent's terminal: the child sends the question over the process channel and gets the answer back. `apply-engine` refuses to run without that channel. Ctrl-C reaches both processes; the child releases the lock and reports, the parent waits for it and passes its exit code on. A child that dies without an exit code is reported as `INCOMPLETE` (exit 5).
 - **The reference stack is public.** Its plan does not ask for `access.teamDomain`, `access.adminEmails`, the Zero Trust organisation, a login method or the WARP check; the app stack still fails closed on all of them.
+
+## A fresh clone (round 3)
+
+**Why.** Rounds 1 and 2 of the review each found a new way to make a working copy look clean while it held something
+else: a rewritten URL, a filter, a replace ref, a file monitor, a hooks folder, a programme named in `core.sshCommand`,
+a git directory chosen by an environment variable. Every fix added a check, and every check was one more thing the
+working copy could answer wrongly. The guard stops asking. `infra:plan`, `infra:apply` and `infra:drift`, for the
+`prod` stage, run in a fresh clone of the recorded remote at the fetched tip of the stack's branch (`main`, or `release`
+for the reference stack), in a new temporary folder made with `mkdtemp`, removed afterwards on success and on every
+failure. The plan runs from a clone too, so its code describes the branch and matches the apply's re-plan.
+
+**What the person's checkout still supplies:** the plan code, the typed answers, the credentials from `.env`, and the
+`service.yaml` that names the repository (it is checked against the retained bucket's record). It is not run. A note
+says when it differs from the commit that was cloned.
+
+**How.**
+
+1. The parent (the person's `infra.mjs`) checks the account, the store and the record, then makes the clone:
+   `git init`, `git fetch --depth=1` of the recorded URL for `refs/heads/<branch>`, `ls-remote` of the same URL (the two
+   commits must agree), and a detached checkout.
+2. `vp install --frozen-lockfile --ignore-scripts` runs in the clone. Rehearsed on a clone with the stack-load, build and
+   engine tests: no dependency build was needed, so the scripts stay off.
+3. The parent checks the clone again (`HEAD` is the fetched commit and `ls-remote` still reports it), then starts the
+   clone's own `tooling/kit/infra.mjs` as `plan-engine`, `drift-engine` or `apply-engine`, with the clone as its folder,
+   so the guard code, the stack file and Alchemy are all the branch's. The engine plans, takes the lock, compares,
+   exports and applies from the clone. A branch without the guard has nothing to run: refused.
+4. The stage name and the migration `yes` are typed at the parent's terminal. The engine sends the question over the
+   process channel and receives the answer. **The channel is not authentication:** any process that can open one could
+   start an engine, which then makes every check of its own and still needs a terminal. It is an arrangement for
+   prompts, not a lock.
+5. Every guard git command runs with `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, `--no-replace-objects`,
+   `core.hooksPath=/dev/null`, `core.fsmonitor=false`, `protocol.file.allow=never`, and every `GIT_*` variable that
+   points git at another place, configuration, ssh programme or password programme removed from its environment.
+   `GIT_TERMINAL_PROMPT=0`. The commands that touch the remote add one fixed credential helper, as separate arguments
+   and never through a shell: `-c credential.helper= -c 'credential.https://github.com.helper=!gh auth git-credential'`.
+   So the supported remotes are `https://github.com/...` (signed in with `gh auth login`) and ssh addresses through the
+   person's own `~/.ssh`. Any other form is refused with a message that says so.
+
+**The lock is unchanged:** the same retained bucket, the same key per stack and stage (`locks/<stack>/<stage>.json`),
+taken by the engine from the clone. It is tested with the clone flow.
+
+**State.** `alchemy.stateStore.backend: local` keeps state in `.alchemy/` beside the checkout. Alchemy 2.0.0-beta.85
+resolves that folder against the current directory and exposes no setting for it, so state written from a temporary clone
+would vanish. The guarded plan, apply and drift refuse the local backend and name the shared store. The kit's own
+`service.yaml` uses the shared store (the `alchemy.stateStore` block is a comment), and the reference stack takes its
+state store from the same file, so neither is affected.
+
+**After the engine plans,** the stack file's own record of the `alchemy.stateStore` it read (`stackSettings`, exported by
+`alchemy.run.ts`) is compared with the settings the command checked; a difference stops it. A stack file that exports
+nothing is not compared.
+
+**What it no longer checks:** that the person's tree is clean, has no untracked or hidden files, no stat-cache or
+filter trickery, no insteadOf rewrite, and that its origin is the recorded one. Those described a working copy that is
+not used.
+
+**Command lines.** `vp run` hands a script a leading `--`; the plan, apply and unlock parsers accept one and refuse a
+second. Commands printed with a flag use it: `vp run infra:apply -- <code> --allow-destroy --stack reference`.
 
 ## Out of scope
 
@@ -507,6 +562,7 @@ in a row with `CI=true` and see the same code; `reviewer-adversarial` attacks th
 - The first deploy's interactive help (filling `access.teamDomain` and `access.adminEmails`, turning on the One-time PIN
   login method). Apply changes nothing outside the plan, so these become `NO PLAN CODE` reasons that name the setting or
   dashboard step; the person commits the change or makes it in the dashboard first.
+- The person's own ssh setup (`~/.ssh`, `ssh-agent`), the `gh` sign-in and the machine itself: they are trusted. Without the person's global git configuration only github.com over https (through `gh`) and ssh remotes work.
 - Code already on `main`, or in its dependencies, that runs inside the guard's own process (the stack file, an Alchemy provider). The guard captures the hash and the terminal reader at load, which stops later imports from swapping them, but it does not hold against hostile code that is already part of the checked-out commit; review and branch protection are what hold there.
 - Writers that bypass the guard: a direct `alchemy deploy` or `alchemy destroy` ignores the lock, because Alchemy's
   Cloudflare store has no hook for one. The docs and skills say production changes only through `infra:apply`.

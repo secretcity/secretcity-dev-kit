@@ -1,46 +1,76 @@
-// What "a clean tree at origin/main" means for `infra:apply`, in code. Every check runs real git
-// commands through one port, `git(args) -> { status, stdout }`, so the tests use temporary
-// repositories (infra-git.test.mjs).
+// How `infra:plan` and `infra:apply` get the code they run: a fresh clone of the recorded remote at
+// the fetched branch tip, in a new temporary folder (docs/design/guarded-apply.md, "A fresh clone").
+// The person's working copy is not asked to be clean and is not trusted: nothing in it is run, read
+// as configuration or compared. Only the clone is.
 //
-//   - The origin remote is compared with the remote the retained bucket records (not with a file
-//     of the branch, which the branch could change).
-//   - `origin/main` is learned from that remote by an explicit fetch and by `git ls-remote`; the two
-//     must agree. Without a network the apply refuses, because main cannot be confirmed.
-//   - The work tree has no modified, staged, deleted or mode-changed tracked file, none hidden with
-//     `--assume-unchanged` or `--skip-worktree`, and no untracked file. Only committed `.gitignore`
-//     files may hide anything: `.git/info/exclude` and the global excludes file do not count.
-//   - A detached HEAD at origin/main's commit is accepted: the guard binds the commit, not a name.
+// Every git command here runs with the person's and the system's git configuration switched off, no
+// replacement objects, no hooks, no file monitor, no local transport, and none of the `GIT_*`
+// variables that point git at another repository, another object store or other configuration.
+// The one thing added back, for the commands that touch the remote, is a fixed credential helper
+// for github.com (`gh auth git-credential`), passed as separate arguments and never through a shell.
+// ssh remotes use the person's own `~/.ssh`. docs/design/guarded-apply.md says what is trusted.
 import { spawnSync } from "node:child_process";
-import { lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
-import { Stop } from "./infra-guard.mjs";
+import { Stop, escapeForDisplay } from "./infra-guard.mjs";
 
-/** A git port for one folder. No terminal prompt, no pager; the rest of the environment is the person's. */
-export function makeGit(root, env = process.env) {
-  // These three settings are forced on whatever the clone's configuration says: a local
-  // core.fileMode=false hides a mode change, and a lax stat cache hides a same-size write.
-  const forced = [
-    "-c",
-    "core.fileMode=true",
-    "-c",
-    "core.trustctime=true",
-    "-c",
-    "core.checkStat=default",
-  ];
-  return (args, { input } = {}) => {
-    const result = spawnSync("git", ["-C", root, ...forced, ...args], {
-      encoding: "utf8",
-      input,
-      env: { ...env, GIT_TERMINAL_PROMPT: "0", GIT_PAGER: "cat", LC_ALL: "C" },
-      maxBuffer: 64 * 1024 * 1024,
-    });
-    return { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+/** The credential helper added to every command that talks to the remote, as separate argv entries. */
+export const REMOTE_CREDENTIAL_ARGUMENTS = Object.freeze([
+  "-c",
+  "credential.helper=",
+  "-c",
+  "credential.https://github.com.helper=!gh auth git-credential",
+]);
+
+// Variables that point git at another repository, work tree, index, object store, replacement
+// namespace or configuration, or at a program to run for ssh or for a password.
+const CLEARED_VARIABLE =
+  /^(GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|GIT_OBJECT_DIRECTORY|GIT_ALTERNATE_OBJECT_DIRECTORIES|GIT_REPLACE_REF_BASE|GIT_COMMON_DIR|GIT_NAMESPACE|GIT_CEILING_DIRECTORIES|GIT_DISCOVERY_ACROSS_FILESYSTEM|GIT_CONFIG.*|GIT_SSH|GIT_SSH_COMMAND|GIT_ASKPASS|SSH_ASKPASS|GIT_EXEC_PATH|GIT_EXTERNAL_DIFF|GIT_PROXY_COMMAND|GIT_ATTR_SOURCE|GIT_NO_REPLACE_OBJECTS|GIT_TERMINAL_PROMPT)$/;
+
+/** The environment every guard git command runs in: the person's, minus what steers git, plus fixed settings. */
+export function cleanGitEnvironment(env = process.env) {
+  const kept = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (!CLEARED_VARIABLE.test(name)) kept[name] = value;
+  }
+  return {
+    ...kept,
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_NO_REPLACE_OBJECTS: "1",
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_PAGER: "cat",
+    LC_ALL: "C",
   };
 }
 
-const lines = (text) => text.split("\0").filter((entry) => entry !== "");
-const show = (names) =>
-  names.slice(0, 5).join(", ") + (names.length > 5 ? `, and ${names.length - 5} more` : "");
+/**
+ * A git port for one folder: `git(args, { input, remote }) -> { status, stdout, stderr }`.
+ * `remote: true` adds the fixed credential helper. `allowLocalRemotes` is for the tests only, which
+ * clone from local folders; the commands the person runs never set it.
+ */
+export function makeGit(folder, { env = process.env, allowLocalRemotes = false } = {}) {
+  const forced = [
+    "--no-replace-objects",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    `protocol.file.allow=${allowLocalRemotes ? "always" : "never"}`,
+    "-c",
+    "gc.auto=0",
+    "-c",
+    "maintenance.auto=false",
+  ];
+  const environment = cleanGitEnvironment(env);
+  return (args, { input, remote = false } = {}) => {
+    const result = spawnSync(
+      "git",
+      ["-C", folder, ...forced, ...(remote ? REMOTE_CREDENTIAL_ARGUMENTS : []), ...args],
+      { encoding: "utf8", input, env: environment, maxBuffer: 64 * 1024 * 1024 },
+    );
+    return { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+  };
+}
 
 /** The ways a remote URL names the same repository: the https, ssh and scp forms of a host path. */
 export function remoteForms(url) {
@@ -51,272 +81,100 @@ export function remoteForms(url) {
   return [`https://${host}/${path}`, `git@${host}:${path}`, `ssh://git@${host}/${path}`];
 }
 
-/** True when two remote URLs name one repository (and not a lookalike owner or host). */
-export function sameRemote(a, b) {
-  const left = remoteForms(a);
-  return remoteForms(b).some((form) => left.includes(form));
+const HTTPS_GITHUB = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?(?:\.git)?\/?$/;
+const SSH_FORMS = [
+  /^git@[A-Za-z0-9.-]+:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?(?:\.git)?$/,
+  /^ssh:\/\/git@[A-Za-z0-9.-]+(?::\d+)?\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?(?:\.git)?\/?$/,
+];
+
+/** A sentence when the recorded remote is a form the guard will clone from, else `undefined`. */
+export function remoteProblem(url, { allowLocalRemotes = false } = {}) {
+  if (allowLocalRemotes) return undefined;
+  const text = typeof url === "string" ? url.trim() : "";
+  if (HTTPS_GITHUB.test(text) || SSH_FORMS.some((form) => form.test(text))) return undefined;
+  return `the recorded repository (${escapeForDisplay(String(url))}) is not a form this command clones: use https://github.com/<owner>/<repo> (signed in with gh auth login) or an ssh address (git@host:owner/repo) that your own ssh setup can reach. A public repository on another host over https, a local path and a file URL are refused, because git runs without your git configuration here`;
+}
+
+const AUTH_HELP =
+  "If the repository is private and is read over https, sign in with: gh auth login (and check gh auth status). For ssh, check that ssh -T <host> works from this terminal.";
+
+/** The 40-hex commit `ls-remote` reports for `refs/heads/<branch>` on `remote`, or undefined. */
+function remoteBranchTip({ git, remote, branch }) {
+  const listed = git(["ls-remote", "--", remote, `refs/heads/${branch}`], { remote: true });
+  if (listed.status !== 0) return undefined;
+  const tip = listed.stdout.split(/\s+/)[0] ?? "";
+  return /^[0-9a-f]{40}$/.test(tip) ? tip : undefined;
 }
 
 /**
- * Looks at the work tree without changing it. Returns
- * `{ toplevel, commit, dirty: string[], hidden: string[], untracked: string[], outsideIgnores: string[] }`.
- * Throws a Stop outside a work tree.
+ * Fills `folder` (new and empty) with the tip of `branch` on `remote`: init, fetch, `ls-remote` and
+ * the fetched commit must agree, then a detached checkout. Resolves `{ commit }` or throws a Stop.
  */
-export function inspectWorkTree({ git, root }) {
-  const inside = git(["rev-parse", "--is-inside-work-tree"]);
-  if (inside.status !== 0 || inside.stdout.trim() !== "true") {
-    throw new Stop("this is not a git work tree; run this in a clone of the repository");
-  }
-  const top = git(["rev-parse", "--show-toplevel"]).stdout.trim();
-  let same = false;
-  try {
-    same = realpathSync(top) === realpathSync(root);
-  } catch {
-    same = false;
-  }
-  if (!same)
-    throw new Stop(
-      "the kit's scripts are not at the top of a git work tree, so the checkout cannot be checked",
-    );
-  const head = git(["rev-parse", "HEAD"]);
-  if (head.status !== 0) throw new Stop("this repository has no commit yet");
-  const commit = head.stdout.trim();
-
-  const dirty = lines(
-    git(["status", "--porcelain=v1", "-z", "--untracked-files=no", "--ignore-submodules=none"])
-      .stdout,
-  ).map((entry) => entry.slice(3));
-  const hidden = [];
-  for (const entry of git(["ls-files", "-v", "-z"]).stdout.split("\0")) {
-    if (entry === "") continue;
-    const tag = entry[0];
-    if ((tag >= "a" && tag <= "z") || tag === "S") hidden.push(entry.slice(2));
-  }
-  // Only per-directory ignore files are consulted (no .git/info/exclude, no global file).
-  const untracked = lines(
-    git(["ls-files", "--others", "--exclude-per-directory=.gitignore", "-z"]).stdout,
+export function cloneBranch({ git, remote, branch, folder }) {
+  const init = git(["init", "-q", folder]);
+  if (init.status !== 0)
+    throw new Stop("a temporary clone could not be started, so nothing was applied");
+  const fetched = git(
+    ["fetch", "--no-tags", "--quiet", "--depth=1", "--", remote, `refs/heads/${branch}`],
+    {
+      remote: true,
+    },
   );
-  const outsideIgnores = [];
-  const ignored = lines(
-    git([
-      "ls-files",
-      "--others",
-      "--ignored",
-      "--exclude-per-directory=.gitignore",
-      "--directory",
-      "-z",
-    ]).stdout,
-  );
-  for (const entry of ignored) {
-    // `source:line:pattern<TAB>path`; the source is the file whose rule hid the entry.
-    const why = git(["check-ignore", "-v", "--no-index", "--", entry]).stdout;
-    const sourcePath = /^(.*?):\d+:/.exec(why)?.[1] ?? "";
-    const tracked =
-      sourcePath !== "" && git(["ls-files", "--error-unmatch", "--", sourcePath]).status === 0;
-    const isIgnoreFile = sourcePath === ".gitignore" || sourcePath.endsWith("/.gitignore");
-    if (!tracked || !isIgnoreFile) outsideIgnores.push(entry);
-  }
-  const changed = contentDifferences({ git, root, commit });
-  return { toplevel: top, commit, dirty, hidden, untracked, outsideIgnores, changed };
-}
-
-/**
- * Compares what is on disk with what the commit holds, without asking git's index or any filter:
- * each tracked file's blob (from `git ls-tree -r -z`) against `git hash-object --no-filters` of the
- * work-tree file, and its mode against `lstat`. Returns the paths that differ or are missing.
- * Throws a Stop when a file cannot be read.
- */
-export function contentDifferences({ git, root, commit }) {
-  const differing = [];
-  const hashed = [];
-  for (const entry of lines(git(["ls-tree", "-r", "-z", commit]).stdout)) {
-    const tab = entry.indexOf("\t");
-    const [mode, type, sha] = entry.slice(0, tab).split(" ");
-    const path = entry.slice(tab + 1);
-    if (type === "commit") continue; // a submodule: `git status --ignore-submodules=none` covers it
-    if (path.includes("\n")) {
-      differing.push(path.replaceAll("\n", "?"));
-      continue;
-    }
-    let info;
-    try {
-      info = lstatSync(join(root, path));
-    } catch {
-      differing.push(path);
-      continue;
-    }
-    let actualMode;
-    if (info.isSymbolicLink()) actualMode = "120000";
-    else if (info.isFile()) actualMode = (info.mode & 0o100) !== 0 ? "100755" : "100644";
-    if (actualMode !== mode) {
-      differing.push(path);
-      continue;
-    }
-    if (mode === "120000") {
-      const result = git(["hash-object", "--no-filters", "--stdin"], {
-        input: readlinkSync(join(root, path)),
-      });
-      if (result.status !== 0 || result.stdout.trim() !== sha) differing.push(path);
-    } else {
-      hashed.push({ path, sha });
-    }
-  }
-  if (hashed.length > 0) {
-    const result = git(["hash-object", "--no-filters", "--stdin-paths"], {
-      input: hashed.map((file) => join(root, file.path)).join("\n") + "\n",
-    });
-    const found = result.stdout.split("\n").filter((line) => line !== "");
-    if (result.status !== 0 || found.length !== hashed.length) {
-      throw new Stop(
-        "a tracked file could not be read to compare it with the commit, so the checkout cannot be confirmed",
-      );
-    }
-    hashed.forEach((file, index) => {
-      if (found[index] !== file.sha) differing.push(file.path);
-    });
-  }
-  return differing;
-}
-
-/**
- * Configuration that lets a clone show something other than the commit: a URL rewrite, a clean or
- * smudge filter, an attributes file. Any of them, at any level, is refused. Returns a sentence or `undefined`.
- */
-export function configProblem({ git, root }) {
-  const rewrites = git(["config", "--get-regexp", "^url\\."])
-    .stdout.split("\n")
-    .filter((line) => /^url\..*\.(?:push)?insteadof\s/i.test(line));
-  if (rewrites.length > 0) {
-    return `git is configured to rewrite URLs (${show(rewrites.map((line) => line.split(/\s/)[0]))}), which can send a fetch of the recorded repository somewhere else. Remove every url.*.insteadOf and url.*.pushInsteadOf setting, at every level`;
-  }
-  const filters = git(["config", "--get-regexp", "^filter\\."])
-    .stdout.split("\n")
-    .filter((line) => line !== "");
-  if (filters.length > 0) {
-    return `git is configured with filters (${show(filters.map((line) => line.split(/\s/)[0]))}), which can make a changed file look unchanged. Remove every filter.* setting`;
-  }
-  if (git(["config", "--get", "core.attributesFile"]).status === 0) {
-    return "core.attributesFile is set, which can attach a filter to any file. Unset it";
-  }
-  const attributesPath = git(["rev-parse", "--git-path", "info/attributes"]).stdout.trim();
-  if (attributesPath !== "") {
-    let text = "";
-    try {
-      text = readFileSync(
-        isAbsolute(attributesPath) ? attributesPath : join(root, attributesPath),
-        "utf8",
-      );
-    } catch {
-      text = "";
-    }
-    if (text.trim() !== "")
-      return ".git/info/attributes is not empty, which can attach a filter to any file. Empty it";
-  }
-  for (const name of lines(git(["ls-files", "-z"]).stdout)) {
-    if (name !== ".gitattributes" && !name.endsWith("/.gitattributes")) continue;
-    let text = "";
-    try {
-      text = readFileSync(join(root, name), "utf8");
-    } catch {
-      text = "";
-    }
-    if (/(^|\s)filter=/m.test(text))
-      return `${name} attaches a filter to files; this check does not allow filters`;
-  }
-  return undefined;
-}
-
-/** A clean-tree problem sentence, or `undefined`. */
-export function cleanTreeProblem(tree) {
-  if (tree.dirty.length > 0)
-    return `the tree has uncommitted changes (${show(tree.dirty)}). Commit them through a pull request, or restore them`;
-  if (tree.hidden.length > 0) {
-    return `tracked files are hidden from git with assume-unchanged or skip-worktree (${show(tree.hidden)}). Undo that with git update-index --no-assume-unchanged --no-skip-worktree`;
-  }
-  if (tree.untracked.length > 0)
-    return `the tree has untracked files (${show(tree.untracked)}). Remove them or commit them through a pull request`;
-  if (tree.changed.length > 0) {
-    return `tracked files differ from the commit in content or mode (${show(tree.changed)}), even though git may not report them. Restore them`;
-  }
-  if (tree.outsideIgnores.length > 0) {
-    return `files are hidden by an ignore rule that is not a committed .gitignore (${show(tree.outsideIgnores)}). Only committed .gitignore files may hide files from this check`;
-  }
-  return undefined;
-}
-
-/**
- * Confirms the checkout for an apply. `expectedRemote` is the URL the retained bucket records for
- * this stack. Resolves `{ commit }` or throws a Stop that names the check.
- */
-export function checkCheckoutForApply({ git, root, expectedRemote, branch = "main" }) {
-  const tree = inspectWorkTree({ git, root });
-  const origin = git(["remote", "get-url", "origin"]);
-  if (origin.status !== 0)
-    throw new Stop(`this clone has no origin remote, so origin/${branch} cannot be confirmed`);
-  const pushUrl = git(["remote", "get-url", "--push", "origin"]);
-  for (const url of [origin.stdout.trim(), pushUrl.stdout.trim()]) {
-    if (!sameRemote(url, expectedRemote)) {
-      throw new Stop(
-        "origin is not the repository this stack was bootstrapped for (a fork, a lookalike owner, another host, or an insteadOf rewrite). Fix origin; do not change the recorded one",
-      );
-    }
-  }
-  const rewritten = configProblem({ git, root });
-  if (rewritten) throw new Stop(rewritten);
-  // `ls-remote --get-url` applies every rewrite git knows of: the recorded URL must come back as it went in.
-  const resolved = git(["ls-remote", "--get-url", expectedRemote]).stdout.trim();
-  if (resolved !== expectedRemote) {
-    throw new Stop(
-      "git resolves the recorded repository URL to somewhere else (a URL rewrite is in effect), so the checkout cannot be confirmed",
-    );
-  }
-  const problem = cleanTreeProblem(tree);
-  if (problem) throw new Stop(problem);
-  // Learn main from the expected remote itself, twice, by two routes.
-  const fetched = git(["fetch", "--no-tags", "--quiet", expectedRemote, `refs/heads/${branch}`]);
   if (fetched.status !== 0) {
     throw new Stop(
-      `git fetch of ${branch} failed (no network, or no access), so origin/${branch} cannot be confirmed. Nothing was applied`,
+      `git could not fetch ${branch} from the recorded repository (${escapeForDisplay(remote)}). ${AUTH_HELP}`,
     );
   }
-  const mainCommit = git(["rev-parse", "FETCH_HEAD"]).stdout.trim();
-  const listed = git(["ls-remote", expectedRemote, `refs/heads/${branch}`]);
-  const listedCommit = listed.stdout.split(/\s+/)[0] ?? "";
-  if (listed.status !== 0 || listedCommit !== mainCommit || !/^[0-9a-f]{40}$/.test(mainCommit)) {
+  const fetchedCommit = git(["rev-parse", "--verify", "FETCH_HEAD^{commit}"]).stdout.trim();
+  const tip = remoteBranchTip({ git, remote, branch });
+  if (!/^[0-9a-f]{40}$/.test(fetchedCommit) || tip !== fetchedCommit) {
     throw new Stop(
-      `the fetch and ls-remote disagree about origin/${branch}, so it cannot be confirmed. Run this again`,
+      `the fetch and ls-remote disagree about ${branch} on the recorded repository, so it cannot be confirmed. Run this again`,
     );
   }
-  if (tree.commit !== mainCommit) {
-    const headIsAncestor =
-      git(["merge-base", "--is-ancestor", tree.commit, mainCommit]).status === 0;
-    const mainIsAncestor =
-      git(["merge-base", "--is-ancestor", mainCommit, tree.commit]).status === 0;
-    const how = headIsAncestor
-      ? `behind origin/${branch}: run git pull`
-      : mainIsAncestor
-        ? `ahead of origin/${branch}: it has commits that are not merged`
-        : `diverged from origin/${branch}`;
-    throw new Stop(
-      `HEAD ${tree.commit.slice(0, 12)} is not origin/${branch} ${mainCommit.slice(0, 12)}; it is ${how}`,
-    );
-  }
-  return { commit: tree.commit };
+  const checkout = git(["checkout", "-q", "--detach", fetchedCommit]);
+  if (checkout.status !== 0)
+    throw new Stop("the temporary clone could not be checked out, so nothing was applied");
+  return confirmCheckout({ git, remote, branch, expectedCommit: fetchedCommit });
 }
 
 /**
- * The read-only description `infra:plan` prints. It never fetches. Returns
- * `{ commit, label, dirty, untracked }`, with `label` one of the three the plan text allows.
+ * Confirms the clone is still what it should be: `HEAD` is `expectedCommit` (when given), and the
+ * recorded remote still reports that commit as the tip of `branch`. Resolves `{ commit }` or throws a Stop.
  */
-export function describeCheckoutForPlan({ git, root, branch = "main" }) {
-  const tree = inspectWorkTree({ git, root });
-  const main = git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`]);
-  const onMain = main.status === 0 && main.stdout.trim() === tree.commit;
-  const unclean = tree.dirty.length + tree.hidden.length + tree.changed.length > 0;
-  return {
-    commit: tree.commit,
-    label: unclean ? "uncommitted changes" : onMain ? `origin/${branch}` : `not origin/${branch}`,
-    dirty: [...new Set([...tree.dirty, ...tree.hidden, ...tree.changed])],
-    untracked: [...tree.untracked, ...tree.outsideIgnores],
-  };
+export function confirmCheckout({ git, remote, branch, expectedCommit }) {
+  const head = git(["rev-parse", "--verify", "HEAD^{commit}"]);
+  const commit = head.stdout.trim();
+  if (head.status !== 0 || !/^[0-9a-f]{40}$/.test(commit))
+    throw new Stop("the clone has no commit to apply");
+  if (expectedCommit !== undefined && commit !== expectedCommit)
+    throw new Stop("the clone is not at the commit that was fetched, so nothing was applied");
+  const tip = remoteBranchTip({ git, remote, branch });
+  if (tip === undefined) {
+    throw new Stop(
+      `git could not read ${branch} on the recorded repository, so it cannot be confirmed. ${AUTH_HELP}`,
+    );
+  }
+  if (tip !== commit) {
+    throw new Stop(
+      `the clone (${commit.slice(0, 12)}) is not ${branch} on the recorded repository now (${tip.slice(0, 12)}); it moved while this ran. Run this again`,
+    );
+  }
+  return { commit };
+}
+
+/**
+ * A sentence when the person's own checkout is not at the commit that is being planned or applied,
+ * else `undefined`. It is a note, not a refusal: the person's checkout is never what runs.
+ */
+export function checkoutNote({ git, commit, branch }) {
+  const head = git(["rev-parse", "--verify", "HEAD^{commit}"]);
+  const here = head.stdout.trim();
+  if (head.status !== 0 || here === "") return undefined;
+  if (here !== commit)
+    return `your checkout is at ${here.slice(0, 12)}, not ${branch} ${commit.slice(0, 12)}. This runs from a clean clone of ${branch}; nothing in your checkout is used`;
+  const status = git(["status", "--porcelain=v1", "-z", "--untracked-files=no"]);
+  if (status.status === 0 && status.stdout !== "")
+    return `your checkout has uncommitted changes. This runs from a clean clone of ${branch}; they are not part of it`;
+  return undefined;
 }

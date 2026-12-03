@@ -7,6 +7,8 @@
 // Each entry fixes the folder the stack file is in, the branch the checkout must be at, and (for
 // the reference stack) the stack's name. The app stack's name is `service.yaml` `id`, as before.
 // The folder and the name are in the plan code, so a code for one stack is refused for another.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { Usage } from "./infra-guard.mjs";
 
 export const STACKS = Object.freeze({
@@ -30,10 +32,22 @@ export const STACKS = Object.freeze({
 
 export const STACK_KEYS = Object.freeze(Object.keys(STACKS));
 
-/** The entry for a key, or a usage error that lists the keys there are. */
-export function stackEntry(key) {
-  if (typeof key !== "string" || !Object.hasOwn(STACKS, key)) {
-    throw new Usage(`--stack must be one of: ${STACK_KEYS.join(", ")}`);
+/**
+ * The keys this copy of the kit can use: the app always, and a stack in a folder only when its
+ * stack file is there (a copy made from the kit has no `apps/reference`). `base` is the repository root.
+ */
+export function stackKeysFor(base) {
+  return STACK_KEYS.filter(
+    (key) =>
+      STACKS[key].folder === "." || existsSync(join(base, STACKS[key].folder, "alchemy.run.ts")),
+  );
+}
+
+/** The entry for a key, or a usage error that lists the keys this copy has. */
+export function stackEntry(key, base) {
+  const offered = base === undefined ? STACK_KEYS : stackKeysFor(base);
+  if (typeof key !== "string" || !Object.hasOwn(STACKS, key) || !offered.includes(key)) {
+    throw new Usage(`--stack must be one of: ${offered.join(", ")}`);
   }
   return STACKS[key];
 }
@@ -42,7 +56,7 @@ export function stackEntry(key) {
  * Takes `--stack <key>` out of the arguments (once, at most). Returns `{ stack, rest }` where
  * `stack` is the entry (the app when the flag is absent) and `rest` is every other argument.
  */
-export function takeStackFlag(argv) {
+export function takeStackFlag(argv, base) {
   const rest = [];
   let key;
   for (let index = 0; index < argv.length; index += 1) {
@@ -51,12 +65,14 @@ export function takeStackFlag(argv) {
       if (key !== undefined) throw new Usage("--stack was given twice");
       key = argv[(index += 1)];
       if (key === undefined)
-        throw new Usage(`--stack needs a value: one of ${STACK_KEYS.join(", ")}`);
+        throw new Usage(
+          `--stack needs a value: one of ${(base === undefined ? STACK_KEYS : stackKeysFor(base)).join(", ")}`,
+        );
     } else {
       rest.push(arg);
     }
   }
-  return { stack: stackEntry(key ?? "app"), rest };
+  return { stack: stackEntry(key ?? "app", base), rest };
 }
 
 /** ` --stack <key>` for a command line that must name a stack other than the app, else empty. */
@@ -74,4 +90,30 @@ export function stackNameProblem(planned, expectedName, folder) {
   const found = planned?.stack?.name;
   if (typeof found === "string" && found === expectedName) return undefined;
   return `the stack file in ${folder === "." ? "the repository root" : folder} names its stack ${typeof found === "string" ? JSON.stringify(found) : "nothing"}, not ${JSON.stringify(expectedName)}. Nothing was applied`;
+}
+
+/**
+ * The stack file reports the state store settings it read when it began to load (`stackSettings`);
+ * they must equal the ones this command hashed. A file that reports nothing is not compared.
+ */
+export function stateStoreProblem(reported, expected) {
+  if (reported === undefined) return undefined;
+  const normal = (store) =>
+    JSON.stringify(
+      ["backend", "workerName", "domain"].map((key) =>
+        typeof store?.[key] === "string" && store[key] !== "" ? store[key] : null,
+      ),
+    );
+  if (normal(reported) === normal(expected)) return undefined;
+  return "the stack file read different state store settings from the ones this command checked (service.yaml alchemy.stateStore). Nothing was applied";
+}
+
+/**
+ * `backend: local` keeps Alchemy's state in `.alchemy/` beside the checkout. The guarded commands run
+ * in a temporary clone that is removed afterwards, and Alchemy 2.0.0-beta.85 has no setting for
+ * where local state goes, so a local backend would plan from nothing and lose what an apply wrote.
+ */
+export function stateBackendProblem(stateStore) {
+  if (stateStore?.backend !== "local") return undefined;
+  return "service.yaml alchemy.stateStore.backend is local, which keeps state in .alchemy beside one checkout. The guarded plan and apply run in a temporary clone that is deleted afterwards, so that state would be lost. Use the account's shared store: remove the backend line, then run vp run state:bootstrap (docs/state.md)";
 }

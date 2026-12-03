@@ -15,8 +15,16 @@ import {
   parseUnlockArguments,
   toolProblem,
 } from "./infra-guard.mjs";
-import { runDrift, runPlan } from "./infra-plan.mjs";
-import { ACCOUNT, CREATE, NOOP, codeFor, makeApplyContext, stackPlan } from "./infra-test-kit.mjs";
+import { runDrift, runPlan, runPlanFromClone } from "./infra-plan.mjs";
+import {
+  ACCOUNT,
+  CREATE,
+  NOOP,
+  codeFor,
+  fakeEngine,
+  makeApplyContext,
+  stackPlan,
+} from "./infra-test-kit.mjs";
 
 const writes = (ctx) => ctx.bucket.calls.filter((call) => ["put", "delete"].includes(call.op));
 
@@ -31,38 +39,7 @@ describe("plan", () => {
     expect(ctx.log).not.toContain("apply");
   });
 
-  test("an unclean tree, untracked files or another account give no code, with the reason", async () => {
-    const cases = [
-      [
-        {
-          checkout: () => ({
-            commit: "a".repeat(40),
-            label: "uncommitted changes",
-            dirty: ["a.txt"],
-            untracked: [],
-          }),
-        },
-        /uncommitted changes/,
-      ],
-      [
-        {
-          checkout: () => ({
-            commit: "a".repeat(40),
-            label: "origin/main",
-            dirty: [],
-            untracked: ["b.txt"],
-          }),
-        },
-        /untracked files/,
-      ],
-    ];
-    for (const [ctxOverride, pattern] of cases) {
-      const ctx = makeApplyContext({ plans: [stackPlan([CREATE])], ctx: ctxOverride });
-      expect(await runPlan([], ctx)).toBe(0);
-      expect(ctx.output.join("\n")).toMatch(/NO PLAN CODE: /);
-      expect(ctx.output.join("\n")).toMatch(pattern);
-      expect(ctx.output.join("\n")).not.toMatch(/PLAN CODE: [0-9A-Z]{4}-/);
-    }
+  test("another account gives no code, with the reason", async () => {
     const base = makeApplyContext().settings();
     const other = makeApplyContext({
       plans: [stackPlan([CREATE])],
@@ -70,6 +47,49 @@ describe("plan", () => {
     });
     expect(await runPlan([], other)).toBe(0);
     expect(other.output.join("\n")).toMatch(/NO PLAN CODE: /);
+  });
+
+  test("the plan and the drift check run from a fresh clone that is removed afterwards", async () => {
+    for (const [command, engineCommand] of [
+      ["plan", "plan-engine"],
+      ["drift", "drift-engine"],
+    ]) {
+      const ctx = makeApplyContext({ plans: [stackPlan([NOOP])] });
+      await runPlanFromClone([], ctx, command);
+      expect(ctx.log.slice(0, 5)).toEqual([
+        "tempFolder",
+        "clone:https://github.com/acme/demo-app:main",
+        "install",
+        "confirmClone",
+        `engine:${engineCommand}`,
+      ]);
+      expect(ctx.log.at(-1)).toBe("removeFolder");
+    }
+  });
+
+  test("the plan from a clone refuses a local state backend and a missing record", async () => {
+    const base = makeApplyContext().settings();
+    const local = makeApplyContext({
+      ctx: { settings: () => ({ ...base, stateStore: { ...base.stateStore, backend: "local" } }) },
+    });
+    await expect(runPlanFromClone([], local)).rejects.toThrow(/backend is local/);
+    const unrecorded = makeApplyContext({ ctx: { recordedRepository: async () => undefined } });
+    await expect(runPlanFromClone([], unrecorded)).rejects.toThrow(/no record/);
+    expect(unrecorded.log).not.toContain("tempFolder");
+  });
+
+  test("a stack file that read other state store settings gives no plan", async () => {
+    const engine = fakeEngine({ plans: [stackPlan([CREATE])], log: [] });
+    const ctx = makeApplyContext({
+      engine: {
+        ...engine,
+        plan: async (options) => ({
+          ...(await engine.plan(options)),
+          stackSettings: { stateStore: { workerName: "someone-else" } },
+        }),
+      },
+    });
+    await expect(runPlan([], ctx)).rejects.toThrow(/different state store settings/);
   });
 
   test("a store that is not current stops it with exit 3 and never creates it", async () => {

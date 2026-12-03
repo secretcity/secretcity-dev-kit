@@ -36,6 +36,8 @@ const appRoot = existsSync(join(stackFolder, "apps/web/vite.config.ts")) ? "apps
 // stack id come from it, and the program refuses to run if the file is different afterwards.
 const serviceYamlAtLoad = readFileSync(serviceYaml, "utf8");
 const { stackName, stateStore } = readStackSettings();
+// What this file read from service.yaml, for the guarded commands to compare with what they checked.
+export const stackSettings = { stackName, stateStore };
 
 /**
  * Reads the stable app stack identity from service.yaml before Alchemy plans resources, and the

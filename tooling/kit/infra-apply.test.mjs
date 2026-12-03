@@ -14,6 +14,7 @@ import {
   NOOP,
   TOKEN,
   codeFor,
+  fakeEngine,
   fakeSignals,
   makeApplyContext,
   node,
@@ -63,9 +64,11 @@ describe("a good apply", () => {
     expect(exit).toBe(0);
     expect(ctx.errors).toEqual([]);
     expect(ctx.log).toEqual([
-      "checkout:https://github.com/acme/demo-app",
+      "tempFolder",
+      "clone:https://github.com/acme/demo-app:main",
       "install",
-      "checkout:https://github.com/acme/demo-app",
+      "confirmClone",
+      "engine:apply-engine",
       "checkout:https://github.com/acme/demo-app",
       "plan:prod",
       "ask",
@@ -75,6 +78,7 @@ describe("a good apply", () => {
       "close",
       "plan:prod",
       "close",
+      "removeFolder",
     ]);
     // The export was in the bucket, and the lock held, before the first provider call.
     expect(applyChecks).toEqual([{ exports: 1, lock: true }]);
@@ -674,16 +678,17 @@ describe("the recorded repository and the checkout", () => {
     expect((await run(GOOD, ctx)).exit).toBe(3);
     expect(stopLine(ctx)).toContain("uncommitted");
     expect(lockObject(ctx)).toBeUndefined();
-    expect(ctx.log).not.toContain("install");
+    expect(ctx.log.filter((entry) => entry.startsWith("plan"))).toEqual([]);
+    expect(ctx.log.at(-1)).toBe("removeFolder");
   });
 });
 
 describe("install", () => {
-  test("the lockfile is installed frozen after the checkout and before the plan", async () => {
+  test("the lockfile is installed frozen after the clone and before the plan", async () => {
     const ok = makeApplyContext({ plans: [PLAN, stackPlan([NOOP])] });
     await run(GOOD, ok);
     expect(ok.log.indexOf("install")).toBeGreaterThan(
-      ok.log.findIndex((entry) => entry.startsWith("checkout")),
+      ok.log.findIndex((entry) => entry.startsWith("clone")),
     );
     expect(ok.log.indexOf("install")).toBeLessThan(ok.log.indexOf("plan:prod"));
   });
@@ -692,6 +697,87 @@ describe("install", () => {
     const ctx = makeApplyContext({ ctx: { installFrozen: async () => false } });
     expect((await run(GOOD, ctx)).exit).toBe(3);
     expect(ctx.log.filter((entry) => entry.startsWith("plan"))).toEqual([]);
+    expect(ctx.log.at(-1)).toBe("removeFolder");
+  });
+});
+
+describe("the fresh clone", () => {
+  test("the clone is removed after a failed clone, a missing guard and a failed engine", async () => {
+    for (const ctxOverrides of [
+      {
+        cloneRemote: () => {
+          throw new Stop("git could not fetch main");
+        },
+      },
+      { hasEntry: () => false },
+      {
+        confirmClone: () => {
+          throw new Stop("moved");
+        },
+      },
+    ]) {
+      const ctx = makeApplyContext({ ctx: ctxOverrides });
+      expect((await run(GOOD, ctx)).exit).toBe(3);
+      expect(ctx.log.at(-1)).toBe("removeFolder");
+      expect(ctx.log.filter((entry) => entry.startsWith("plan"))).toEqual([]);
+    }
+  });
+
+  test("a remote form the guard will not clone from is refused before anything is made", async () => {
+    const ctx = makeApplyContext({
+      ctx: { remoteProblem: () => "not a form this command clones" },
+    });
+    expect((await run(GOOD, ctx)).exit).toBe(3);
+    expect(stopLine(ctx)).toContain("not a form");
+    expect(ctx.log).not.toContain("tempFolder");
+  });
+
+  test("the person's checkout is told apart in a note and never used", async () => {
+    const ctx = makeApplyContext({
+      plans: [PLAN, stackPlan([NOOP])],
+      ctx: { checkoutNote: () => "your checkout is at abc, not main def" },
+    });
+    expect((await run(GOOD, ctx)).exit).toBe(0);
+    expect(ctx.errors).toContain("NOTE: your checkout is at abc, not main def");
+  });
+
+  test("backend: local is refused for the guarded apply, naming the shared store", async () => {
+    const base = makeApplyContext().settings();
+    const ctx = makeApplyContext({
+      ctx: { settings: () => ({ ...base, stateStore: { ...base.stateStore, backend: "local" } }) },
+    });
+    expect((await run(GOOD, ctx)).exit).toBe(3);
+    expect(stopLine(ctx)).toMatch(/backend is local.*shared store/);
+    expect(ctx.log).not.toContain("tempFolder");
+  });
+
+  test("a stack file that read other state store settings stops the apply", async () => {
+    const plans = [stackPlan([CREATE]), stackPlan([NOOP])];
+    const engine = fakeEngine({ plans, log: [] });
+    const ctx = makeApplyContext({
+      engine: {
+        ...engine,
+        plan: async (options) => ({
+          ...(await engine.plan(options)),
+          stackSettings: { stateStore: { backend: "local" } },
+        }),
+      },
+    });
+    expect((await run(GOOD, ctx)).exit).toBe(3);
+    expect(stopLine(ctx)).toContain("different state store settings");
+    expect(ctx.log).not.toContain("apply");
+  });
+
+  test("the lock is the same object in the same bucket as before: one key per stack and stage", async () => {
+    let held;
+    const ctx = makeApplyContext({
+      plans: [PLAN, stackPlan([NOOP])],
+      engineOptions: {
+        onApply: () => (held = Object.keys(Object.fromEntries(ctx.bucket.objects))),
+      },
+    });
+    expect((await run(GOOD, ctx)).exit).toBe(0);
+    expect(held.filter((key) => key.startsWith("locks/"))).toEqual([lockKey("demo-app", "prod")]);
   });
 });
 

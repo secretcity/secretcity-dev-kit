@@ -83,3 +83,17 @@ test("typing apply-engine in a shell stops before anything else", () => {
   expect(result.status).toBe(3);
   expect(result.stderr).toMatch(/^STOP: .*apply-engine runs only as part of/m);
 }, 60_000);
+
+test("plan-engine and drift-engine refuse in a shell too", () => {
+  for (const command of ["plan-engine", "drift-engine"]) {
+    const result = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL("./infra.mjs", import.meta.url)), command],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env.PATH } },
+    );
+    expect(result.status, command).toBe(3);
+    expect(result.stderr, command).toMatch(
+      new RegExp(`^STOP: ${command} runs only as part of`, "m"),
+    );
+  }
+}, 60_000);

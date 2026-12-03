@@ -2,8 +2,11 @@
 // refusal path runs in a test (infra-apply.test.mjs). docs/design/guarded-apply.md is the contract:
 // the steps below are its table, in order, with these changes the reviews asked for:
 //
-//   - the repository the checkout must match is the one `state:bootstrap` recorded in the retained
-//     bucket, not a file the branch could change, so the bucket is read before the checkout is judged;
+//   - the repository the apply runs from is the one `state:bootstrap` recorded in the retained
+//     bucket, not a file the branch could change: `runApply` (the person's side) reads the record,
+//     makes a fresh clone of it at the branch tip and runs `runApplyEngine` from that clone, in its
+//     own process (infra-clone.mjs, infra-child.mjs). Only the engine side loads the stack and Alchemy;
+//     the person's checkout is never run;
 //   - the person types the stage name before anything changes;
 //   - `confirmStoreCurrent` runs right before the apply, and the engine refuses to apply without
 //     its token;
@@ -15,7 +18,8 @@
 // `stdoutIsTTY`, `recordedRepository`, `checkoutForApply`, `installFrozen`, `verifyAccount`,
 // `confirmStore`, `ask`, `signals`, `exitNow`, `clock`, `timers`, `host`, `user`, `pid`, `bucket`.
 import { acquireLock } from "./infra-lock.mjs";
-import { stackFlagFor, stackNameProblem } from "./infra-stacks.mjs";
+import { launchInClone } from "./infra-clone.mjs";
+import { stackFlagFor, stackNameProblem, stateStoreProblem } from "./infra-stacks.mjs";
 import { providerD1Type } from "./d1-type.mjs";
 import { flaggedStatements } from "./migration-check.mjs";
 import {
@@ -41,7 +45,7 @@ import {
 } from "./infra-plan.mjs";
 import { exportBucketName } from "./state-store.mjs";
 
-const STAGE = "prod";
+export const STAGE = "prod";
 
 const changes = (summary) =>
   summary.create +
@@ -57,7 +61,7 @@ const changes = (summary) =>
  * the frozen install) and once more by the process that plans and applies. Resolves
  * `{ settings, store, commit }` or throws a Stop.
  */
-async function preflight(ctx) {
+async function preflight(ctx, { inClone }) {
   const environment = environmentProblem({
     env: ctx.env,
     stdinIsTTY: ctx.stdinIsTTY,
@@ -110,42 +114,33 @@ async function preflight(ctx) {
       `service.yaml repository (${escapeForDisplay(String(settings.repository))}) is not the repository the retained bucket recorded for this stack (${escapeForDisplay(record.repository)}). Nothing in the branch can change that record`,
     );
   }
-  const { commit } = ctx.checkoutForApply(record.remote, settings.branch);
-  return { settings, store, commit };
+  // In the clone (the engine), the clone must still be the tip of the branch on the recorded remote.
+  const commit = inClone ? ctx.checkoutForApply(record.remote, settings.branch).commit : undefined;
+  return { settings, store, commit, record };
 }
 
 /**
  * Runs the apply: the part that talks to the person. It checks the account, the store and the
- * checkout, installs from the frozen lockfile, checks everything again against what is now
- * installed, and only then hands the plan code and the stage to `ctx.runEngine`, which runs
- * `runApplyEngine` in a fresh process so that it loads the Alchemy that was just installed.
+ * record of the repository, makes a fresh clone of the recorded remote at the tip of the branch,
+ * installs from the frozen lockfile there, and runs the engine from that clone in a fresh process
+ * (`ctx.runEngine`, which runs `runApplyEngine` there). The person's checkout is not run or read.
  * Resolves the exit code; a Stop or Usage thrown here is the caller's to print.
  */
 export async function runApply(argv, ctx) {
-  const { code: given, allowDestroy } = parseApplyArguments(argv);
-  const first = await preflight(ctx);
-  if (!(await ctx.installFrozen())) {
-    throw new Stop(
-      "vp install --frozen-lockfile failed, so node_modules cannot be made to match the lockfile at this commit",
-    );
-  }
-  const second = await preflight(ctx);
-  if (second.commit !== first.commit) {
-    throw new Stop("the checked-out commit changed while the install ran, so nothing was applied");
-  }
-  return ctx.runEngine({ code: given, allowDestroy, stage: STAGE });
+  parseApplyArguments(argv);
+  const { settings, record } = await preflight(ctx, { inClone: false });
+  return launchInClone(ctx, { command: "apply", args: argv, settings, record });
 }
 
 /**
- * The engine half: plan, compare with the code, take the lock, confirm, export, apply, re-plan.
- * It is the only half that loads Alchemy and the stack file, and it reads nothing from the process
- * that started it except the plan code, the destroy flag and the stage. Every typed confirmation
- * comes back through `ctx.ask`.
+ * The engine half, run from the clone: plan, compare with the code, take the lock, confirm,
+ * export, apply, re-plan. It reads nothing from the process that started it except the plan code,
+ * the destroy flag and the stage. Every typed confirmation comes back through `ctx.ask`. It is not
+ * authenticated: any process that opens the channel could drive it, and the design note says so.
  */
 export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) {
   if (stage !== STAGE) throw new Stop(`this apply is for the ${STAGE} stage only`);
-  const { settings, store, commit } = await preflight(ctx);
-  const afterInstall = settings;
+  const { settings, store, commit } = await preflight(ctx, { inClone: true });
   const inputs = await ctx.inputs();
   if (inputs.reasons.length > 0)
     throw new Stop(`the stack cannot be planned yet: ${inputs.reasons.join("; ")}`);
@@ -213,6 +208,8 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
     checkpoint();
     const wrongName = stackNameProblem(handle.stackPlan, settings.stack, settings.folder);
     if (wrongName) throw new Stop(wrongName);
+    const wrongStore = stateStoreProblem(handle.stackSettings?.stateStore, settings.stateStore);
+    if (wrongStore) throw new Stop(wrongStore);
     let document;
     try {
       document = planDocument(handle.stackPlan);
@@ -229,8 +226,8 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
       account: settings.accountId,
       stateStore: stateStoreHash(settings.stateStore),
       tools: {
-        alchemy: afterInstall.tools.installed.alchemy,
-        cloudflare: afterInstall.tools.installed.cloudflare,
+        alchemy: settings.tools.installed.alchemy,
+        cloudflare: settings.tools.installed.cloudflare,
       },
       plan: document,
     });

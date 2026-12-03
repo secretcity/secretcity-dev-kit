@@ -3,7 +3,8 @@
 import { makeFakeBucket } from "./fake-bucket.mjs";
 import { planCode, planDocument } from "./plan-code.mjs";
 import { runApplyEngine } from "./infra-apply.mjs";
-import { stateStoreHash } from "./infra-plan.mjs";
+import { runDrift, runPlan, stateStoreHash } from "./infra-plan.mjs";
+import { parseApplyArguments } from "./infra-guard.mjs";
 import { confirmStoreCurrent } from "./state-store.mjs";
 
 export const ACCOUNT = "0123456789abcdef0123456789abcdef";
@@ -205,14 +206,40 @@ export function makeApplyContext(overrides = {}) {
       log.push(`checkout:${remote}`);
       return { commit: COMMIT };
     },
-    checkout: () => ({ commit: COMMIT, label: "origin/main", dirty: [], untracked: [] }),
+    checkout: () => ({ commit: COMMIT, label: "origin/main" }),
+    session: {},
+    remoteProblem: () => undefined,
+    tempFolder: () => {
+      log.push("tempFolder");
+      return "/tmp/kit-infra-fake";
+    },
+    cloneRemote: ({ remote, branch }) => {
+      log.push(`clone:${remote}:${branch}`);
+      return { commit: COMMIT };
+    },
+    checkoutNote: () => undefined,
+    hasEntry: () => true,
+    confirmClone: () => {
+      log.push("confirmClone");
+    },
+    removeFolder: () => {
+      log.push("removeFolder");
+    },
     installFrozen: async () => {
       log.push("install");
       return true;
     },
     inputs: async () => ({ reasons: [] }),
     // The engine half runs in the same process here; the real command runs it in a fresh child.
-    runEngine: (params) => runApplyEngine(params, ctx),
+    runEngine: async ({ engineCommand, start }) => {
+      log.push(`engine:${engineCommand}`);
+      ctx.session.commit = start.commit;
+      ctx.session.remote = start.remote;
+      if (engineCommand === "plan-engine") return runPlan(start.args, ctx);
+      if (engineCommand === "drift-engine") return runDrift(start.args, ctx);
+      const { code, allowDestroy } = parseApplyArguments(start.args);
+      return runApplyEngine({ code, allowDestroy, stage: "prod" }, ctx);
+    },
     // The real type is read from the provider (d1-type.test.mjs pins it to this string).
     d1Type: async () => "Cloudflare.D1Database",
     migrations: async () => [],

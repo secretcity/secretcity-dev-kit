@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, test } from "vite-plus/test";
 import { runApply } from "./infra-apply.mjs";
-import { checkCheckoutForApply, makeGit } from "./infra-git.mjs";
+import { cloneBranch, makeGit } from "./infra-git.mjs";
 import { makeContext } from "./infra.mjs";
 import { STACKS } from "./infra-stacks.mjs";
 import { lockKey } from "./infra-lock.mjs";
@@ -158,53 +158,47 @@ const refuses = (run) => {
 };
 
 describe("probe: the checkout bypasses", () => {
-  test("a url.<evil>.insteadOf rewrite of the recorded https URL, with origin in scp form, is refused", () => {
+  // Round 1 attacked a working copy that is trusted to be clean. The guarded commands now run from
+  // a fresh clone of the recorded remote, so a rewrite, a filter or a mode setting in the person's
+  // checkout has no effect on what is applied.
+  const cloneOfCanonical = (configure) => {
     const base = mkdtempSync(join(tmpdir(), "probe12-"));
     roots.push(base);
-    bareWithCommit(base, "canonical", "export default 'reviewed';\n");
+    const remote = bareWithCommit(base, "canonical", "export default 'reviewed';\n");
     const evil = bareWithCommit(base, "evil", "export default 'not reviewed';\n");
     const work = join(base, "work");
     sh(base, "clone", "-q", evil, work);
-    // origin looks right in the scp form; the https form the record keeps is rewritten.
-    sh(work, "remote", "set-url", "origin", "git@github.com:acme/demo-app");
-    sh(work, "config", `url.${evil}.insteadOf`, "https://github.com/acme/demo-app");
-    const git = makeGit(work, gitEnv);
-    refuses(() =>
-      checkCheckoutForApply({
-        git,
-        root: work,
-        expectedRemote: "https://github.com/acme/demo-app",
-      }),
-    );
+    configure({ work, evil, remote, base });
+    const target = join(base, "target");
+    mkdirSync(target);
+    const git = makeGit(target, { env: gitEnv, allowLocalRemotes: true });
+    cloneBranch({ git, remote, branch: "main", folder: target });
+    return readFileSync(join(target, "alchemy.run.ts"), "utf8");
+  };
+
+  test("a url.<evil>.insteadOf rewrite in the checkout does not redirect the clone", () => {
+    const content = cloneOfCanonical(({ work, evil }) => {
+      sh(work, "remote", "set-url", "origin", "git@github.com:acme/demo-app");
+      sh(work, "config", `url.${evil}.insteadOf`, "https://github.com/acme/demo-app");
+    });
+    expect(content).toBe("export default 'reviewed';\n");
   });
 
-  test("a local clean filter that hides a modified tracked file is refused", () => {
-    const base = mkdtempSync(join(tmpdir(), "probe12-"));
-    roots.push(base);
-    const remote = bareWithCommit(base, "canonical", "export default 'reviewed';\n");
-    const work = join(base, "work");
-    sh(base, "clone", "-q", remote, work);
-    const original = join(base, "original.ts");
-    writeFileSync(original, readFileSync(join(work, "alchemy.run.ts")));
-    writeFileSync(join(work, ".git", "info", "attributes"), "alchemy.run.ts filter=hide\n");
-    sh(work, "config", "filter.hide.clean", `sh -c 'cat >/dev/null; cat ${original}'`);
-    writeFileSync(join(work, "alchemy.run.ts"), "export default 'not reviewed';\n");
-    // Staging refreshes the index: the filter turns the new content back into the committed blob.
-    sh(work, "add", "-A");
-    const git = makeGit(work, gitEnv);
-    refuses(() => checkCheckoutForApply({ git, root: work, expectedRemote: remote }));
+  test("a local clean filter that hides a modified file does not reach the clone", () => {
+    const content = cloneOfCanonical(({ work, base }) => {
+      writeFileSync(join(work, ".git", "info", "attributes"), "alchemy.run.ts filter=hide\n");
+      sh(work, "config", "filter.hide.clean", `sh -c 'cat >/dev/null; cat ${base}/x'`);
+      writeFileSync(join(work, "alchemy.run.ts"), "export default 'not reviewed';\n");
+    });
+    expect(content).toBe("export default 'reviewed';\n");
   });
 
-  test("a mode change hidden by a local core.fileMode=false is refused (design note: 'a mode change')", () => {
-    const base = mkdtempSync(join(tmpdir(), "probe12-"));
-    roots.push(base);
-    const remote = bareWithCommit(base, "canonical", "export default 'reviewed';\n");
-    const work = join(base, "work");
-    sh(base, "clone", "-q", remote, work);
-    sh(work, "config", "core.fileMode", "false");
-    chmodSync(join(work, "run.sh"), 0o755);
-    const git = makeGit(work, gitEnv);
-    refuses(() => checkCheckoutForApply({ git, root: work, expectedRemote: remote }));
+  test("a mode change hidden by core.fileMode=false does not reach the clone", () => {
+    const content = cloneOfCanonical(({ work }) => {
+      sh(work, "config", "core.fileMode", "false");
+      chmodSync(join(work, "run.sh"), 0o755);
+    });
+    expect(content).toBe("export default 'reviewed';\n");
   });
 });
 

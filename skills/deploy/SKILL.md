@@ -28,20 +28,20 @@ The person who owns the Cloudflare account runs `vp run infra:apply <code>` at t
 
 Each failure ends with a line starting `STOP:`. Read it and act on what it says.
 
-| STOP says                                    | What to do                                                                                        |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| names missing credentials                    | The person fills `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in `.env`.                    |
-| Cloudflare refused the token (401/403)       | The token lacks a permission or belongs to another account; compare with the list.                |
-| needs a person at a terminal to type yes     | Expected when an agent runs it. The person runs it themselves.                                    |
-| state store missing or outdated              | Expected before the first deploy. The person runs `vp run state:bootstrap` and types `yes`.       |
-| no workers.dev subdomain yet                 | The person opens Workers & Pages in the dashboard once and chooses one.                           |
-| `teamDomain` empty and no Zero Trust team    | The person turns on Zero Trust in the dashboard and picks a team name.                            |
-| `loginMethod` not found or ambiguous         | The person puts the login method's exact name in `service.yaml` `access.loginMethod`.             |
-| WARP sign-in is on (One-time PIN only)       | The person turns WARP authentication identity off, or names a login method instead.               |
-| `adminEmails` empty                          | Add the person's address to `service.yaml`, or let the deploy ask at a terminal.                  |
-| export bucket missing, or export not written | Nothing was deployed. `vp run state:bootstrap` makes the bucket; check the token's R2 permission. |
-| state store answers 403 on a plan or deploy  | The store's address is refused. Set `alchemy.stateStore.backend: local` (`docs/state.md`).        |
-| an `alchemy` command failed                  | Read the lines above it, fix that cause, then run `vp run infra:apply <code>` again.              |
+| STOP says                                    | What to do                                                                                                                                                            |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| names missing credentials                    | The person fills `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in `.env`.                                                                                        |
+| Cloudflare refused the token (401/403)       | The token lacks a permission or belongs to another account; compare with the list.                                                                                    |
+| needs a person at a terminal to type yes     | Expected when an agent runs it. The person runs it themselves.                                                                                                        |
+| state store missing or outdated              | Expected before the first deploy. The person runs `vp run state:bootstrap` and types `yes`.                                                                           |
+| no workers.dev subdomain yet                 | The person opens Workers & Pages in the dashboard once and chooses one.                                                                                               |
+| `teamDomain` empty and no Zero Trust team    | The person turns on Zero Trust in the dashboard and picks a team name.                                                                                                |
+| `loginMethod` not found or ambiguous         | The person puts the login method's exact name in `service.yaml` `access.loginMethod`.                                                                                 |
+| WARP sign-in is on (One-time PIN only)       | The person turns WARP authentication identity off, or names a login method instead.                                                                                   |
+| `adminEmails` empty                          | Add the person's address to `service.yaml`, or let the deploy ask at a terminal.                                                                                      |
+| export bucket missing, or export not written | Nothing was deployed. `vp run state:bootstrap` makes the bucket; check the token's R2 permission.                                                                     |
+| state store answers 403 on a plan or deploy  | The store's address is refused. Use the account's shared store or your own store Worker (`docs/state.md`); `backend: local` is refused by the guarded plan and apply. |
+| an `alchemy` command failed                  | Read the lines above it, fix that cause, then run `vp run infra:apply <code>` again.                                                                                  |
 
 ## Done when
 

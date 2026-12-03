@@ -32,6 +32,7 @@ function plainQuestion(text) {
 export function runEngineInChild({
   entry,
   args,
+  cwd,
   start,
   ask,
   env = process.env,
@@ -42,6 +43,7 @@ export function runEngineInChild({
   return new Promise((resolve) => {
     const child = forkProcess(entry, args, {
       env,
+      cwd,
       stdio: ["inherit", "inherit", "inherit", "ipc"],
     });
     const prompts = new Map();
@@ -125,11 +127,8 @@ export function childChannel(proc = process) {
   proc.on("message", (message) => {
     if (message === null || typeof message !== "object") return;
     if (message.type === "start") {
-      startResolve({
-        code: message.code,
-        allowDestroy: message.allowDestroy === true,
-        stage: message.stage,
-      });
+      const { type, ...rest } = message;
+      startResolve({ ...rest, allowDestroy: rest.allowDestroy === true });
     } else if (message.type === "answer" && waiting.has(message.id)) {
       const resolveAnswer = waiting.get(message.id);
       waiting.delete(message.id);
