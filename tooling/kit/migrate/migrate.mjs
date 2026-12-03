@@ -479,8 +479,9 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
     );
   }
 
-  // The formatter re-wraps a line once the app's id is shorter than the kit's, so layout is not compared.
-  const sameButForId = (a, b) => a.replace(/\s+/g, "") === b.replace(/\s+/g, "");
+  // The formatter re-wraps a line once the app's id is shorter than the kit's, so layout and trailing commas are not compared.
+  const layoutless = (text) => text.replace(/\s+/g, "").replace(/,(?=[)\]}])/g, "");
+  const sameButForId = (a, b) => layoutless(a) === layoutless(b);
 
   // 5. Kit files that differ from the release only by the app's id (`kit:init` wrote it), and generated
   // outputs: put back as the release ships them, so the update merges them cleanly. Nothing of the app's own is lost.
