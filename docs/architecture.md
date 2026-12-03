@@ -8,6 +8,7 @@ Each app is one Cloudflare Worker in one Git repository:
 
 ```text
 apps/web/src/        React app (Kumo components, design-system styles); routes/ holds the file-based routes
+apps/reference/      The kit's reference site: a static React site with every pattern and sample data. It stays in the kit and is not copied into an app
 apps/web/worker/     Worker: serves the built app and the /api routes
 packages/ui/         Design-system tokens, Kumo theme, shared wrappers, chart palette
 packages/app-worker/ Worker baseline: Access sign-in, roles from the `service.yaml` sign-in lists, user directory, D1 migrations
@@ -23,7 +24,7 @@ service.yaml         The app's identity: id, repository, brand, deployment owner
 
 ## Routing
 
-The app is a single-page app on [TanStack Router](https://tanstack.com/router) (baseline rule BL-407). Pages are files under `apps/web/src/routes`: `index.tsx` is `/`, `kumo.structure.tsx` is `/kumo/structure`, `admin.users.tsx` is `/admin/users`, and `__root.tsx` is the root layout that renders `AppFrame` around an `<Outlet />`. The Vite plugin (`@tanstack/router-plugin/vite`, in `apps/web/vite.config.ts`) turns the folder into `src/routeTree.gen.ts` on every dev start and build; that file is generated but committed, so type-checks work before a build. Each route splits its own chunk (`autoCodeSplitting`).
+The app is a single-page app on [TanStack Router](https://tanstack.com/router) (baseline rule BL-407). Pages are files under `apps/web/src/routes`: `index.tsx` is `/`, `profile.tsx` is `/profile`, `admin.users.tsx` is `/admin/users`, and `__root.tsx` is the root layout that renders `AppFrame` around an `<Outlet />`. The Vite plugin (`@tanstack/router-plugin/vite`, in `apps/web/vite.config.ts`) turns the folder into `src/routeTree.gen.ts` on every dev start and build; that file is generated but committed, so type-checks work before a build. Each route splits its own chunk (`autoCodeSplitting`).
 
 - **Page metadata.** A route declares `staticData: { page: { title, description, section? } }`; the root layout reads the deepest match for the heading, the document title and the section sub-navigation, so adding a page never touches the shell. The navigation lists themselves are in `src/lib/navigation.ts`.
 - **Typed search parameters.** A route validates its search with a Zod schema (`validateSearch`), so `Route.useSearch()` is typed and bad input falls back to a default: `/admin/users?tab=roles` and `/admin/theme?tab=preset` are the examples.

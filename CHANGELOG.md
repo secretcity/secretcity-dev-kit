@@ -11,6 +11,7 @@ Releases are Git tags (`copier copy --vcs-ref <tag>`). The baseline contract the
 
 ### Changed
 
+- **A lean starter.** `apps/web` starts with one starter page instead of the demo pages. The pattern, guide, colour, Kumo and shell pages moved to the kit's reference site in `apps/reference`: a static React site built from `packages/ui`, with no Worker and no sign-in. Copier leaves it out of an app, and `echarts` is no longer an app dependency.
 - **`vp run state:bootstrap` is a separate command and the only way to create or upgrade the state store.** It refuses to run with `CI` set or without a terminal, shows what it will create and waits for a typed `yes`. `vp run deploy` and `vp run infra:plan` no longer create the store: they stop and name it. Every Alchemy process the kit starts carries `CI=true`, so Alchemy refuses to create or upgrade a store on its own.
 - **The stack no longer declares the `<id>-infra-state` bucket.** State exports go to the retained bucket. An app deployed with 1.x must copy its old exports before it applies the next plan, which lists the old bucket for deletion ([`docs/state.md`](docs/state.md#an-app-deployed-with-a-1x-kit)).
 

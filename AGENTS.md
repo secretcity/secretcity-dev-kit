@@ -44,7 +44,7 @@ Load the matching skill before you start; each has a done-check. Claude Code fin
 | [`align-app`](skills/align-app/SKILL.md)                             | Bring a running app onto a release      |
 | [`release-baseline`](skills/release-baseline/SKILL.md)               | Maintainer, optional: cut a kit release |
 
-Read [`docs/design-system.md`](docs/design-system.md) before your first UI change.
+Read [`docs/design-system.md`](docs/design-system.md) before your first UI change. The app starts with one starter page. Every pattern lives in the kit's reference site (`apps/reference`, a static site with sample data; an app made from the kit does not carry it): copy from it with `use-pattern-pages`.
 
 ## Generated files
 
