@@ -62,3 +62,15 @@ export function claimsBaselineAtLeast(project: BaselineProject, minor: number): 
   if (match === null) return false;
   return Number(match[1]) > 0 || Number(match[2]) >= minor;
 }
+
+/** Whether `service.yaml` claims at least baseline `<major>.<minor>`. */
+export function claimsBaselineVersionAtLeast(
+  project: BaselineProject,
+  major: number,
+  minor: number,
+): boolean {
+  const version = project.serviceYaml.data?.baseline?.version;
+  const match = typeof version === "string" ? /^(\d+)\.(\d+)/.exec(version) : null;
+  if (match === null) return false;
+  return Number(match[1]) > major || (Number(match[1]) === major && Number(match[2]) >= minor);
+}

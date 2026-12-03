@@ -7,6 +7,15 @@ description: Adds a D1 table, R2 bucket, KV namespace or Queue to an app by decl
 
 One Alchemy stack owns the whole app: the kit's part is `alchemy.run.ts` (the Worker, its D1 database, the Access application), and yours is `infra/app.ts` ([`docs/architecture.md`](../../docs/architecture.md)). A resource declared in `infra/app.ts` and returned in `env` is created by the same plan and appears in the Worker's `Env` under the same name, so there is no binding file and no generated type. Rules: BL-201, BL-202, BL-601 to BL-603. This skill produces code and a plan; the person who runs `vp run deploy` applies it.
 
+## Stay upgradable
+
+The app keeps taking kit releases, so it changes only the files it owns (`kit-app.json` `paths`) and never edits a kit file. Two cases:
+
+- **A new table in the app's existing D1 database** needs only a migration in `migrations/` (step 4) and code in the owned folders ([`docs/upgrades.md`](../../docs/upgrades.md)). Do steps 4 to 6 and skip steps 1 to 3. The binding and the database already exist.
+- **A new R2 bucket, KV namespace, Queue or database** is declared in `infra/app.ts`, which the app owns, and returned in `env` (steps 1 to 3). `alchemy.run.ts` is a kit file and stays untouched. If what you need cannot be declared there, that is a gap in the kit. Do not edit the kit file. Choose, in this order: **take it to the kit** (say which resource and propose the extension point); **ask the person**; or **detach, only with their express approval** in conversation and their agreement that the app becomes standalone with no further kit updates (no `copier update`, no kit migrations, no `align-app`): `vp run kit:detach -- --approved-by "<their name>" --reason "<one line>"`, then show them the decision record. Never detach on your own judgement or to make a check pass.
+
+Run `vp run kit:upstream-check` before you hand over.
+
 ## Procedure
 
 1. Open `infra/app.ts`. It is yours: a kit release never overwrites it, and `alchemy.run.ts` stays untouched. Declare the resource inside the function and return it in `env`:
@@ -30,18 +39,19 @@ One Alchemy stack owns the whole app: the kit's part is `alchemy.run.ts` (the Wo
    - Applied files are never renamed or edited; a change is a new file. No two files share a number.
    - Every table carries the deployment key and every query filters by it, so previews do not see production rows.
 5. Test the code that uses the resource against the in-memory SQLite helper (`packages/app-worker/src/sqlite-d1-test-database.ts`) for D1, or a fake binding for the others. `vp run dev` runs `alchemy dev`, which applies `migrations/` to the local database and emulates the other resources, so you can use it in the running app with no account.
-6. Run `vp run infra:plan` and keep its output. It must list exactly the resources you added. Run `vp run ready`.
-7. Hand the person: the plan output, then `vp run deploy` (it exports the state, then Alchemy creates the resource and applies migrations; see the `deploy` skill). Nothing is pasted back into the repository. Deliver the branch with `ship-change`.
+6. Run `vp run infra:plan` and keep its output. It must list exactly the resources you added. Run `vp run kit:upstream-check`, then `vp run ready`.
+7. Hand the person: the plan output, then `vp run deploy` (it exports the state, then Alchemy creates the resource and applies migrations; see the `deploy` skill). Nothing is pasted back into the repository. For a new table only, hand them the migration file name. Deliver the branch with `ship-change`.
 
 ## Done when
 
-- `vp run ready` passes with `baseline-check` 0 errors (BL-201, BL-202, BL-602 for the new resource).
-- `vp run infra:plan` lists only the intended resources.
-- The resource is declared in `infra/app.ts` and returned in `env`, and the handover has the exact commands.
+- `vp run ready` passes with `baseline-check` 0 errors and `kit:upstream-check`. For a new resource, that includes BL-201, BL-202 and BL-602.
+- A new table: the migration is in `migrations/` below 9000, the tests use it, and no kit file changed.
+- A new resource: it is declared in `infra/app.ts` and returned in `env`, `vp run infra:plan` lists only the intended resources, and the handover has the exact commands.
 
 ## Never
 
 - Never run `vp run deploy`, `infra:deploy` or an R2 upload.
 - Never rename or rewrite an applied migration, or change an existing resource's name, binding or stack id; that is a planned migration.
 - Never create a resource in the dashboard or with `cf` without declaring it in the stack.
+- Never edit a kit file, widen `kit-app.json` `paths`, or detach to make a check pass.
 - Never edit `alchemy.run.ts` to add an app resource, and never put an id from another account or a secret in the repository.

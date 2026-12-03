@@ -372,15 +372,5 @@ export function buildApp(
       "public/site.webmanifest",
     ),
   );
-  text.set(
-    "worker/entry.test.ts",
-    replaceExpected(
-      textOf(template, "worker/entry.test.ts"),
-      `${kitIds.id}.example`,
-      `${identity.name}.example`,
-      "worker/entry.test.ts",
-    ),
-  );
-
   return { text, binary };
 }

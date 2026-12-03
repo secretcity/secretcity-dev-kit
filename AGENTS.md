@@ -2,6 +2,20 @@
 
 A baseline for web apps on Cloudflare Workers: React with Cloudflare's Kumo components, the secretcity.dev design system, Cloudflare Access sign-in checked by the Worker, a D1 user directory, and Alchemy, which owns the Worker and everything it binds (`alchemy.run.ts`; your own resources go in `infra/app.ts`). The [baseline](docs/baseline.md) is the contract every app keeps and the template app is the reference implementation. Build on the decisions already made; spend your effort on what makes the new app different.
 
+<!-- kit-rule:stay-upgradable:begin -->
+
+## Stay upgradable
+
+This app takes future releases of the secretcity dev kit. Keep it that way:
+
+- Change only the files this app owns: `kit-app.json` lists them in `paths`. Every other file is the kit's.
+- Where you need different behaviour, set an option the kit already has, or use an extension point; `docs/upgrades.md` lists both. If neither exists, say so and propose the option for the kit. Do not edit the kit file.
+- Run `vp run ready`. Its `kit:upstream-check` fails when a kit file is edited.
+- A change that would stop the app taking kit releases is a breaking change. Make it only when the person expressly approves it and agrees that the app becomes a standalone repository with no further direct update support from the kit. Then run `vp run kit:detach` with their approval. Never detach on your own judgement, and never to make a check pass.
+
+This rule stays until the person removes it. Only the person can: `vp run kit:remove-rule` records their name and the date, and the app keeps taking kit releases. Never remove this block or widen what the app owns to make a check pass.
+<!-- kit-rule:stay-upgradable:end -->
+
 ## Name
 
 Write `secretcity` in lowercase, one word, wherever people read it: UI text, titles, branding, docs, metadata, commits and pull request titles. Domains keep their form. Code identifiers follow their language's case rules.
@@ -17,6 +31,8 @@ Write `secretcity` in lowercase, one word, wherever people read it: UI text, tit
 ## A copy with its own overlay
 
 If `AGENTS.overlay.md` exists at the root, read it next: this copy is an overlay of the kit ([`docs/overlay.md`](docs/overlay.md)) and that file holds its own rules. They add to the rules above and never weaken them. In an overlay, change only the files `kit-overlay.json` lists; a change to any other file is made in the kit and arrives with its next release.
+
+If `AGENTS.app.md` exists at the root, read it too: it holds this app's own rules for agents. They add to the rules above and never weaken them.
 
 ## Start here
 

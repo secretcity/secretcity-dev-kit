@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "upstream": "tracked",
+  "kit": {
+    "repository": "https://github.com/secretcity/secretcity-dev-kit.git",
+    "tag": "v2.0.0"
+  },
+  "paths": [
+    "AGENTS.app.md",
+    "README.md",
+    ".env.example",
+    ".dev.vars.example",
+    "docs/app/",
+    "apps/web/src/routes/",
+    "apps/web/src/app/",
+    "apps/web/worker/app/",
+    "apps/web/public/app/",
+    "apps/web/tests/",
+    "migrations/"
+  ],
+  "values": {
+    "service.yaml": [
+      "id",
+      "app",
+      "repository",
+      "forge",
+      "lifecycle",
+      "brand",
+      "access",
+      "alchemy",
+      "cloudflare.domain",
+      "frame",
+      "doppler",
+      "migrations",
+      "addons"
+    ],
+    "package.json": ["name", "version"],
+    "apps/web/package.json": ["dependencies.+", "devDependencies.+"],
+    "pnpm-workspace.yaml": ["catalog.+"]
+  }
+}

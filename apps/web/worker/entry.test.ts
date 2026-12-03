@@ -24,7 +24,7 @@ const testEnvironment: AppWorkerEnvironment = {
 
 test("the Worker health endpoint reports a healthy status", async () => {
   const response = await appWorker.fetch(
-    new Request("https://secretcity-dev-kit.example/api/health"),
+    new Request("https://app.example/api/health"),
     testEnvironment,
   );
 
@@ -33,10 +33,7 @@ test("the Worker health endpoint reports a healthy status", async () => {
 });
 
 test("the Worker serves non-API requests through the static asset binding", async () => {
-  const response = await appWorker.fetch(
-    new Request("https://secretcity-dev-kit.example/"),
-    testEnvironment,
-  );
+  const response = await appWorker.fetch(new Request("https://app.example/"), testEnvironment);
 
   expect(await response.text()).toBe("static asset");
 });
@@ -56,10 +53,7 @@ describe("roles come from the access lists (and optional groups)", () => {
     ...overrides,
   });
   const get = (env: AppWorkerEnvironment, path: string, accept = "application/json") =>
-    appWorker.fetch(
-      new Request(`https://secretcity-dev-kit.example${path}`, { headers: { accept } }),
-      env,
-    );
+    appWorker.fetch(new Request(`https://app.example${path}`, { headers: { accept } }), env);
 
   test("an admin group makes an admin, who sees the directory and its groups", async () => {
     const env = withDatabase({ LOCAL_USER_GROUPS: "admins" });
@@ -97,7 +91,7 @@ describe("roles come from the access lists (and optional groups)", () => {
 
   const putAssistant = (env: AppWorkerEnvironment, body: unknown) =>
     appWorker.fetch(
-      new Request("https://secretcity-dev-kit.example/api/admin/assistant", {
+      new Request("https://app.example/api/admin/assistant", {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
@@ -154,7 +148,7 @@ describe("roles come from the access lists (and optional groups)", () => {
     const env = withDatabase({ LOCAL_USER_GROUPS: "admins" });
     for (const method of ["POST", "PATCH", "DELETE"]) {
       const response = await appWorker.fetch(
-        new Request("https://secretcity-dev-kit.example/api/admin/users", {
+        new Request("https://app.example/api/admin/users", {
           method,
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ email: "new@example.test", displayName: "New", role: "admin" }),

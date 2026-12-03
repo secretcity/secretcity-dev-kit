@@ -7,6 +7,14 @@ description: Brings an existing app or Worker onto a baseline release by running
 
 Alignment changes code, never live state. The rules are in [`docs/baseline.md`](../../docs/baseline.md); the checker is [`packages/baseline-check/README.md`](../../packages/baseline-check/README.md); the migration steps are in [`CHANGELOG.md`](../../CHANGELOG.md): for each release since the app's `baseline.version`, follow that entry's "Migrating an app on x" list in order (0.1 to 0.3, 0.7.0, 0.8.0 and later).
 
+## Stay upgradable
+
+An app made from the kit is aligned by taking the kit's release, not by editing its files. Check first: if `.copier-answers.yml` has `_detached: true` or `kit-app.json` says `"upstream": "standalone"`, the person detached it, and this skill's kit-release steps stop there: say so and ask the person what they want.
+
+To take a kit release into a tracked app: run `vp run kit:upstream-check` and fix every finding first, so the update starts clean; then `copier update --trust --vcs-ref <tag>` (the person's step against a remote; the kit's update guard refuses a detached app before it writes anything); resolve conflicts by taking the kit's text for every kit file and keeping the app's own files; set `kit-app.json` `kit.tag` to the release it took; run `vp run kit:upstream-check` again and `vp run ready`. Fix baseline findings only in files the app owns ([`docs/upgrades.md`](../../docs/upgrades.md)).
+
+If a fix needs a kit file, do not edit it. Choose, in this order: **take it to the kit** (propose the missing option and put the kit file back as shipped); **ask the person**; or **detach, only with their express approval** in conversation and their agreement that the app becomes standalone with no further kit updates, by running `vp run kit:detach -- --approved-by "<their name>" --reason "<one line>"`. Never detach on your own judgement or to make a check pass.
+
 ## Never rename (live state is keyed to these)
 
 The stack id (`service.yaml` `id`), the Worker name (`service.yaml` `id` in production), Durable Object class names, D1, R2, KV and Queue names and bindings, routes and hostnames, Access application names, and the filename of every applied migration. Changing one is a planned migration with a person's sign-off.
@@ -48,6 +56,7 @@ The packages come from `tools/baseline`, pinned in `baseline.lock.json`. Never e
 ## Done when
 
 - `vp run ready` passes and `baseline-check` reports 0 errors; warnings are listed with reasons.
+- For an app made from the kit, `vp run kit:upstream-check` passed before and after the update, and `kit-app.json` `kit.tag` names the release taken.
 - `vp run infra:plan` shows no change to existing resource names, ids or Access applications.
 - The never-rename list is untouched (check the diff for those names).
 
@@ -55,4 +64,5 @@ The packages come from `tools/baseline`, pinned in `baseline.lock.json`. Never e
 
 - Never rename anything on the list above, or edit an applied migration.
 - Never edit vendored baseline packages or baseline migrations.
+- Never edit a kit file in an app that takes kit releases, and never detach to get past a failure.
 - Never deploy or change Access outside the stack.
