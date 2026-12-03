@@ -1,10 +1,12 @@
 // The fixed list of stacks the guarded commands may touch: the app (root, origin/main) and the
 // reference site (apps/reference, origin/release). Nothing in the branch can add one.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, test } from "vite-plus/test";
+import { makeContext } from "./infra.mjs";
 import { runApply } from "./infra-apply.mjs";
 import { checkCheckoutForApply, describeCheckoutForPlan, makeGit } from "./infra-git.mjs";
 import { runPlan } from "./infra-plan.mjs";
@@ -119,7 +121,12 @@ describe("the stack file's own name", () => {
     expect(
       stackNameProblem({ stack: { name: "demo-app" } }, REFERENCE_NAME, "apps/reference"),
     ).toMatch(/names its stack "demo-app"/);
-    expect(stackNameProblem({}, REFERENCE_NAME, "apps/reference")).toBeUndefined();
+    expect(stackNameProblem({}, REFERENCE_NAME, "apps/reference")).toMatch(
+      /names its stack nothing/,
+    );
+    expect(stackNameProblem({ stack: { name: 7 } }, REFERENCE_NAME, "apps/reference")).toMatch(
+      /names its stack nothing/,
+    );
   });
 });
 
@@ -162,7 +169,7 @@ describe("the reference stack through plan and apply", () => {
       },
     });
     expect(await runApply([code], ctx)).toBe(0);
-    expect(asked).toEqual(["release"]);
+    expect(asked).toEqual(["release", "release", "release"]);
     expect(ctx.output).toContain(`commit      ${COMMIT}  (origin/release)`);
     expect(
       [...ctx.bucket.objects.keys()].some((key) => key.startsWith(`state/${REFERENCE_NAME}/prod/`)),
@@ -307,5 +314,97 @@ describe("the branch the checkout must be at", () => {
       "origin/release",
     );
     expect(describeCheckoutForPlan({ git, root: work }).label).toBe("not origin/main");
+  });
+});
+
+describe("the account inputs a plan needs, per stack", () => {
+  const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
+  const contextFor = (stack, requests) => {
+    const files = {
+      [`${repoRoot}service.yaml`]: readFileSync(join(repoRoot, "service.yaml"), "utf8"),
+      [`${repoRoot}.env`]: `CLOUDFLARE_API_TOKEN=${"p".repeat(40)}\nCLOUDFLARE_ACCOUNT_ID=${"0".repeat(32)}\n`,
+    };
+    return makeContext({
+      command: "plan",
+      env: { PATH: "/usr/bin", CI: "true" },
+      base: repoRoot,
+      stack,
+      overrides: {
+        readText: (path) => files[path],
+        out: () => {},
+        err: () => {},
+        fetchImpl: async (url) => {
+          requests.push(String(url));
+          return String(url).endsWith("/workers/subdomain")
+            ? new Response(JSON.stringify({ success: true, result: { subdomain: "acme" } }))
+            : new Response(JSON.stringify({ success: false, errors: [] }), { status: 403 });
+        },
+      },
+    });
+  };
+  const keepEnvironment = () => {
+    const before = { ...process.env };
+    return () => {
+      for (const name of Object.keys(process.env)) if (!(name in before)) delete process.env[name];
+      Object.assign(process.env, before);
+    };
+  };
+
+  test("the reference stack plans without any Access value and never asks for one", async () => {
+    const restore = keepEnvironment();
+    try {
+      const requests = [];
+      const result = await contextFor(STACKS.reference, requests).inputs();
+      expect(result.reasons).toEqual([]);
+      expect(requests.some((url) => url.includes("/access/"))).toBe(false);
+      expect(process.env.KIT_LOGIN_METHOD_ID).toBeUndefined();
+    } finally {
+      restore();
+    }
+  });
+
+  test("the app stack still refuses without them", async () => {
+    const restore = keepEnvironment();
+    try {
+      const requests = [];
+      const result = await contextFor(STACKS.app, requests).inputs();
+      expect(result.reasons.join("\n")).toMatch(/access\.teamDomain is empty/);
+      expect(result.reasons.join("\n")).toMatch(/access\.adminEmails is empty/);
+      expect(requests.some((url) => url.includes("/access/"))).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  test("each stack reads its own repository record", async () => {
+    for (const [stack, key] of [
+      [STACKS.app, /^meta\/repository\/.+\.json$/],
+      [STACKS.reference, /^meta\/repository\/secretcity-dev-kit-reference\.json$/],
+    ]) {
+      const keys = [];
+      const bucket = {
+        get: async (name) => {
+          keys.push(name);
+          return { exists: false, status: 404 };
+        },
+        put: async () => ({ ok: false, status: 500 }),
+        head: async () => ({ exists: false, status: 404 }),
+        delete: async () => ({ ok: false, status: 500 }),
+      };
+      const files = {
+        [`${repoRoot}service.yaml`]: readFileSync(join(repoRoot, "service.yaml"), "utf8"),
+        [`${repoRoot}.env`]: `CLOUDFLARE_API_TOKEN=${"p".repeat(40)}\nCLOUDFLARE_ACCOUNT_ID=${"0".repeat(32)}\n`,
+      };
+      const ctx = makeContext({
+        command: "apply",
+        env: { PATH: "/usr/bin" },
+        base: repoRoot,
+        stack,
+        overrides: { readText: (path) => files[path], bucket, out: () => {}, err: () => {} },
+      });
+      await ctx.recordedRepository();
+      expect(keys).toHaveLength(1);
+      expect(keys[0]).toMatch(key);
+    }
   });
 });

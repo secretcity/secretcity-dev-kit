@@ -20,7 +20,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, test } from "vite-plus/test";
+import { afterAll, describe, expect, test, vi } from "vite-plus/test";
+
+// Each case here runs the whole stack in a child process, which takes seconds under load.
+vi.setConfig({ testTimeout: 60_000 });
 import { evaluateStack } from "../../packages/baseline-check/src/worker-config.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));

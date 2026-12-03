@@ -16,6 +16,7 @@
 // `confirmStore`, `ask`, `signals`, `exitNow`, `clock`, `timers`, `host`, `user`, `pid`, `bucket`.
 import { acquireLock } from "./infra-lock.mjs";
 import { stackFlagFor, stackNameProblem } from "./infra-stacks.mjs";
+import { providerD1Type } from "./d1-type.mjs";
 import { flaggedStatements } from "./migration-check.mjs";
 import {
   EXIT,
@@ -51,10 +52,12 @@ const changes = (summary) =>
   summary.orphaned +
   summary.run;
 
-/** Runs the apply. Resolves the exit code; a Stop or Usage thrown before the lock is the caller's to print. */
-export async function runApply(argv, ctx) {
-  const { code: given, allowDestroy } = parseApplyArguments(argv);
-
+/**
+ * The checks that come before any change, made twice by the process that prompts (before and after
+ * the frozen install) and once more by the process that plans and applies. Resolves
+ * `{ settings, store, commit }` or throws a Stop.
+ */
+async function preflight(ctx) {
   const environment = environmentProblem({
     env: ctx.env,
     stdinIsTTY: ctx.stdinIsTTY,
@@ -108,15 +111,41 @@ export async function runApply(argv, ctx) {
     );
   }
   const { commit } = ctx.checkoutForApply(record.remote, settings.branch);
+  return { settings, store, commit };
+}
 
+/**
+ * Runs the apply: the part that talks to the person. It checks the account, the store and the
+ * checkout, installs from the frozen lockfile, checks everything again against what is now
+ * installed, and only then hands the plan code and the stage to `ctx.runEngine`, which runs
+ * `runApplyEngine` in a fresh process so that it loads the Alchemy that was just installed.
+ * Resolves the exit code; a Stop or Usage thrown here is the caller's to print.
+ */
+export async function runApply(argv, ctx) {
+  const { code: given, allowDestroy } = parseApplyArguments(argv);
+  const first = await preflight(ctx);
   if (!(await ctx.installFrozen())) {
     throw new Stop(
       "vp install --frozen-lockfile failed, so node_modules cannot be made to match the lockfile at this commit",
     );
   }
-  const afterInstall = ctx.settings();
-  const toolsAfter = toolProblem(afterInstall.tools);
-  if (toolsAfter) throw new Stop(toolsAfter);
+  const second = await preflight(ctx);
+  if (second.commit !== first.commit) {
+    throw new Stop("the checked-out commit changed while the install ran, so nothing was applied");
+  }
+  return ctx.runEngine({ code: given, allowDestroy, stage: STAGE });
+}
+
+/**
+ * The engine half: plan, compare with the code, take the lock, confirm, export, apply, re-plan.
+ * It is the only half that loads Alchemy and the stack file, and it reads nothing from the process
+ * that started it except the plan code, the destroy flag and the stage. Every typed confirmation
+ * comes back through `ctx.ask`.
+ */
+export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) {
+  if (stage !== STAGE) throw new Stop(`this apply is for the ${STAGE} stage only`);
+  const { settings, store, commit } = await preflight(ctx);
+  const afterInstall = settings;
   const inputs = await ctx.inputs();
   if (inputs.reasons.length > 0)
     throw new Stop(`the stack cannot be planned yet: ${inputs.reasons.join("; ")}`);
@@ -381,8 +410,9 @@ export async function runApply(argv, ctx) {
  * the question is asked each time a plan touches a database while such a statement is in the folder.
  */
 async function reviewMigrations({ ctx, document, controller, checkpoint }) {
+  const d1Type = await (ctx.d1Type ?? providerD1Type)();
   const touchesDatabase = document.resources.some(
-    (row) => /(^|\.)D1\./.test(row.type) && !["noop", "delete", "orphaned"].includes(row.action),
+    (row) => row.type === d1Type && !["noop", "delete", "orphaned"].includes(row.action),
   );
   if (!touchesDatabase) return;
   const flagged = [];

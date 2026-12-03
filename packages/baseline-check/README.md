@@ -16,7 +16,7 @@ vp run baseline:check          # the kit: checks apps/web; part of `vp run ready
 
 BL-407 (TanStack Router) is a heuristic over text: the `@tanstack/react-router` dependency, the router plugin in `vite.config.ts`, a `createRouter` call, and no `location.pathname` or `popstate` use in the app's sources (the router's own `state.location.pathname` is fine). It reports `warn` in 0.5.0 and becomes an `error` in 0.6.0.
 
-Implemented statically: BL-101, 102, 201, 202, 205, 304, 401..407, 501..505, 601..604, 701..709. BL-706 checks that the Access application is declared for production only. BL-103 to BL-105, BL-203, BL-204, BL-206 and BL-301 to BL-303 are retired in 1.0 ([`docs/baseline.md`](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/baseline.md)). BL-603 (no resource id written into the repository) fails a `deployment.json` and warns about placeholder ids.
+Implemented statically: BL-101, 102, 201, 202, 205, 304, 401..407, 501..505, 601..604, 701..710. BL-706 checks that the Access application is declared for production only. BL-103 to BL-105, BL-203, BL-204, BL-206 and BL-301 to BL-303 are retired in 1.0 ([`docs/baseline.md`](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/baseline.md)). BL-603 (no resource id written into the repository) fails a `deployment.json` and warns about placeholder ids.
 
 Two rules adapt to the repository: BL-403 treats a local frame as an error only once `@secretcity/ui` exports `AppFrame` (a warning before), and BL-601 warns, not fails, when a deployed stack's stage is not `prod`, because renaming a stage is a state migration.
 

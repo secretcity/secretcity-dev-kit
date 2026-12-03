@@ -1,0 +1,85 @@
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
+import { expect, test } from "vite-plus/test";
+import { runApplyEngineCommand } from "./infra.mjs";
+import { runEngineInChild } from "./infra-child.mjs";
+import { Stop } from "./infra-guard.mjs";
+
+const fixture = fileURLToPath(new URL("./fixtures/engine-child.mjs", import.meta.url));
+const quiet = { on: () => {}, off: () => {} };
+
+const run = (start, ask) => {
+  const errors = [];
+  return runEngineInChild({
+    entry: fixture,
+    args: [],
+    start,
+    ask,
+    signals: quiet,
+    err: (line) => errors.push(line),
+  }).then((exit) => ({ exit, errors }));
+};
+
+test("the child asks, the parent answers from its terminal, and the exit code comes back", async () => {
+  const asked = [];
+  const { exit } = await run(
+    { code: "go", allowDestroy: false, stage: "prod" },
+    async (question) => {
+      asked.push(question);
+      return "prod";
+    },
+  );
+  expect(exit).toBe(0);
+  expect(asked).toEqual(["\nType the stage name (prod): "]);
+});
+
+test("a wrong answer comes back as the child's own refusal exit", async () => {
+  const { exit } = await run(
+    { code: "go", allowDestroy: false, stage: "prod" },
+    async () => "nope",
+  );
+  expect(exit).toBe(3);
+});
+
+test("a prompt that fails counts as an empty answer", async () => {
+  const { exit } = await run({ code: "go", allowDestroy: false, stage: "prod" }, async () => {
+    throw new Error("terminal closed");
+  });
+  expect(exit).toBe(3);
+});
+
+test("a question carrying terminal escapes is shown with them replaced", async () => {
+  const asked = [];
+  await run({ code: "escape", allowDestroy: false, stage: "prod" }, async (question) => {
+    asked.push(question);
+    return "";
+  });
+  expect(asked[0]).not.toMatch(/\u001b|\u0007/);
+  expect(asked[0].startsWith("\n")).toBe(true);
+});
+
+test("a child that is killed is reported as an incomplete apply", async () => {
+  const { exit, errors } = await run(
+    { code: "die", allowDestroy: false, stage: "prod" },
+    async () => "",
+  );
+  expect(exit).toBe(5);
+  expect(errors.join("\n")).toMatch(/^INCOMPLETE: /);
+});
+
+test("apply-engine refuses without the channel only a parent can open", async () => {
+  await expect(runApplyEngineCommand([], { channel: undefined })).rejects.toThrow(Stop);
+  await expect(runApplyEngineCommand(["x"], { channel: undefined })).rejects.toThrow(
+    /no arguments/,
+  );
+});
+
+test("typing apply-engine in a shell stops before anything else", () => {
+  const result = spawnSync(
+    process.execPath,
+    [fileURLToPath(new URL("./infra.mjs", import.meta.url)), "apply-engine"],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env.PATH } },
+  );
+  expect(result.status).toBe(3);
+  expect(result.stderr).toMatch(/^STOP: .*apply-engine runs only as part of/m);
+}, 60_000);

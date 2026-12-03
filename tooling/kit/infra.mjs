@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline/promises";
+import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   ensureOneTimePin,
@@ -34,7 +34,8 @@ import {
 } from "./infra-guard.mjs";
 import { checkCheckoutForApply, describeCheckoutForPlan, makeGit } from "./infra-git.mjs";
 import { readLock } from "./infra-lock.mjs";
-import { runApply } from "./infra-apply.mjs";
+import { runApply, runApplyEngine } from "./infra-apply.mjs";
+import { childChannel, runEngineInChild } from "./infra-child.mjs";
 import { exportDocument, exportKeyFor, writeStateExport } from "./infra-export.mjs";
 import { runDrift, runPlan } from "./infra-plan.mjs";
 import { runUnlock } from "./infra-unlock.mjs";
@@ -51,6 +52,11 @@ import {
   makeReader,
   readExpectedStoreVersion,
 } from "./state-store.mjs";
+
+// The terminal reader and the hash are taken at load, so a module imported later cannot swap them:
+// a typed confirmation is read from this process's own standard input, and nothing else.
+const standardInput = process.stdin;
+const makeReadline = createInterface;
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const API = "https://api.cloudflare.com/client/v4";
@@ -219,14 +225,16 @@ export function makeContext({
   const inputs = async () => {
     const reasons = [];
     if (manifest === undefined) return { reasons: ["service.yaml could not be read"] };
-    if (manifest.teamDomain === "")
-      reasons.push(
-        "service.yaml access.teamDomain is empty: set your Zero Trust team domain (https://<team>.cloudflareaccess.com) and commit it through a pull request",
-      );
-    if (manifest.adminEmails.length === 0)
-      reasons.push(
-        "service.yaml access.adminEmails is empty: list who administers the app and commit it through a pull request",
-      );
+    if (stackChoice.access) {
+      if (manifest.teamDomain === "")
+        reasons.push(
+          "service.yaml access.teamDomain is empty: set your Zero Trust team domain (https://<team>.cloudflareaccess.com) and commit it through a pull request",
+        );
+      if (manifest.adminEmails.length === 0)
+        reasons.push(
+          "service.yaml access.adminEmails is empty: list who administers the app and commit it through a pull request",
+        );
+    }
     const subdomain = await get(`/accounts/${loaded.accountId}/workers/subdomain`).catch(() => ({
       ok: false,
     }));
@@ -235,46 +243,50 @@ export function makeContext({
       reasons.push(
         "this account has no workers.dev subdomain yet: open Workers & Pages in the dashboard once to choose one",
       );
-    const organisation = await get(`/accounts/${loaded.accountId}/access/organizations`).catch(
-      () => ({ ok: false }),
-    );
-    if (!organisation.ok) {
-      reasons.push(
-        "the account's Access settings could not be read (the token needs Access: Organizations, Identity Providers, and Groups: Read)",
+    let login = { id: "" };
+    if (stackChoice.access) {
+      const organisation = await get(`/accounts/${loaded.accountId}/access/organizations`).catch(
+        () => ({ ok: false }),
       );
-    } else {
-      if (
-        manifest.teamDomain === "" &&
-        teamDomainFrom(organisation.body.result?.auth_domain) === undefined
-      ) {
+      if (!organisation.ok) {
         reasons.push(
-          "this account has no Zero Trust team yet: turn on Zero Trust in the dashboard and choose a team name",
+          "the account's Access settings could not be read (the token needs Access: Organizations, Identity Providers, and Groups: Read)",
         );
+      } else {
+        if (
+          manifest.teamDomain === "" &&
+          teamDomainFrom(organisation.body.result?.auth_domain) === undefined
+        ) {
+          reasons.push(
+            "this account has no Zero Trust team yet: turn on Zero Trust in the dashboard and choose a team name",
+          );
+        }
+        const bypass = warpBypassProblem(organisation.body.result);
+        if (bypass) reasons.push(bypass);
       }
-      const bypass = warpBypassProblem(organisation.body.result);
-      if (bypass) reasons.push(bypass);
+      const list = () =>
+        listAllPages((page) =>
+          get(`/accounts/${loaded.accountId}/access/identity_providers?page=${page}&per_page=50`),
+        );
+      login =
+        manifest.loginMethod === ""
+          ? await ensureOneTimePin({ list, create: undefined, confirm: undefined })
+          : await findLoginMethod({ name: manifest.loginMethod, list });
+      if (login.problem) reasons.push(login.problem);
+      else if (login.missing)
+        reasons.push(
+          "this account has no One-time PIN login method: turn it on in the dashboard (Zero Trust > Settings > Authentication > Login methods > Add new > One-time PIN)",
+        );
     }
-    const list = () =>
-      listAllPages((page) =>
-        get(`/accounts/${loaded.accountId}/access/identity_providers?page=${page}&per_page=50`),
-      );
-    const login =
-      manifest.loginMethod === ""
-        ? await ensureOneTimePin({ list, create: undefined, confirm: undefined })
-        : await findLoginMethod({ name: manifest.loginMethod, list });
-    if (login.problem) reasons.push(login.problem);
-    else if (login.missing)
-      reasons.push(
-        "this account has no One-time PIN login method: turn it on in the dashboard (Zero Trust > Settings > Authentication > Login methods > Add new > One-time PIN)",
-      );
     if (reasons.length === 0) {
       process.env.CLOUDFLARE_WORKERS_SUBDOMAIN = subdomainName;
-      process.env.KIT_LOGIN_METHOD_ID = login.id;
+      if (stackChoice.access) process.env.KIT_LOGIN_METHOD_ID = login.id;
     }
     return { reasons };
   };
 
-  return {
+  const channel = overrides.channel ?? (command === "apply-engine" ? childChannel() : undefined);
+  const ctx = {
     out,
     err,
     env: checkedEnv,
@@ -328,7 +340,7 @@ export function makeContext({
       }),
     recordedRepository:
       overrides.recordedRepository ??
-      (async () => readRepositoryRecord({ bucket: theBucket, stack: loaded.stack })),
+      (async () => readRepositoryRecord({ bucket: theBucket, stack: stackName })),
     readLock:
       overrides.readLock ?? ((stage) => readLock({ bucket: theBucket, stack: stackName, stage })),
     migrations:
@@ -355,14 +367,36 @@ export function makeContext({
         }).status === 0),
     ask:
       overrides.ask ??
-      (async (question, { signal } = {}) => {
-        const prompt = createInterface({ input: process.stdin, output: process.stdout });
-        try {
-          return (await prompt.question(question, { signal })).trim();
-        } finally {
-          prompt.close();
-        }
-      }),
+      (command === "apply-engine"
+        ? (question, options) => channel.ask(question, options)
+        : (question, { signal } = {}) =>
+            new Promise((resolve) => {
+              const prompt = makeReadline({ input: standardInput, output: process.stdout });
+              let done = false;
+              const end = (answer) => {
+                if (done) return;
+                done = true;
+                signal?.removeEventListener("abort", abandon);
+                prompt.close();
+                resolve(answer);
+              };
+              const abandon = () => end("");
+              signal?.addEventListener("abort", abandon, { once: true });
+              // Ctrl-C or end of input at the prompt is an answer that stops the apply.
+              prompt.on("SIGINT", abandon);
+              prompt.on("close", abandon);
+              prompt.question(question, (answer) => end(answer.trim()));
+            })),
+    channel,
+    runEngine:
+      overrides.runEngine ??
+      ((params) =>
+        runEngineInChild({
+          entry: fileURLToPath(import.meta.url),
+          args: ["apply-engine", "--stack", stackChoice.key],
+          start: params,
+          ask: (question, options) => ctx.ask(question, options),
+        })),
     signals: overrides.signals ?? {
       on: (name, fn) => process.on(name, fn),
       off: (name, fn) => process.off(name, fn),
@@ -375,6 +409,7 @@ export function makeContext({
     pid: overrides.pid ?? process.pid,
     command,
   };
+  return ctx;
 }
 
 /** `vp run state:export`: a dated export of the stack's state, without the lock and without a code. */
@@ -421,7 +456,22 @@ export async function runStateExport(argv, ctx) {
   return EXIT.done;
 }
 
+/**
+ * `apply-engine`: the second half of `infra:apply`, started only by the first half. It refuses to
+ * run without the channel the parent opens, so typing it in a shell does nothing.
+ */
+export async function runApplyEngineCommand(argv, ctx) {
+  if (argv.length > 0) throw new Usage("apply-engine takes no arguments");
+  if (ctx.channel === undefined)
+    throw new Stop(
+      "apply-engine runs only as part of vp run infra:apply, which starts it with a channel for the confirmations",
+    );
+  const params = await ctx.channel.waitForStart();
+  return runApplyEngine(params, ctx);
+}
+
 const COMMANDS = {
+  "apply-engine": runApplyEngineCommand,
   plan: runPlan,
   apply: runApply,
   drift: runDrift,
@@ -471,4 +521,6 @@ export async function main({
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   process.exitCode = await main();
+  // A child holds an open channel to its parent; closing it lets the process end.
+  if (process.connected) process.disconnect();
 }

@@ -104,7 +104,12 @@ function loadWorkerConfig(input: LoadWorkerConfigInput): WorkerConfigSnapshot {
       path,
       source: "alchemy.run.ts",
       text,
-      data: { ...evaluation.production, previews: evaluation.preview },
+      data: {
+        ...evaluation.production,
+        previews: evaluation.preview,
+        // Every evaluated Preview, by stage: each name must carry its own stage (BL-704).
+        previewStages: { "pr-1": evaluation.preview, "pr-2": evaluation.previewSecond },
+      },
     };
   }
   const oldConfig = [

@@ -12,9 +12,10 @@ import {
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import { parseDocument } from "yaml";
-// The mode and stage Alchemy was started with, read before infra/app.ts (the next import) runs.
+// The mode and stage Alchemy was started with, read as this file starts to load. infra/app.ts is
+// not imported here: it is imported inside the Worker's program (below), after this file has read
+// the mode, the stage and service.yaml, so app code can run only once those are fixed.
 import { loadedMode, requireUnchangedMode } from "@secretcity/app-worker/stack-mode";
-import appInfra from "./infra/app.ts";
 import {
   appEnvironmentFor,
   isPreviewStage,
@@ -31,6 +32,9 @@ const serviceYaml = join(stackFolder, "service.yaml");
 // The app's folder: apps/web in the kit; the stack's own folder in an app made from it, which keeps
 // its Vite project beside this file.
 const appRoot = existsSync(join(stackFolder, "apps/web/vite.config.ts")) ? "apps/web" : ".";
+// service.yaml as it was when this file started to load, whole. The state store setting and the
+// stack id come from it, and the program refuses to run if the file is different afterwards.
+const serviceYamlAtLoad = readFileSync(serviceYaml, "utf8");
 const { stackName, stateStore } = readStackSettings();
 
 /**
@@ -42,7 +46,7 @@ function readStackSettings(): {
   stackName: string;
   stateStore: { backend?: string; workerName?: string; domain?: string };
 } {
-  const document = parseDocument(readFileSync(serviceYaml, "utf8"), { uniqueKeys: true });
+  const document = parseDocument(serviceYamlAtLoad, { uniqueKeys: true });
   if (document.errors.length > 0) {
     throw new Error("Alchemy stack configuration: service.yaml must contain valid YAML.");
   }
@@ -92,9 +96,18 @@ function readStackSettings(): {
  */
 const isLocalDev = loadedMode.isLocalDev;
 
-/** Throws (as a defect) when something changed the mode or the command line during load. */
+/**
+ * Dies when something changed the mode, the stage, the command line or service.yaml since this
+ * file started to load: code that runs while the stack loads (infra/app.ts) must not move a run
+ * to another mode, stage or state store.
+ */
 const requireSameMode = Effect.try({
-  try: () => requireUnchangedMode(),
+  try: () => {
+    requireUnchangedMode();
+    if (readFileSync(serviceYaml, "utf8") !== serviceYamlAtLoad) {
+      throw new Error("service.yaml changed after the stack began to load.");
+    }
+  },
   catch: (error) => new Error(`alchemy.run.ts: ${(error as Error).message}`),
 }).pipe(Effect.orDie);
 
@@ -224,8 +237,11 @@ export const web = Cloudflare.Website.Vite(
       name: production ? `${stackName}-users-production` : resourceName("users"),
       migrations: "./migrations",
     });
-    // Your own resources and bindings (infra/app.ts). Their `env` is added below; the names the
-    // kit binds are refused.
+    // Your own resources and bindings (infra/app.ts). It is imported only now, so that it runs after
+    // this file has fixed the mode, the stage and service.yaml, and the program refuses to go on if
+    // it changed any of them. Its `env` is added below; the names the kit binds are refused.
+    const { default: appInfra } = yield* Effect.promise(() => import("./infra/app.ts"));
+    yield* requireSameMode;
     const extra = yield* appInfra({
       stage,
       isProduction: production,

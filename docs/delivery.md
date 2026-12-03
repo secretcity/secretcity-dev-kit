@@ -72,7 +72,7 @@ flowchart LR
    - **Visual inspection:** the same run captures light- and dark-mode screenshots of every changed page at 1280 and 390 px. The agent looks at them against [design-system.md](design-system.md) (one red per view, square, no shadows, tokens only, sentence case) and records what it checked.
    - The agent posts one **verification report** comment on the PR: Preview URLs, commands and results, pages and screenshots reviewed, anything it could not verify. A PR without a passing report is not ready for review.
 4. **Review request.** Only then does the agent ask the person to review, linking the PR and the Preview. The person checks the Preview themselves.
-5. **Promotion.** The person approves and merges to `main`. A person then runs `vp run infra:apply <code>`, after `vp run infra:plan` showed the plan and its code. Agents never merge to `main`, never deploy, and never apply Alchemy, migrations or secrets; those are operator actions with prepared commands.
+5. **Promotion.** The person approves and merges to `main`. A person then runs `vp run infra:apply <code>`, after `vp run infra:plan` showed the plan and its code. Agents never merge to `main`, never deploy, and never apply Alchemy, migrations or secrets; those are operator actions with prepared commands. Clearing a stale apply lock (`vp run infra:unlock -- <lock id>`) is a person's step too, after checking that nothing is applying.
 6. **Post-deploy check.** The agent confirms the deploy finished (the address answers and `/api/health` signs in) and re-runs the smoke check against production read-only, and reports. Rollback is a pull request that reverts the change, merged to `main`, then `vp run infra:plan` and `vp run infra:apply <code>` by the person.
 
 ### PR template (summary section)
@@ -105,10 +105,11 @@ Several workstreams finish at once. One person (or agent) owns the queue for eac
 | BL-703 | Scripts exist: `dev` (`alchemy dev`, started through `tooling/kit/dev.mjs`), `build`, `deploy` (`alchemy deploy`, operator), `preview:verify`                                                                  |
 | BL-704 | Every physical name in a Preview stage (Worker, resources the stack declares, resources the Worker binds) carries the stage as a whole segment; no production resource id is shared; `APP_ENV=preview`         |
 | BL-705 | `.alchemy/`, `.dev.vars`, `.env` are gitignored                                                                                                                                                                |
-| BL-706 | Production declares exactly one Access application and a Preview declares no Access resource; a Preview that lacks its sign-in values fails closed                                                             |
+| BL-706 | Production declares exactly one Access resource, the kit's application, and a Preview declares none; a Preview that lacks its sign-in values fails closed                                                      |
 | BL-707 | A Preview's Durable Object classes are declared in the stack and so are created for the stage; no binding in a Preview names the production Worker's namespace                                                 |
 | BL-708 | Production binds no `APP_ENV=preview` and no `PREVIEW_*` value                                                                                                                                                 |
 | BL-709 | No resource of the stack is named like the state store's Worker or its retained export bucket                                                                                                                  |
+| BL-710 | No `.env*` file of the app sets `NODE_ENV`: Alchemy builds the Worker in production mode, and a file must not change a build's mode                                                                            |
 
 ## Using a secret manager
 

@@ -49,15 +49,18 @@ describe("sign-in stays closed in every kind of stage", () => {
 });
 
 describe("the mode and stage are read before the app's code runs", () => {
-  test("stack-mode is imported before infra/app.ts, so its snapshot is taken first", () => {
-    const modeAt = stack.indexOf('from "@secretcity/app-worker/stack-mode"');
-    const appAt = stack.indexOf('from "./infra/app.ts"');
-    expect(modeAt).toBeGreaterThan(-1);
-    expect(appAt).toBeGreaterThan(modeAt);
+  test("infra/app.ts is imported inside the Worker's program, after the file has read its inputs", () => {
+    // A static import would run the app's code before this file's own body. A dynamic one runs it
+    // only once the mode, the stage and service.yaml are fixed, and the program checks after.
+    expect(stack).not.toMatch(/^import [^\n]*from "\.\/infra\/app\.ts"/m);
+    const importAt = stack.indexOf('import("./infra/app.ts")');
+    expect(importAt).toBeGreaterThan(-1);
+    expect(stack.slice(importAt, importAt + 200)).toMatch(/yield\* requireSameMode/);
+    expect(stack).toMatch(/serviceYamlAtLoad/);
   });
 
   test("both programs refuse a changed mode, and a Preview refuses backend: local", () => {
-    expect(stack.match(/yield\* requireSameMode/g)).toHaveLength(2);
+    expect(stack.match(/yield\* requireSameMode/g)).toHaveLength(3);
     expect(stack).toMatch(/preview && !isLocalDev && stateStore\.backend === "local"/);
     expect(stack).toMatch(/isLocalDev = loadedMode\.isLocalDev/);
     expect(stack).not.toMatch(/process\.env\.ALCHEMY_DEV/);

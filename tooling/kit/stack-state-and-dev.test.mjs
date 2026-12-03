@@ -18,7 +18,10 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, test } from "vite-plus/test";
+import { describe, expect, test, vi } from "vite-plus/test";
+
+// Each case here runs the whole stack in a child process, which takes seconds under load.
+vi.setConfig({ testTimeout: 60_000 });
 import { localDevInvocation } from "./local-dev.mjs";
 import { alchemyInvocation, confirmStoreCurrent } from "./state-store.mjs";
 

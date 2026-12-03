@@ -84,6 +84,8 @@ In order, it:
 
 If it stops after the export, it says `INCOMPLETE`, names the export and what to run next (`vp run infra:drift`, then `vp run infra:plan`). `vp run infra:drift` is a read-only check that exits 4 when the account no longer matches the state. A lock left behind by a run that died is never taken over for you: the refusal names `vp run infra:unlock -- <lock id>`, which is yours to run once you have checked that nothing is applying.
 
+The typed confirmations are a speed bump, not a lock against a hostile program: they stop a slip, and they are read at the terminal of the process you started. If the plan creates, updates or replaces a database and a migration in the stack's `migrations/` folder drops or empties something (a `DROP`, a `DELETE` or `UPDATE` without `WHERE`, a `REPLACE`), the apply lists those statements and asks for a separate typed `yes` before it asks for the stage name. Read them; the check cannot tell that `WHERE 1` selects every row.
+
 To also see the account's hostnames in the plan, set `cloudflare.domain` as described below.
 
 The reference site (`apps/reference`) is a second stack with its own plan and apply. Name it with `--stack reference` on all three commands. It is applied only from a checkout of `origin/release`, never `main`.

@@ -7,6 +7,10 @@
 //   planCode(input)           XXXX-XXXX-XXXX
 //   parsePlanCode(text)       { code } or { problem }
 import { createHash } from "node:crypto";
+
+// Taken when this module loads, before the stack file or any dependency of it runs: code in this
+// process that later replaces `createHash` on the built-in module cannot change what a code means.
+const sha256Hash = createHash;
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Output from "alchemy/Output";
@@ -204,7 +208,7 @@ export function planCode({ stack, stage, commit, account, stateStore, tools, pla
     plan,
     ...where,
   });
-  const digest = createHash("sha256").update(`${DOMAIN}${body}`, "utf8").digest();
+  const digest = sha256Hash("sha256").update(`${DOMAIN}${body}`, "utf8").digest();
   // The first 55 bits: seven bytes, shifted right by one.
   let bits = 0n;
   for (let index = 0; index < 7; index += 1) bits = (bits << 8n) | BigInt(digest[index]);
