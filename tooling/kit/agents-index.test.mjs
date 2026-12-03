@@ -284,4 +284,63 @@ describe("the docs and skills index", () => {
     rmSync(join(folder, "copier.yml"));
     expect(run(folder, ["--check"]).out).toMatch(/AGENTS\.md matches the docs/);
   });
+  test("a backslash in a title is escaped before the brackets, and every index destination is a plain safe path", () => {
+    expect(readDoc("a.md", "# Notes\\](x) [y\n\nBody.\n").title).toBe("Notes\\\\\\](x) \\[y");
+    const folder = copyTree();
+    run(folder, []);
+    const agents = readFileSync(join(folder, "AGENTS.md"), "utf8");
+    const index = agents.slice(agents.indexOf("<!-- agents-index:begin"));
+    const links = [...index.matchAll(/\]\(([^)]*)\)/g)].map((match) => match[1]);
+    expect(links.length).toBeGreaterThan(20);
+    for (const link of links) expect(link).toMatch(/^[a-z0-9/.-]+$/i);
+  });
+
+  test("a file or folder name outside lowercase letters, digits and hyphens is refused, naming it", () => {
+    for (const name of ["Notes.md", "a_b.md", "a b.md", "a)b.md", "-x.md"]) {
+      const folder = copyTree();
+      mkdirSync(join(folder, "docs", "app"), { recursive: true });
+      writeFileSync(join(folder, "docs", "app", name), "# Notes\n\nBody.\n");
+      const result = run(folder, []);
+      expect(result.exitCode, name).toBe(1);
+      expect(result.err).toContain(`docs/app/${name}`);
+      expect(result.err).toContain("Rename");
+    }
+    const folder = copyTree();
+    mkdirSync(join(folder, "skills", "Bad_Name"));
+    writeFileSync(
+      join(folder, "skills", "Bad_Name", "SKILL.md"),
+      "---\nname: Bad_Name\ndescription: Does a thing. Use when asked. Not for others.\n---\n",
+    );
+    const result = run(folder, []);
+    expect(result.exitCode).toBe(1);
+    expect(result.err).toContain("skills/Bad_Name/SKILL.md");
+  });
+
+  test("a rendered line with a lookalike of the rule words is refused whatever field it came from", () => {
+    for (const [name, text] of [
+      ["stay-upgradable.md", "# Notes\n\nBody.\n"],
+      ["notes.md", "# How we ｓｔａｙ upgradable\n\nBody.\n"],
+      ["kit-rule.md", "# Notes\n\nBody.\n"],
+      ["notes.md", "# Notes\n\n<!-- summary: the kit\u200b-rule -->\n"],
+    ]) {
+      const folder = copyTree();
+      mkdirSync(join(folder, "docs", "app"), { recursive: true });
+      writeFileSync(join(folder, "docs", "app", name), text);
+      const before = readFileSync(join(folder, "AGENTS.md"), "utf8");
+      const result = run(folder, []);
+      expect(result.exitCode, name).toBe(1);
+      expect(result.err).toContain(`docs/app/${name}`);
+      expect(readFileSync(join(folder, "AGENTS.md"), "utf8")).toBe(before);
+    }
+  });
+
+  test("the backstop refuses to write an AGENTS.md whose rule block would read as malformed", () => {
+    const folder = copyTree();
+    const agents = readFileSync(join(folder, "AGENTS.md"), "utf8");
+    // Hand-written text outside the markers that already breaks the rule block is refused, not blessed.
+    writeFileSync(join(folder, "AGENTS.md"), `${agents}\nNotes on the stay-upgradable rule.\n`);
+    const result = run(folder, []);
+    expect(result.exitCode).toBe(1);
+    expect(result.err).toContain("malformed");
+  });
 });

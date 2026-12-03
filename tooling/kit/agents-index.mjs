@@ -10,6 +10,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isNearMarker, parseRuleBlock } from "@secretcity/baseline-check/upgradability";
 import { parse as parseYaml } from "yaml";
 
 export const AGENTS_PATH = "AGENTS.md";
@@ -24,6 +25,8 @@ export const END_MARKER = "<!-- agents-index:end -->";
 const REGENERATE = "vp run agents:generate";
 const CUT_WORDS = /,| - | (?:using|by|with|through|from|that|which|and|to|so) /g;
 const MIN_CUT = 20;
+const DOC_FILE_NAME = /^[a-z0-9][a-z0-9-]*\.md$/;
+const SKILL_NAME = /^[a-z0-9][a-z0-9-]*$/;
 const SUMMARY_COMMENT = /^<!--\s*summary:\s*(.*?)\s*-->$/;
 
 /** Thrown for a problem the person can fix; the message says how. */
@@ -132,7 +135,7 @@ export function readDoc(path, text) {
     plain(lines[titleAt].slice(2))
       .replace(/\s*\(\d[^)]*\)$/, "")
       .trim(),
-  ).replace(/[[\]]/g, (bracket) => `\\${bracket}`);
+  ).replace(/[\\[\]]/g, (character) => `\\${character}`);
   const rest = lines.slice(titleAt + 1);
   const first = rest.findIndex((line) => line.trim() !== "");
   const comment = first === -1 ? undefined : SUMMARY_COMMENT.exec(rest[first].trim())?.[1];
@@ -190,6 +193,11 @@ export function collectEntries(root) {
     for (const entry of readdirSync(docsDirectory, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
       const path = `${directory}/${entry.name}`;
+      if (!DOC_FILE_NAME.test(entry.name)) {
+        throw new IndexError(
+          `${path}: a doc's file name is lowercase letters, digits and hyphens, then .md (for example docs/app/runbook.md). Rename the file.`,
+        );
+      }
       docs.push({ path, ...readDoc(path, readFileSync(join(root, path), "utf8")) });
     }
   }
@@ -199,6 +207,11 @@ export function collectEntries(root) {
     for (const entry of readdirSync(skillsDirectory, { withFileTypes: true })) {
       const path = `skills/${entry.name}/SKILL.md`;
       if (!entry.isDirectory() || !existsSync(join(root, path))) continue;
+      if (!SKILL_NAME.test(entry.name)) {
+        throw new IndexError(
+          `${path}: a skill's folder name is lowercase letters, digits and hyphens. Rename the folder.`,
+        );
+      }
       const skill = readSkill(path, readFileSync(join(root, path), "utf8"));
       if (skill.name !== entry.name) {
         throw new IndexError(
@@ -215,6 +228,28 @@ export function collectEntries(root) {
 /** The lines of one index entry, as AGENTS.md shows it. */
 const skillLine = (skill) => `- [\`${skill.name}\`](${skill.path}): ${clip(skill.summary)}`;
 const docLine = (doc) => `- [${doc.title}](${doc.path}): ${clip(doc.summary)}`;
+
+/**
+ * Refuses an index line that the upgrade checks would read as a rule-block marker or that holds
+ * comment syntax, after the same normalising they do. This is the check on the output: it holds
+ * whatever field (path, name, title, summary) the text came from.
+ */
+export function checkRenderedLine(path, line) {
+  const flat = line
+    .normalize("NFKC")
+    .replace(/\p{Cf}/gu, "")
+    .toLowerCase();
+  if (flat.includes("<!--") || flat.includes("-->") || flat.includes("agents-index")) {
+    throw new IndexError(
+      `${path}: its index line holds comment syntax or "agents-index", which would break the markers in AGENTS.md. Reword its title or summary, or rename the file.`,
+    );
+  }
+  if (isNearMarker(line)) {
+    throw new IndexError(
+      `${path}: its index line holds "stay upgradable", "kit-rule" or a lookalike (the upgrade checks find the rule block in AGENTS.md by those words, so the rule block would read as malformed). Reword its title or summary, or rename the file.`,
+    );
+  }
+}
 
 /** The generated section of AGENTS.md, markers included, without a trailing newline. */
 export function renderIndexBlock({ docs, skills }) {
@@ -320,7 +355,10 @@ export const writesLlms = (root) => existsSync(join(root, "copier.yml"));
 export function expectedFiles(root) {
   const entries = collectEntries(root);
   const current = readFileSync(join(root, AGENTS_PATH), "utf8");
+  for (const doc of entries.docs) checkRenderedLine(doc.path, docLine(doc));
+  for (const skill of entries.skills) checkRenderedLine(skill.path, skillLine(skill));
   const agents = replaceIndexBlock(current, renderIndexBlock(entries));
+  checkWholeFile(current, agents);
   const bytes = Buffer.byteLength(agents);
   if (bytes > MAX_AGENTS_BYTES) throw new IndexError(sizeMessage(entries, agents, bytes));
   const files = [{ path: AGENTS_PATH, text: agents }];
@@ -328,6 +366,32 @@ export function expectedFiles(root) {
     files.push({ path: LLMS_PATH, text: renderLlms(entries, readIdentity(root, agents)) });
   }
   return files;
+}
+
+/**
+ * The backstop: the new AGENTS.md must still have exactly one index block and a rule block the
+ * upgrade checks read the way they read the old one. Refuses to write it otherwise.
+ */
+function checkWholeFile(before, after) {
+  const count = (text, needle) => text.split(needle).length - 1;
+  if (count(after, END_MARKER) !== 1 || count(after, "<!-- agents-index:begin") !== 1) {
+    throw new IndexError(
+      `${AGENTS_PATH}: the generated file would hold more than one index block, so it was not written.`,
+    );
+  }
+  const was = parseRuleBlock(before);
+  const now = parseRuleBlock(after);
+  if (now.state === "malformed") {
+    const problems = now.problems.map((item) => item.problem).join("; ");
+    throw new IndexError(
+      `${AGENTS_PATH}: the stay-upgradable rule block reads as malformed in the generated file (${problems}), so it was not written.`,
+    );
+  }
+  if (was.state === "present" && (now.state !== "present" || now.text !== was.text)) {
+    throw new IndexError(
+      `${AGENTS_PATH}: the generated file would change the stay-upgradable rule block, so it was not written.`,
+    );
+  }
 }
 
 /** The message for an AGENTS.md over its limit: where the bytes are, and what to trim. */

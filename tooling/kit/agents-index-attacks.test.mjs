@@ -253,7 +253,11 @@ describe.skipIf(!inKit)("the generator never breaks AGENTS.md", () => {
       app.write("docs/app/link.md", "# Notes](https://example.com/x) [x\n\nThe app's notes.\n");
       if (generate(app.root).exitCode !== 0) return;
       // The brackets are escaped, so no link is made (an escaped bracket does not start one).
-      expect(app.read("AGENTS.md")).not.toMatch(/(?<!\\)\]\(https:\/\//);
+      // A ] is a real bracket only when an even number of backslashes stands before it.
+      const real = [...app.read("AGENTS.md").matchAll(/(\\*)\]\(<?https:\/\//g)].filter(
+        (match) => match[1].length % 2 === 0,
+      );
+      expect(real.map((match) => match[0])).toEqual([]);
     } finally {
       app.dispose();
     }
@@ -289,7 +293,7 @@ describe.skipIf(!inKit)("the generator never breaks AGENTS.md", () => {
 describe.skipIf(!inKit)("links", () => {
   test("every link in AGENTS.md is relative and resolves", () => {
     const text = readFileSync(join(kitRoot, "AGENTS.md"), "utf8");
-    const links = [...text.matchAll(/\]\(([^)]+)\)/g)].map((match) => match[1]);
+    const links = [...text.matchAll(/\]\(<?([^)>]+)>?\)/g)].map((match) => match[1]);
     expect(links.length).toBeGreaterThan(20);
     for (const link of links) {
       expect(link, link).not.toMatch(/^[a-z]+:|^\/\//i);

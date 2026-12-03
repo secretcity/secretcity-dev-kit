@@ -785,7 +785,11 @@ export function normaliseText(text: string): string {
   return unmarked.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
 }
 
-function isNearMarker(line: string): boolean {
+/**
+ * True when a line looks like the rule block's marker or names the rule (after NFKC, format
+ * characters removed, lower case). The generators that write AGENTS.md use the same test.
+ */
+export function isNearMarker(line: string): boolean {
   const flat = line
     .normalize("NFKC")
     .replace(/\p{Cf}/gu, "")
