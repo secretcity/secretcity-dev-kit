@@ -19,24 +19,43 @@ An entry in `paths` must be one of the app's own places (the table below, any `a
 
 ## Where each kind of change goes
 
-| You want to                              | Put it in                                                                                                  |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Add a page                               | `apps/web/src/routes/<name>.tsx`, and its components in `apps/web/src/app/`                                |
-| Add a link to the left rail              | `apps/web/src/app/navigation.ts` (`appNavigation`), merged above the kit's Administration group            |
-| Add or override styles                   | `apps/web/src/app/app.css`, imported last by `src/style.css`                                               |
-| Add a Worker route (an API for the app)  | `apps/web/worker/app/routes.ts` (`appRoutes`): called after sign-in and the role check, before "not found" |
-| Declare a tool the app offers            | `apps/web/worker/app/tools.ts` (`appTools`); the kit passes the list to each route as `context.tools`      |
-| Add a D1 table                           | `migrations/00NN_<name>.sql`, numbered below 9000 and above the app's last                                 |
-| Add static files                         | `apps/web/public/app/`                                                                                     |
-| Add end-to-end tests and fixtures        | `apps/web/tests/`; unit tests sit beside the code they test, in the folders above                          |
-| Write the app's own rules for agents     | `AGENTS.app.md`, which `AGENTS.md` tells agents to read; it adds to the kit's rules and never weakens them |
-| Write the app's own docs and decisions   | `docs/app/` (decisions in `docs/app/decisions/`)                                                           |
-| Name the app, set sign-in, domain, theme | `service.yaml` keys listed in `kit-app.json` `values` (the options in [`overlay.md`](overlay.md), rule 3)  |
-| Start a theme                            | `packages/ui/themes/<name>/` (a new folder; the kit's themes stay the kit's), then set `brand.theme`       |
-| Add a headless service                   | `apps/<name>/`, with its own `service.yaml`                                                                |
-| Turn on an add-on (after 2.0)            | `addons` in `service.yaml`. The key is listed now so the option arrives without a breaking change          |
+| You want to                              | Put it in                                                                                                                              |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Add a page                               | `apps/web/src/routes/<name>.tsx`, and its components in `apps/web/src/app/`                                                            |
+| Add a link to the left rail              | `apps/web/src/app/navigation.ts` (`appNavigation`), merged above the kit's Administration group                                        |
+| Add or override styles                   | `apps/web/src/app/app.css`, imported last by `src/style.css`                                                                           |
+| Add a Worker route (an API for the app)  | `apps/web/worker/app/routes.ts` (`appRoutes`): called after sign-in and the role check, before "not found"                             |
+| Declare a tool the app offers            | `apps/web/worker/app/tools.ts` (`appTools`); the kit passes the list to each route as `context.tools`                                  |
+| Add a D1 table                           | `migrations/00NN_<name>.sql`, numbered below 9000 and above the app's last                                                             |
+| Add static files                         | `apps/web/public/app/`                                                                                                                 |
+| Add end-to-end tests and fixtures        | `apps/web/tests/`; unit tests sit beside the code they test, in the folders above                                                      |
+| Write the app's own rules for agents     | `AGENTS.app.md`, which `AGENTS.md` tells agents to read; it adds to the kit's rules and never weakens them                             |
+| Write the app's own docs and decisions   | `docs/app/` (decisions in `docs/app/decisions/`)                                                                                       |
+| Name the app, set sign-in, domain, theme | `service.yaml` keys listed in `kit-app.json` `values` (the options in [`overlay.md`](overlay.md), rule 3)                              |
+| Start a theme                            | `packages/ui/themes/<name>/` (a new folder; the kit's themes stay the kit's), then set `brand.theme`                                   |
+| Add a headless service                   | `apps/<name>/`, with its own `service.yaml`                                                                                            |
+| Turn on an add-on (after 2.0)            | `addons` in `service.yaml`; see [Reserved add-ons](#reserved-add-ons). The names are held now so they arrive without a breaking change |
 
 When none of these fits, say so and propose an option for the kit. A gap the kit finds becomes an option, not an edit to a kit file.
+
+## Reserved add-ons
+
+`service.yaml` accepts an optional `addons` map. The kit reserves two names in it. **Nothing acts on them yet:** setting them changes no behaviour, and the manifest check only validates their shape, so the add-ons that arrive after 2.0 do not break an app that already sets them. Any other name under `addons` is an error that says the names are reserved.
+
+```yaml
+addons:
+  intentUi:
+    pages: ["/admin/design"]
+  underTheHood:
+    enabled: false
+```
+
+| Name           | Shape                                                                                 | Plan                                                                                                                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `intentUi`     | `pages`: a list of route paths, each starting with `/` (no query, fragment or spaces) | Intent UI is not shipped by default; Kumo stays the base of every app. It is an opt-in, with a design hub that comes after 2.0. `pages` will name the pages where it may run in production. |
+| `underTheHood` | `enabled`: `true` or `false`; left out, it counts as `false`                          | A later admin-only panel, off by default, that shows only the viewer's own requests.                                                                                                        |
+
+The map and each key in it are optional. `addons` is already one of the `service.yaml` keys an app may set (`values` in `kit-app.json`).
 
 ## When a check fails
 
