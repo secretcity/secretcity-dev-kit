@@ -12,7 +12,9 @@ import * as Plan from "alchemy/Plan";
 import * as Provider from "alchemy/Provider";
 import { Unowned, adopt, AdoptPolicy } from "alchemy/AdoptPolicy";
 import { inMemoryState } from "alchemy/State";
+import * as Cloudflare from "@alchemy.run/cloudflare";
 import { Database } from "@alchemy.run/cloudflare/D1";
+import { Worker } from "@alchemy.run/cloudflare/Workers";
 
 const provider = Provider.succeed(Database, {
   stables: ["databaseId", "accountId"],
@@ -96,5 +98,98 @@ describe("adopt on one resource, under the build's adopt false", () => {
       yield* db("Other");
     }).pipe(adopt(true));
     expect((await planOf(program)).Other).toBe("adopted");
+  });
+});
+
+// The stack's real shape: Cloudflare.Website.Vite("Web", props effect) with the real Worker
+// constructor, and fake providers for the Worker and D1 (no account). The Worker exists unowned (a
+// 1.x Worker); `foreign-db` exists unowned (someone else's database).
+describe("the stack's shape: only the Worker's own registration is adopted", () => {
+  const FOREIGN = new Set(["app", "foreign-db"]);
+  const workerProvider = Provider.succeed(Worker, {
+    read: ({ olds }) =>
+      Effect.succeed(FOREIGN.has(olds?.name) ? Unowned({ name: olds.name }) : undefined),
+    diff: () => Effect.succeed(undefined),
+    reconcile: ({ news }) => Effect.succeed({ name: news.name }),
+    delete: () => Effect.void,
+  });
+  const d1Provider = Provider.succeed(Database, {
+    stables: ["databaseId"],
+    read: ({ olds }) =>
+      Effect.succeed(
+        FOREIGN.has(olds?.name)
+          ? Unowned({ databaseName: olds.name, databaseId: "x", accountId: "acc" })
+          : undefined,
+      ),
+    diff: () => Effect.succeed(undefined),
+    reconcile: ({ news }) =>
+      Effect.succeed({ databaseName: news.name, databaseId: "x", accountId: "acc" }),
+    delete: () => Effect.void,
+  });
+  const database = (id, name) => Database(id, { name, migrations: "./migrations" });
+
+  async function plan(program) {
+    const spec = {
+      name: "app",
+      stage: "prod",
+      resources: {},
+      bindings: {},
+      actions: {},
+      output: undefined,
+    };
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* program.pipe(Effect.provideService(Stack, spec));
+        return yield* Plan.make(spec);
+      }).pipe(
+        Effect.provideService(AdoptPolicy, false),
+        Effect.provide(Layer.mergeAll(workerProvider, d1Provider, inMemoryState({}))),
+        Effect.scoped,
+      ),
+    );
+    return Object.fromEntries(
+      Object.entries(result.resources).map(([fqn, node]) => [
+        fqn,
+        { action: node.action, adopt: node.resource.Adopt },
+      ]),
+    );
+  }
+  const worker = (inner) =>
+    Cloudflare.Website.Vite(
+      "Web",
+      inner.pipe(Effect.map(() => ({ name: "app", rootDir: ".", main: "worker/index.ts" }))),
+    );
+
+  test("hazard: an unpinned declaration inside the props effect inherits adopt(true)", async () => {
+    const rows = await plan(worker(database("Inner", "free-db")).pipe(adopt(true), Effect.asVoid));
+    expect(rows.Inner.adopt).toBe(true);
+  });
+
+  test("pinned as the stack does: the Worker is adopted, the declarations inside are not", async () => {
+    const inner = Effect.gen(function* () {
+      yield* database("UsersProduction", "app-users-production").pipe(adopt(false));
+      yield* Effect.succeed("appInfra").pipe(
+        Effect.andThen(database("FromApp", "from-app")),
+        adopt(false),
+      );
+    }).pipe(adopt(false));
+    const rows = await plan(worker(inner).pipe(adopt(true), Effect.asVoid));
+    expect(rows.Web).toEqual({ action: "adopted", adopt: true });
+    expect(rows.UsersProduction.adopt).toBe(false);
+    expect(rows.FromApp.adopt).toBe(false);
+  });
+
+  test("pinned as the stack does: a foreign database inside is still refused", async () => {
+    const inner = database("Extra", "foreign-db").pipe(adopt(false), Effect.asVoid);
+    await expect(
+      plan(worker(inner.pipe(adopt(false))).pipe(adopt(true), Effect.asVoid)),
+    ).rejects.toThrow(/not owned|OwnedBySomeoneElse/);
+  });
+
+  test("the props effect pin alone covers a declaration that has no pin of its own", async () => {
+    const inner = database("Extra", "foreign-db").pipe(Effect.asVoid, adopt(false));
+    await expect(plan(worker(inner).pipe(adopt(true), Effect.asVoid))).rejects.toThrow(
+      /not owned|OwnedBySomeoneElse/,
+    );
   });
 });

@@ -93,18 +93,16 @@ function readStackSettings(): {
 
   // `alchemy.adoptWorker`: the one explicit choice that lets the first 2.0 plan of a 1.x app take over
   // its production Worker (docs/state.md). It names the stack id or it is refused, before anything is evaluated.
+  // A field that is present must equal the id: an empty value, null or ~ is a mistake, not "off"
+  // (the catalog validator agrees). To turn it off, remove the field.
   let adoptWorker = "";
-  const chosen =
-    alchemy !== null && typeof alchemy === "object" && "adoptWorker" in alchemy
-      ? alchemy.adoptWorker
-      : undefined;
-  if (chosen !== undefined && chosen !== null && chosen !== "") {
-    if (chosen !== manifest.id) {
+  if (alchemy !== null && typeof alchemy === "object" && "adoptWorker" in alchemy) {
+    if (alchemy.adoptWorker !== manifest.id) {
       throw new Error(
-        "Alchemy stack configuration: alchemy.adoptWorker must equal the service id (the production Worker's name), or be removed.",
+        "Alchemy stack configuration: alchemy.adoptWorker must equal the service id (the production Worker's name); to turn it off, remove the field (an empty value is refused).",
       );
     }
-    adoptWorker = chosen;
+    adoptWorker = manifest.id;
   }
 
   return { stackName: manifest.id, stateStore, adoptWorker };
@@ -278,7 +276,7 @@ export const web = Cloudflare.Website.Vite(
     const users = Cloudflare.D1.Database(production ? "UsersProduction" : "Users", {
       name: production ? `${stackName}-users-production` : resourceName("users"),
       migrations: "./migrations",
-    }).pipe(Alchemy.RemovalPolicy.retain(production));
+    }).pipe(Alchemy.RemovalPolicy.retain(production), adopt(false));
     if (production) {
       // 1.x declared a shared Preview database here. Declaring it again keeps the first 2.0 apply from
       // deleting it as an orphan, and `retain` is written to its state row, so a later release can
@@ -286,7 +284,7 @@ export const web = Cloudflare.Website.Vite(
       yield* Cloudflare.D1.Database("UsersPreview", {
         name: `${stackName}-users-preview`,
         migrations: "./migrations",
-      }).pipe(Alchemy.RemovalPolicy.retain());
+      }).pipe(Alchemy.RemovalPolicy.retain(), adopt(false));
     }
     // Your own resources and bindings (infra/app.ts). It is imported only now, so that it runs after
     // this file has fixed the mode, the stage and service.yaml, and the program refuses to go on if
@@ -299,7 +297,7 @@ export const web = Cloudflare.Website.Vite(
       isLocal: isLocalDev,
       name: resourceName,
       secret: appSecret,
-    });
+    }).pipe(adopt(false));
     const extraEnv = extra.env;
     for (const name of Object.keys(extraEnv)) {
       if (KIT_BINDINGS.includes(name)) {
@@ -352,7 +350,7 @@ export const web = Cloudflare.Website.Vite(
         DB: users,
       },
     };
-  }),
+  }).pipe(adopt(false)),
 );
 
 /** The Worker's environment, inferred from the stack (no generated types). */
@@ -398,8 +396,12 @@ export default Alchemy.Stack(
       );
     }
     // Adoption is explicit and only for the production Worker: `alchemy.adoptWorker` equals the stack id
-    // and the stage is `prod`. Only the Web Worker is wrapped; every other resource keeps the build's
-    // `adopt: false`, and the guarded plan and apply refuse any other adopted row (tooling/kit/infra-adopt.mjs).
+    // and the stage is `prod`. `adopt(true)` set here reaches everything registered inside the wrapped
+    // effect, so the Worker's props effect (above) and the declarations inside it are each pinned to
+    // `adopt(false)`: only the Worker's own registration is adopted. Two fences stand behind that
+    // (tooling/kit/infra-adopt.mjs): `infra:plan` and `infra:apply` refuse a plan that adopts anything but
+    // exactly the one Worker, or that may adopt something when it applies (a create or replace row
+    // with a deferred adoption). They do not judge a takeover alchemy reports as plain `owned`.
     const adoptsWorker = Effect.gen(function* () {
       if (adoptWorker === "") return false;
       const current = yield* Alchemy.Stack;

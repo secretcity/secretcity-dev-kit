@@ -57,8 +57,14 @@ describe("alchemy.adoptWorker", () => {
     const result = evaluated(ID, "prod");
     expect(result.workers.map((worker) => worker.adopt)).toEqual([true]);
     expect(adoptingResources(result)).toEqual([]);
-    // The Access application is pinned to never adopt.
-    expect(result.resources.find((entry) => entry.kind === "Application")?.adopt).toBe(false);
+    // Every declaration the Worker's effect makes is pinned to never adopt (the recorder records the
+    // pin; that the pin beats the inherited choice is proved on alchemy's own planner in
+    // adopt-worker-plan.test.mjs, with the real Website.Vite).
+    for (const kind of ["Application", "Database"]) {
+      const entries = result.resources.filter((entry) => entry.kind === kind);
+      expect(entries.length, kind).toBeGreaterThan(0);
+      for (const entry of entries) expect(entry.adopt, `${kind} ${entry.id}`).toBe(false);
+    }
   });
 
   test("without the field the Worker is not adopted", () => {
@@ -77,5 +83,13 @@ describe("alchemy.adoptWorker", () => {
     const result = run("someone-else", "prod");
     expect(result.status).not.toBe(0);
     expect(result.stderr).toMatch(/alchemy\.adoptWorker must equal the service id/);
+  });
+
+  test('an empty value, null or ~ is a mistake, not "off": the stack refuses it', () => {
+    for (const value of ['""', "null", "~", ""]) {
+      const result = run(value, "prod");
+      expect(result.status, value).not.toBe(0);
+      expect(result.stderr, value).toMatch(/alchemy\.adoptWorker must equal the service id/);
+    }
   });
 });

@@ -73,10 +73,18 @@ describe("the stack and the kit's scripts never take over or force", () => {
     // `adopt(adoptsWorker)` (alchemy.adoptWorker, production, tooling/kit/infra-adopt.mjs guards the
     // plan), with the Access application pinned to `adopt(false)`.
     expect(withoutComments(read("infra/app.ts")), "infra/app.ts").not.toMatch(/\badopt\b|--adopt/);
-    const own = withoutComments(read("alchemy.run.ts"));
+    // Whole-line comments only: the block-comment pattern above would also eat code between the two
+    // glob strings of the Worker's memo settings.
+    const own = read("alchemy.run.ts").replace(/^\s*(\/\/|\/?\*).*$/gm, "");
     expect(own).not.toMatch(/--adopt|adopt\(true\)/);
+    // One adopt(adoptsWorker) for the Worker; every other use is the pin adopt(false): the Worker's
+    // props effect, the Access application, both databases and the app's own effect.
     expect([...own.matchAll(/\badopt\(([^)]*)\)/g)].map((match) => match[1]).sort()).toEqual([
       "adoptsWorker",
+      "false",
+      "false",
+      "false",
+      "false",
       "false",
     ]);
     // The engine never takes the global switch.
