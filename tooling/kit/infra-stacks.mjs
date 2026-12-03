@@ -10,12 +10,21 @@
 import { Usage } from "./infra-guard.mjs";
 
 export const STACKS = Object.freeze({
-  app: Object.freeze({ key: "app", folder: ".", branch: "main", fixedName: undefined }),
+  app: Object.freeze({
+    key: "app",
+    folder: ".",
+    branch: "main",
+    fixedName: undefined,
+    access: true,
+  }),
   reference: Object.freeze({
     key: "reference",
     folder: "apps/reference",
     branch: "release",
     fixedName: "secretcity-dev-kit-reference",
+    // The reference site is public by decision: it has no Access application, so the Access
+    // inputs (team domain, administrators, login method) are not asked of it.
+    access: false,
   }),
 });
 
@@ -63,6 +72,6 @@ export function stackFlagFor(entry) {
  */
 export function stackNameProblem(planned, expectedName, folder) {
   const found = planned?.stack?.name;
-  if (found === undefined || found === expectedName) return undefined;
-  return `the stack file in ${folder === "." ? "the repository root" : folder} names its stack ${JSON.stringify(String(found))}, not ${JSON.stringify(expectedName)}. Nothing was applied`;
+  if (typeof found === "string" && found === expectedName) return undefined;
+  return `the stack file in ${folder === "." ? "the repository root" : folder} names its stack ${typeof found === "string" ? JSON.stringify(found) : "nothing"}, not ${JSON.stringify(expectedName)}. Nothing was applied`;
 }

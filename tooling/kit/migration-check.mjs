@@ -65,24 +65,89 @@ function withoutQuoted(statement) {
     .replace(/\[[^\]]*\]?/g, "[]");
 }
 
+/** True when `text` (quotes already blanked) has a WHERE at the parenthesis depth of `from`, after `from`. */
+function hasWhereAtDepth(text, from) {
+  let depth = 0;
+  for (let index = 0; index < from; index += 1) {
+    if (text[index] === "(") depth += 1;
+    else if (text[index] === ")") depth -= 1;
+  }
+  const base = depth;
+  for (let index = from; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === "(") depth += 1;
+    else if (char === ")") depth -= 1;
+    else if (
+      depth === base &&
+      /^WHERE\b/i.test(text.slice(index, index + 6)) &&
+      !/\w/.test(text[index - 1] ?? " ")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// `DELETE FROM`, and `UPDATE <table> [AS x] SET` (so `ON UPDATE CASCADE` and `DO UPDATE SET` are not).
+const DELETE_FROM = /\bDELETE\s+FROM\b/gi;
+const UPDATE_SET =
+  /\bUPDATE\s+(?:OR\s+(?:ROLLBACK|ABORT|REPLACE|FAIL|IGNORE)\s+)?(?!SET\b)[^\s;()]+(?:\s+(?:AS\s+)?(?!SET\b)[A-Za-z_]\w*)?\s+SET\b/gi;
+
 /** Why this statement is flagged, or `undefined`. */
 export function flagStatement(statement) {
   const text = withoutQuoted(statement);
   if (/^\s*DROP\s+TABLE\b/i.test(text)) return "drops a table";
+  if (/^\s*DROP\s+INDEX\b/i.test(text)) return "drops an index";
+  if (/^\s*DROP\s+VIEW\b/i.test(text)) return "drops a view";
+  if (/^\s*DROP\s+TRIGGER\b/i.test(text)) return "drops a trigger";
   if (/^\s*ALTER\s+TABLE\b[\s\S]*?\bDROP\s+(?:COLUMN\b|[^\s]+)/i.test(text))
     return "drops a column";
   if (/^\s*ALTER\s+TABLE\b[\s\S]*?\bRENAME\b/i.test(text)) return "renames a table or column";
-  if (/^\s*DELETE\b/i.test(text) && !/\bWHERE\b/i.test(text))
-    return "deletes every row (DELETE with no WHERE)";
-  if (/^\s*UPDATE\b/i.test(text) && !/\bWHERE\b/i.test(text))
-    return "changes every row (UPDATE with no WHERE)";
+  if (/\bINSERT\s+OR\s+REPLACE\b/i.test(text) || /\bREPLACE\s+INTO\b/i.test(text)) {
+    return "replaces existing rows (REPLACE INTO or INSERT OR REPLACE)";
+  }
+  for (const match of text.matchAll(DELETE_FROM)) {
+    if (!hasWhereAtDepth(text, match.index)) return "deletes every row (DELETE with no WHERE)";
+  }
+  for (const match of text.matchAll(UPDATE_SET)) {
+    if (!hasWhereAtDepth(text, match.index)) return "changes every row (UPDATE with no WHERE)";
+  }
   return undefined;
+}
+
+/**
+ * The statements to judge: a `CREATE TRIGGER ... BEGIN ... END` is split at its semicolons by
+ * `splitStatements`, so its parts are put back as the statements inside it, each judged alone, and
+ * the trigger's own `END` is dropped.
+ */
+function unitsToJudge(statements) {
+  const units = [];
+  let inTrigger = false;
+  for (const statement of statements) {
+    const text = withoutQuoted(statement);
+    if (inTrigger) {
+      if (/^\s*END\s*$/i.test(text)) inTrigger = false;
+      else units.push(statement);
+      continue;
+    }
+    if (/^\s*CREATE\s+(?:TEMP(?:ORARY)?\s+)?TRIGGER\b/i.test(text)) {
+      const begin = /\bBEGIN\b/i.exec(text);
+      if (begin) {
+        inTrigger = true;
+        const body = statement.slice(begin.index + 5).trim();
+        if (body !== "") units.push(body);
+      }
+      continue;
+    }
+    units.push(statement);
+  }
+  return units;
 }
 
 /** Every flagged statement of one migration file: `[{ statement, reason }]`. */
 export function flaggedStatements(sql) {
   const found = [];
-  for (const statement of splitStatements(sql)) {
+  for (const statement of unitsToJudge(splitStatements(sql))) {
     const reason = flagStatement(statement);
     if (reason) found.push({ statement: statement.replace(/\s+/g, " ").slice(0, 120), reason });
   }

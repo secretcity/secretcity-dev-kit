@@ -2,6 +2,7 @@
 // what it was asked, and a full context with every outside call replaced. Not used outside tests.
 import { makeFakeBucket } from "./fake-bucket.mjs";
 import { planCode, planDocument } from "./plan-code.mjs";
+import { runApplyEngine } from "./infra-apply.mjs";
 import { stateStoreHash } from "./infra-plan.mjs";
 import { confirmStoreCurrent } from "./state-store.mjs";
 
@@ -17,14 +18,7 @@ export const BUCKET_NAME = "alchemy-state-store-exports";
 export function node(
   fqn,
   action,
-  {
-    type = "Cloudflare.D1.Database",
-    props,
-    state,
-    bindings = [],
-    downstream = [],
-    extra = {},
-  } = {},
+  { type = "Cloudflare.D1Database", props, state, bindings = [], downstream = [], extra = {} } = {},
 ) {
   const base = {
     resource: { FQN: fqn, Type: type },
@@ -217,6 +211,10 @@ export function makeApplyContext(overrides = {}) {
       return true;
     },
     inputs: async () => ({ reasons: [] }),
+    // The engine half runs in the same process here; the real command runs it in a fresh child.
+    runEngine: (params) => runApplyEngine(params, ctx),
+    // The real type is read from the provider (d1-type.test.mjs pins it to this string).
+    d1Type: async () => "Cloudflare.D1Database",
     migrations: async () => [],
     confirmStore: async () => {
       log.push("confirmStore");

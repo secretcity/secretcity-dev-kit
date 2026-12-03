@@ -1,0 +1,166 @@
+// The two halves of `vp run infra:apply`, as two processes.
+//
+// The parent checks the repository, installs from the frozen lockfile, checks again, and then starts
+// the engine (plan, compare, lock, export, apply) as a fresh child process, so the engine loads the
+// Alchemy that was just installed and not whatever the parent had loaded before the install. The
+// child reads nothing from the parent except one message: the plan code, the destroy flag and the
+// stage. Every typed confirmation stays in the parent, on its terminal: the child sends the question
+// over the channel and the parent reads the answer from the person.
+//
+// The channel is Node's own IPC pipe, so it exists only for a process the parent started.
+import { fork } from "node:child_process";
+import { EXIT } from "./infra-guard.mjs";
+
+/** The parts of the question text a child may not use to move the cursor or recolour the terminal. */
+function plainQuestion(text) {
+  const asked = typeof text === "string" ? text.slice(0, 400) : "";
+  let plain = "";
+  for (const char of asked) {
+    const code = char.codePointAt(0);
+    const control =
+      (code < 32 && code !== 10) || (code >= 127 && code <= 159) || code === 8232 || code === 8233;
+    plain += control ? "?" : char;
+  }
+  return plain;
+}
+
+/**
+ * Runs the engine in a child process and resolves its exit code.
+ * `ask(question, {signal})` is the parent's terminal prompt. `start` is what the child is told.
+ * `fork` is replaceable so the tests can start a fixture child.
+ */
+export function runEngineInChild({
+  entry,
+  args,
+  start,
+  ask,
+  env = process.env,
+  forkProcess = fork,
+  signals = { on: (name, fn) => process.on(name, fn), off: (name, fn) => process.off(name, fn) },
+  err = (line) => console.error(line),
+}) {
+  return new Promise((resolve) => {
+    const child = forkProcess(entry, args, {
+      env,
+      stdio: ["inherit", "inherit", "inherit", "ipc"],
+    });
+    const prompts = new Map();
+    let finished = false;
+    const finish = (code) => {
+      if (finished) return;
+      finished = true;
+      signals.off("SIGTERM", forward);
+      signals.off("SIGHUP", forward);
+      signals.off("SIGINT", ignore);
+      for (const controller of prompts.values()) controller.abort();
+      resolve(code);
+    };
+    // Ctrl-C reaches both processes; the child handles it (it releases the lock), and the parent
+    // keeps waiting so the person sees the child's report. A SIGTERM to the parent is passed on.
+    const forward = (name) => {
+      try {
+        child.kill(name);
+      } catch {
+        // The child has already gone.
+      }
+    };
+    const ignore = () => {};
+    signals.on("SIGTERM", forward);
+    signals.on("SIGHUP", forward);
+    signals.on("SIGINT", ignore);
+
+    child.on("message", (message) => {
+      if (message === null || typeof message !== "object") return;
+      if (message.type === "ready") {
+        child.send({ type: "start", ...start });
+        return;
+      }
+      if (message.type === "cancel" && prompts.has(message.id)) {
+        prompts.get(message.id).abort();
+        return;
+      }
+      if (message.type === "ask" && Number.isInteger(message.id)) {
+        const controller = new AbortController();
+        prompts.set(message.id, controller);
+        Promise.resolve()
+          .then(() => ask(plainQuestion(message.question), { signal: controller.signal }))
+          .then(
+            (answer) => ({ answer: typeof answer === "string" ? answer : "" }),
+            () => ({ answer: "" }),
+          )
+          .then(({ answer }) => {
+            prompts.delete(message.id);
+            if (child.connected) child.send({ type: "answer", id: message.id, answer });
+          });
+      }
+    });
+    child.on("error", () => {
+      err(
+        "INCOMPLETE: the apply process could not be run or stopped unexpectedly. Check with vp run infra:drift before anything else",
+      );
+      finish(EXIT.incomplete);
+    });
+    child.on("exit", (code, signal) => {
+      if (typeof code === "number") return finish(code);
+      err(
+        `INCOMPLETE: the apply process was ended by ${signal ?? "a signal"}. Check with vp run infra:drift before anything else`,
+      );
+      return finish(EXIT.incomplete);
+    });
+  });
+}
+
+/**
+ * The child's end of the channel, or undefined when this process was not started with one.
+ * `waitForStart()` sends `ready` and resolves the one start message; `ask` forwards a question.
+ */
+export function childChannel(proc = process) {
+  if (typeof proc.send !== "function") return undefined;
+  let nextId = 1;
+  const waiting = new Map();
+  let startResolve;
+  const started = new Promise((resolve) => {
+    startResolve = resolve;
+  });
+  proc.on("message", (message) => {
+    if (message === null || typeof message !== "object") return;
+    if (message.type === "start") {
+      startResolve({
+        code: message.code,
+        allowDestroy: message.allowDestroy === true,
+        stage: message.stage,
+      });
+    } else if (message.type === "answer" && waiting.has(message.id)) {
+      const resolveAnswer = waiting.get(message.id);
+      waiting.delete(message.id);
+      resolveAnswer(typeof message.answer === "string" ? message.answer.trim() : "");
+    }
+  });
+  return {
+    waitForStart() {
+      proc.send({ type: "ready" });
+      return started;
+    },
+    ask(question, { signal } = {}) {
+      return new Promise((resolve, reject) => {
+        const id = nextId++;
+        const abort = () => {
+          waiting.delete(id);
+          try {
+            proc.send({ type: "cancel", id });
+          } catch {
+            // The parent has gone.
+          }
+          reject(new Error("the question was cancelled"));
+        };
+        if (signal?.aborted) return abort();
+        signal?.addEventListener("abort", abort, { once: true });
+        waiting.set(id, (answer) => {
+          signal?.removeEventListener("abort", abort);
+          resolve(answer);
+        });
+        proc.send({ type: "ask", id, question });
+      });
+    },
+  };
+}

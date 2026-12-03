@@ -3,6 +3,9 @@
 // never overwrites another), then a HEAD must show the same length and sha256. The document holds
 // decrypted state: it never goes to disk, a log or the terminal.
 import { createHash } from "node:crypto";
+
+// Taken at load so code imported later cannot change what an export's digest means.
+const sha256Of = createHash;
 import { Stop } from "./infra-guard.mjs";
 
 const stamp = (date) =>
@@ -38,7 +41,7 @@ export function exportDocument({ stack, stage, commit, code, takenAt, rows, outp
  */
 export async function writeStateExport({ bucket, bucketName, document, key }) {
   const body = JSON.stringify(document);
-  const sha256 = createHash("sha256").update(body, "utf8").digest("hex");
+  const sha256 = sha256Of("sha256").update(body, "utf8").digest("hex");
   const bytes = Buffer.byteLength(body, "utf8");
   const failed = (why) => new Stop(`the state export failed (${why}); nothing was applied`);
   let put;

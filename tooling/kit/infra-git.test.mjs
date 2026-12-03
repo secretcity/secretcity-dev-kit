@@ -291,7 +291,7 @@ describe("what infra:plan reads, without fetching", () => {
   test("it makes no fetch, so it leaves the repository as it was", () => {
     const r = repos();
     const calls = [];
-    const git = (args) => (calls.push(args[0]), r.git(args));
+    const git = (args, options) => (calls.push(args[0]), r.git(args, options));
     describeCheckoutForPlan({ git, root: r.work });
     expect(calls).not.toContain("fetch");
   });

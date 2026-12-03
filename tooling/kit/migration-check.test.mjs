@@ -28,7 +28,7 @@ describe("what is flagged", () => {
         "CREATE TABLE t (id INTEGER); ALTER TABLE t ADD COLUMN x TEXT; INSERT INTO t VALUES (1);",
       ),
     ).toEqual([]);
-    expect(reasons("CREATE INDEX i ON t (a); DROP INDEX i;")).toEqual([]);
+    expect(reasons("CREATE INDEX i ON t (a); CREATE VIEW v AS SELECT 1;")).toEqual([]);
   });
 
   test("case and extra whitespace do not hide anything", () => {
@@ -38,6 +38,68 @@ describe("what is flagged", () => {
     ]);
     expect(reasons("DeLeTe\n FROM\tusers")).toEqual(["deletes every row (DELETE with no WHERE)"]);
     expect(reasons("update users\n set a = 1\n where\n id = 1")).toEqual([]);
+  });
+});
+
+describe("forms the first keyword hides", () => {
+  test("DELETE and UPDATE are found anywhere, and need a WHERE at their own depth", () => {
+    expect(reasons("WITH doomed AS (SELECT 1) DELETE FROM users;")).toHaveLength(1);
+    expect(reasons("WITH doomed AS (SELECT 1) DELETE FROM users WHERE id IN doomed;")).toEqual([]);
+    expect(
+      reasons("UPDATE users SET role = (SELECT role FROM defaults WHERE id = 1);"),
+    ).toHaveLength(1);
+    expect(
+      reasons("UPDATE users SET role = (SELECT role FROM defaults WHERE id = 1) WHERE id = 2;"),
+    ).toEqual([]);
+    expect(reasons("DELETE FROM users RETURNING (SELECT 1 WHERE 1);")).toHaveLength(1);
+    expect(reasons("DELETE FROM users WHERE id = 1 RETURNING id;")).toEqual([]);
+    expect(reasons("UPDATE OR REPLACE users SET a = 1;")).toHaveLength(1);
+    expect(reasons("UPDATE users AS u SET a = 1;")).toHaveLength(1);
+  });
+
+  test("a trigger body is judged statement by statement, and stays one trigger", () => {
+    expect(
+      reasons("CREATE TRIGGER wipe AFTER INSERT ON audit BEGIN DELETE FROM users; END;"),
+    ).toHaveLength(1);
+    expect(
+      reasons(
+        "CREATE TRIGGER t AFTER INSERT ON a BEGIN UPDATE b SET x = 1 WHERE id = NEW.id; DELETE FROM c WHERE id = NEW.id; END;",
+      ),
+    ).toEqual([]);
+    expect(
+      reasons(
+        "CREATE TRIGGER t AFTER INSERT ON a BEGIN INSERT INTO b VALUES (1); UPDATE c SET x = 1; END; DROP TABLE z;",
+      ),
+    ).toEqual(["changes every row (UPDATE with no WHERE)", "drops a table"]);
+    expect(
+      reasons("CREATE TRIGGER t AFTER UPDATE ON a BEGIN SELECT CASE WHEN 1 THEN 2 END; END;"),
+    ).toEqual([]);
+  });
+
+  test("replacing rows and dropping indexes, views and triggers are flagged", () => {
+    expect(reasons("REPLACE INTO t VALUES (1);")).toHaveLength(1);
+    expect(reasons("INSERT OR REPLACE INTO t VALUES (1);")).toHaveLength(1);
+    expect(reasons("DROP INDEX i;")).toEqual(["drops an index"]);
+    expect(reasons("DROP VIEW v;")).toEqual(["drops a view"]);
+    expect(reasons("DROP TRIGGER tr;")).toEqual(["drops a trigger"]);
+  });
+
+  test("foreign-key and upsert clauses that contain the words are not flagged", () => {
+    expect(
+      reasons(
+        "CREATE TABLE c (id INTEGER, p INTEGER REFERENCES t(id) ON DELETE CASCADE ON UPDATE CASCADE);",
+      ),
+    ).toEqual([]);
+    expect(
+      reasons(
+        "INSERT INTO t (id, n) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET n = excluded.n;",
+      ),
+    ).toEqual([]);
+  });
+
+  test("known limit: a condition that is always true is still a WHERE", () => {
+    expect(reasons("DELETE FROM users WHERE 1;")).toEqual([]);
+    expect(reasons("UPDATE users SET a = 1 WHERE true;")).toEqual([]);
   });
 });
 
@@ -117,7 +179,7 @@ describe("infra:apply asks about them", () => {
     const asked = [];
     const done = stackPlan([NOOP]);
     const plan = stackPlan([
-      { ...CREATE, resource: { FQN: "Users", Type: "Cloudflare.D1.Database" } },
+      { ...CREATE, resource: { FQN: "Users", Type: "Cloudflare.D1Database" } },
     ]);
     const ctx = makeApplyContext({
       plans: [plan, done],

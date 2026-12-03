@@ -65,6 +65,8 @@ describe("a good apply", () => {
     expect(ctx.log).toEqual([
       "checkout:https://github.com/acme/demo-app",
       "install",
+      "checkout:https://github.com/acme/demo-app",
+      "checkout:https://github.com/acme/demo-app",
       "plan:prod",
       "ask",
       "readState",
