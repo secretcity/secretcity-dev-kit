@@ -143,7 +143,8 @@ test("other brand keys the copy sets, such as credit, are kept", () => {
   );
 });
 
-test("kit:init drops the kit's eval commands and workspace entry, which an app made from the kit does not carry", () => {
+test("kit:init leaves the kit's eval scripts and the workspace file as the kit ships them", () => {
+  // The upgrade check holds package.json (but name and version) and pnpm-workspace.yaml to the kit's text.
   const identity = parseIdentity([
     "--id",
     "chores",
@@ -154,27 +155,13 @@ test("kit:init drops the kit's eval commands and workspace entry, which an app m
     "--tile",
     "c",
   ]);
+  const scripts = { ready: "vp check", evals: "node evals/run.mjs" };
   const out = Object.fromEntries(
     rewriteFiles(identity, {
       ...files,
-      "package.json": `${JSON.stringify(
-        {
-          name: "secretcity-dev-kit",
-          scripts: {
-            ready: "vp check",
-            evals: "node evals/run.mjs",
-            "evals:graders": "vp -C evals run test:graders",
-          },
-        },
-        null,
-        2,
-      )}\n`,
-      "pnpm-workspace.yaml":
-        "packages:\n  - apps/*\n  - packages/*\n  - tooling/*\n  - evals\n\ncatalogMode: prefer\n",
+      "package.json": `${JSON.stringify({ name: "secretcity-dev-kit", scripts }, null, 2)}\n`,
     }),
   );
-  expect(JSON.parse(out["package.json"]).scripts).toEqual({ ready: "vp check" });
-  expect(out["pnpm-workspace.yaml"]).toBe(
-    "packages:\n  - apps/*\n  - packages/*\n  - tooling/*\n\ncatalogMode: prefer\n",
-  );
+  expect(JSON.parse(out["package.json"]).scripts).toEqual(scripts);
+  expect(Object.keys(out)).not.toContain("pnpm-workspace.yaml");
 });
