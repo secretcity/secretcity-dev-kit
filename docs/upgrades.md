@@ -19,7 +19,7 @@ An entry in `paths` must be one of the app's own places (the table below, any `a
 
 `vp run kit:upstream-check`, part of `vp run ready`, compares the working tree with the snapshot of the kit in `tooling/kit/kit-files.json` and fails on a kit file that differs. Outputs the generators write (tokens, brand, the route tree, the lock file) may differ, each only as its generator writes it: `apps/web/public/_headers` equals the kit's with the app's frame source applied, and an app that needs more origins needs a future kit option, not an edit. `vp run kit:overlay-check` is the same command, kept for overlays.
 
-`AGENTS.md` has one generated part: the index of docs and skills between the `agents-index` markers. When the app adds a doc under `docs/` or a skill under `skills/`, run `vp run agents:generate`; `vp run agents:check`, part of `vp run ready`, fails until the index matches. After `copier update`, run it again: the kit's new index and the app's own may conflict, and the generator rewrites the section from what the app holds. The whole file stays under 8192 bytes, so give a long doc a short `<!-- summary: ... -->` line under its title.
+`AGENTS.md` has one generated part: the index of docs and skills between the `agents-index` markers. When the app adds a doc under `docs/app/` or a skill under `skills/`, run `vp run agents:generate`; `vp run agents:check`, part of `vp run ready`, fails until the index matches. After `copier update`, run it again: the kit's new index and the app's own may conflict, and the generator rewrites the section from what the app holds. The whole file stays under 8192 bytes, so give a long doc a short `<!-- summary: ... -->` line under its title.
 
 ## Where each kind of change goes
 

@@ -136,14 +136,16 @@ export function readSkill(path, text) {
   return { name: data.name.trim(), summary: firstSentence(data.description) };
 }
 
-/** Every doc and skill of the tree at `root`, sorted by name: `{ docs, skills }`. */
+/** Every `docs/*.md`, `docs/app/*.md` and skill of the tree at `root`, sorted by name: `{ docs, skills }`. */
 export function collectEntries(root) {
   const docs = [];
-  const docsDirectory = join(root, "docs");
-  if (existsSync(docsDirectory)) {
+  // The kit's docs, and an app's own (`docs/app/`, the one place an app owns).
+  for (const directory of ["docs", "docs/app"]) {
+    const docsDirectory = join(root, directory);
+    if (!existsSync(docsDirectory)) continue;
     for (const entry of readdirSync(docsDirectory, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
-      const path = `docs/${entry.name}`;
+      const path = `${directory}/${entry.name}`;
       docs.push({ path, ...readDoc(path, readFileSync(join(root, path), "utf8")) });
     }
   }

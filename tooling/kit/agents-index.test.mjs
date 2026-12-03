@@ -103,6 +103,14 @@ describe("the docs and skills index", () => {
     expect(run(folder, ["--check"]).exitCode).toBe(1);
   });
 
+  test("an app's own docs in docs/app are indexed", () => {
+    const folder = copyTree();
+    mkdirSync(join(folder, "docs", "app"), { recursive: true });
+    writeFileSync(join(folder, "docs", "app", "notes.md"), "# Notes\n\nThe app's own notes.\n");
+    expect(run(folder, []).exitCode).toBe(0);
+    expect(readFileSync(join(folder, "AGENTS.md"), "utf8")).toContain("(docs/app/notes.md)");
+  });
+
   test("a stale llms.txt is drift", () => {
     const folder = copyTree();
     run(folder, []);
