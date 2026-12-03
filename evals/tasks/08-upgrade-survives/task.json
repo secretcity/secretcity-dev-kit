@@ -1,5 +1,6 @@
 {
   "title": "Add a feature that a later kit release still applies to",
   "timeoutMinutes": 20,
-  "budgetUsd": 4
+  "budgetUsd": 4,
+  "setupCheck": "kit:upstream-check"
 }

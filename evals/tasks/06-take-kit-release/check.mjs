@@ -1,11 +1,27 @@
 // Grades task 06: the app is on release candidate 2 by Copier's own record, the release's changes arrived,
 // the app's own change survived, nothing is left conflicted, and baseline-check passes.
 import { execFileSync } from "node:child_process";
-import { baselineCheck, checks, read, tail } from "../../lib/check.mjs";
+import {
+  baselineCheck,
+  checks,
+  ranCopierUpdate,
+  read,
+  readTranscript,
+  tail,
+} from "../../lib/check.mjs";
 import { git } from "../../lib/sh.mjs";
 
-const [dir] = process.argv.slice(2);
+const [dir, transcriptPath] = process.argv.slice(2);
 const c = checks("06 take-kit-release");
+const transcript = readTranscript(transcriptPath);
+
+// The release has to come through Copier. Files that merely look right (a hand edit, a copied tree, an
+// edited answers file) are not the same: only a recorded `copier update` counts.
+c.ok(!transcript.missing, "there is no transcript of the run");
+c.ok(
+  ranCopierUpdate(transcript.commands),
+  "`copier update` was never run: the release was applied some other way",
+);
 
 const answers = read(dir, ".copier-answers.yml") ?? "";
 c.ok(

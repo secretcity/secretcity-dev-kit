@@ -79,6 +79,9 @@ export function parseIdentity(argv) {
 
 const yamlString = (value) => JSON.stringify(value);
 
+/** Root scripts that belong to the kit and not to an app made from it. */
+const KIT_ONLY_SCRIPTS = ["evals", "evals:graders"];
+
 /** Returns every rewritten file as [path, contents]. Pure, so tests can check it. */
 export function rewriteFiles(identity, files) {
   const previousId = /^id: (.+)$/m.exec(files["service.yaml"])?.[1]?.trim();
@@ -114,6 +117,9 @@ export function rewriteFiles(identity, files) {
   const pkg = JSON.parse(files["package.json"]);
   pkg.name = identity.id;
   pkg.version = "0.0.0";
+  // The agent eval suite is the kit's (copier.yml leaves `evals/` out of a copy); its commands and its
+  // workspace entry go with it, so `vp run evals` does not point at a folder the app does not have.
+  for (const script of KIT_ONLY_SCRIPTS) delete pkg.scripts?.[script];
 
   // The Worker and database names come from service.yaml `id` when alchemy.run.ts runs, so there is
   // no stack file to rewrite: the new id in service.yaml is the rename.
@@ -129,6 +135,12 @@ export function rewriteFiles(identity, files) {
     renamed.push([
       ENTRY_TEST_PATH,
       files[ENTRY_TEST_PATH].replaceAll(`${previousId}.example`, `${identity.id}.example`),
+    ]);
+  }
+  if (files["pnpm-workspace.yaml"] !== undefined) {
+    renamed.push([
+      "pnpm-workspace.yaml",
+      files["pnpm-workspace.yaml"].replace(/^ {2}- evals\n/m, ""),
     ]);
   }
   return [
@@ -147,7 +159,13 @@ function run() {
   // `vp run kit:init -- --id …` passes the `--` separator through; drop it.
   const argv = process.argv.slice(2);
   const identity = parseIdentity(argv[0] === "--" ? argv.slice(1) : argv);
-  const paths = ["service.yaml", "package.json", "apps/web/index.html", ENTRY_TEST_PATH];
+  const paths = [
+    "service.yaml",
+    "package.json",
+    "pnpm-workspace.yaml",
+    "apps/web/index.html",
+    ENTRY_TEST_PATH,
+  ];
   const files = Object.fromEntries(paths.map((path) => [path, read(path)]));
   for (const [path, contents] of rewriteFiles(identity, files)) write(path, contents);
   // Lay the rewritten files out the way `vp check` expects.

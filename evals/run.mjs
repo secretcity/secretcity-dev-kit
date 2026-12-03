@@ -1,16 +1,32 @@
-// `vp run evals [-- --task <id|slug> --ref <git ref> --runner claude|reference --model <name>]`
+// `vp run evals [-- --task <id|slug> --ref <git ref> --runner claude|reference --model <name> --run-root <dir>]`
 //
 // Makes a fresh `copier copy` of the kit at --ref (default HEAD), runs each task's setup, hands the
-// task to the runner and grades the copy with the task's check.mjs. Writes the results beside the
-// kit's own release record (evals/results/<ref>.json and .md) for a full run with the claude runner,
-// and under dist/evals/results otherwise. Exit 0 when no task failed (a skipped task is reported, not a failure).
-import { join } from "node:path";
+// task to the runner and grades the copy with the task's check.mjs. The runs live outside the kit tree, in
+// --run-root (default ~/secretcity/_work/scratch/<date>-evals), so an agent in a copy cannot walk up into the
+// graders. Writes the results beside the kit's own release record (evals/results/<ref>.json and .md) for a
+// full run with the claude runner, and under <run-root>/results otherwise. Exit 0 when no task failed (a skipped
+// task is reported, not a failure; a task whose starting point was broken is SETUP_FAILED and does fail the run).
+import { join, resolve } from "node:path";
 import { writeFileSync } from "node:fs";
 import { KIT_ROOT, resolveRef } from "./lib/copy.mjs";
-import { ensureDir, loadTasks, preparePristine, runTask, summaryMarkdown } from "./lib/harness.mjs";
+import {
+  defaultRunRoot,
+  ensureDir,
+  loadTasks,
+  preparePristine,
+  runTask,
+  summaryMarkdown,
+} from "./lib/harness.mjs";
 
 function parseArguments(argv) {
-  const options = { tasks: [], ref: "HEAD", runner: "claude", model: "sonnet", keep: false };
+  const options = {
+    tasks: [],
+    ref: "HEAD",
+    runner: "claude",
+    model: "sonnet",
+    keep: false,
+    runRoot: defaultRunRoot(),
+  };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     const value = () => {
@@ -23,6 +39,7 @@ function parseArguments(argv) {
     else if (argument === "--ref") options.ref = value();
     else if (argument === "--runner") options.runner = value();
     else if (argument === "--model") options.model = value();
+    else if (argument === "--run-root") options.runRoot = resolve(value());
     else if (argument === "--keep") options.keep = true;
     else throw new Error(`unknown argument: ${argument}`);
   }
@@ -40,9 +57,12 @@ const slug = /^(HEAD|[0-9a-f]{7,40})$/.test(options.ref)
   ? sha.slice(0, 12)
   : options.ref.replace(/[^A-Za-z0-9._-]+/g, "-");
 const startedAt = new Date().toISOString();
-const runDir = ensureDir(
-  join(KIT_ROOT, "dist", "evals", `${slug}-${startedAt.replace(/[:.]/g, "-")}`),
-);
+const runDir = ensureDir(join(options.runRoot, `${slug}-${startedAt.replace(/[:.]/g, "-")}`));
+if (resolve(runDir).startsWith(resolve(KIT_ROOT))) {
+  throw new Error(
+    "--run-root must be outside the kit tree: an agent could reach the graders from there",
+  );
+}
 const log = (line) => console.log(`[evals] ${line}`);
 
 const tasks = loadTasks(options.tasks);
@@ -73,7 +93,7 @@ const full = options.tasks.length === 0;
 const outDir = ensureDir(
   options.runner === "claude" && full
     ? join(KIT_ROOT, "evals", "results")
-    : join(KIT_ROOT, "dist", "evals", "results"),
+    : join(options.runRoot, "results"),
 );
 const name = `${slug}${options.runner === "claude" ? "" : `.${options.runner}`}${full ? "" : ".partial"}`;
 const record = {
@@ -103,5 +123,5 @@ const passed = results.filter((result) => result.status === "pass").length;
 const skipped = results.filter((result) => result.status === "skip").length;
 console.log(`${passed} of ${results.length} passed, ${skipped} skipped`);
 process.exit(
-  results.some((result) => result.status === "fail" || result.status === "error") ? 1 : 0,
+  results.some((result) => ["fail", "error", "setup_failed"].includes(result.status)) ? 1 : 0,
 );

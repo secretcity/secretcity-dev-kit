@@ -153,3 +153,39 @@ test("the Worker test's example hostname follows the stack id", () => {
   );
   expect(out["apps/web/worker/entry.test.ts"]).toBe('const url = "https://chores.example/api";\n');
 });
+
+test("kit:init drops the kit's eval commands and workspace entry, which an app made from the kit does not carry", () => {
+  const identity = parseIdentity([
+    "--id",
+    "chores",
+    "--repository",
+    "you/chores",
+    "--name",
+    "Chores",
+    "--tile",
+    "c",
+  ]);
+  const out = Object.fromEntries(
+    rewriteFiles(identity, {
+      ...files,
+      "package.json": `${JSON.stringify(
+        {
+          name: "secretcity-dev-kit",
+          scripts: {
+            ready: "vp check",
+            evals: "node evals/run.mjs",
+            "evals:graders": "vp -C evals run test:graders",
+          },
+        },
+        null,
+        2,
+      )}\n`,
+      "pnpm-workspace.yaml":
+        "packages:\n  - apps/*\n  - packages/*\n  - tooling/*\n  - evals\n\ncatalogMode: prefer\n",
+    }),
+  );
+  expect(JSON.parse(out["package.json"]).scripts).toEqual({ ready: "vp check" });
+  expect(out["pnpm-workspace.yaml"]).toBe(
+    "packages:\n  - apps/*\n  - packages/*\n  - tooling/*\n\ncatalogMode: prefer\n",
+  );
+});

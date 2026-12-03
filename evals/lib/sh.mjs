@@ -6,12 +6,20 @@ const BLOCKED = [
   /^CLOUDFLARE_/,
   /^ALCHEMY_/,
   /^DOPPLER_/,
-  /^GH_TOKEN$/,
-  /^GITHUB_TOKEN$/,
+  /^GH_/,
+  /^GITHUB_/,
+  /^SSH_/,
+  /^AWS_/,
+  /^NPM_TOKEN$/,
+  /^ANTHROPIC_API_KEY$/,
+  /^CLAUDE_CODE_OAUTH_TOKEN$/,
   /^BASELINE_CHECK_/,
 ];
 
-/** The environment an eval process gets: the caller's, minus credentials. No task holds Cloudflare access. */
+/**
+ * The environment the harness's own processes get (the copy, the setups, the graders): the caller's, minus
+ * credentials. The real agent does not use this: its environment is built from an allowlist (confine.mjs).
+ */
 export function cleanEnv(base = process.env, extra = {}) {
   const env = {};
   for (const [name, value] of Object.entries(base)) {
