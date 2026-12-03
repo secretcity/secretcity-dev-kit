@@ -53,7 +53,7 @@ describe.skipIf(!inKit)("review probes", () => {
       app.write("copier.yml", readFileSync(join(kitRoot, "copier.yml"), "utf8"));
       app.write(
         "kit-overlay.json",
-        `${JSON.stringify({ core: { remote: "upstream", tag: "HEAD" }, paths: ["apps/web/worker/entry.ts", "AGENTS.overlay.md", "copier.yml", "kit-app.json"], values: {}, forbidden: [] }, null, 2)}\n`,
+        `${JSON.stringify({ repository: "acme/kit-overlay", core: { remote: "upstream", tag: "HEAD" }, paths: ["apps/web/worker/entry.ts", "AGENTS.overlay.md", "copier.yml", "kit-app.json"], values: {}, forbidden: [] }, null, 2)}\n`,
       );
       const files = runKitFiles({ root: app.root, argv: [], env: {}, ...quiet });
       const result = await check(app);
@@ -162,7 +162,7 @@ describe.skipIf(!inKit)("review probes", () => {
     test("the report says who, when and where, in the exact sentence", async () => {
       const result = await check(removed());
       expect(result.out).toContain(
-        `The stay-upgradable rule was removed by Sam Example on 2026-12-03 (${record}).`,
+        `The stay-upgradable rule was removed by \"Sam Example\" on 2026-12-03 (${record}).`,
       );
     });
 
@@ -182,7 +182,7 @@ describe.skipIf(!inKit)("review probes", () => {
       app.write(path, DETACH_RECORD("Sam Example"));
       const result = await check(app);
       expect(result.out).toContain(
-        `The app was detached from the kit, approved by Sam Example on 2026-12-03 (${path}).`,
+        `The app was detached from the kit, approved by \"Sam Example\" on 2026-12-03 (${path}).`,
       );
       expect((await json(app)).record).toMatchObject({ kind: "detach", deciders: ["Sam Example"] });
     });

@@ -103,11 +103,13 @@ const NEVER_OWNED: readonly string[] = [
 export const BUILT_IN_OWNED: readonly string[] = ["kit-app.json", ".copier-answers.yml"];
 
 /**
- * Names that start an agent's or a model's name (`ClaudeCode`, `GPT4o`): a name that begins with one,
- * once lookalikes and non-letters are folded away, is refused. A speed bump, not a control: the named
- * record, which every run of the check prints, is the control.
+ * Names of agents and models. A name that, once folded (NFKC, case, accents, lookalike letters),
+ * *is* one of these, optionally followed by a version, digits or a word such as `code` or `ai`, is not
+ * a person: `Claude`, `ClaudeCode`, `GPT4o`, `Gemini 2.5`. A name that merely starts with one (`Claude
+ * Monet`, `Claudette Smith`) is a person. A speed bump, not a control: the named record, which every
+ * run of the check prints, is the control.
  */
-export const AGENT_NAME_PREFIXES: readonly string[] = [
+export const AGENT_NAMES: readonly string[] = [
   "claude",
   "gpt",
   "chatgpt",
@@ -123,70 +125,63 @@ export const AGENT_NAME_PREFIXES: readonly string[] = [
   "openai",
   "assistant",
   "agent",
+  "bot",
+  "llm",
+  "cursor",
+  "devin",
 ];
 
-/** Cyrillic and Greek letters that look like Latin ones, folded to them (the input is lower case). */
-const LOOKALIKES: Readonly<Record<string, string>> = {
-  а: "a",
-  в: "b",
-  с: "c",
-  ԁ: "d",
-  е: "e",
-  һ: "h",
-  н: "h",
-  і: "i",
-  ј: "j",
-  к: "k",
-  м: "m",
-  о: "o",
-  р: "p",
-  ѕ: "s",
-  т: "t",
-  у: "y",
-  х: "x",
-  ѵ: "v",
-  ӏ: "l",
-  α: "a",
-  β: "b",
-  γ: "y",
-  ε: "e",
-  η: "n",
-  ι: "i",
-  κ: "k",
-  ν: "v",
-  ο: "o",
-  ρ: "p",
-  τ: "t",
-  υ: "u",
-  χ: "x",
+/** What may follow an agent's name in a name that is still the agent's. */
+const AGENT_SUFFIX =
+  "(?:v?\\d+[a-z]?|code|ai|assistant|bot|agent|pro|flash|mini|turbo|sonnet|opus|haiku)*";
+
+const AGENT_NAME = new RegExp(`^(?:the|an?)?(?:${AGENT_NAMES.join("|")})${AGENT_SUFFIX}$`);
+
+/** Letters that look like Latin ones, folded to them (Cyrillic, Greek, small capitals, Latin variants, Armenian, Cherokee, Lisu). */
+const LOOKALIKES: Readonly<Record<string, string>> = Object.fromEntries(
+  [
+    "а:a в:b с:c ԁ:d е:e һ:h н:h і:i ј:j к:k м:m о:o р:p ѕ:s т:t у:y х:x ѵ:v ӏ:l",
+    "α:a β:b γ:y ε:e η:n ι:i κ:k ν:v ο:o ρ:p τ:t υ:u χ:x ϲ:c Ϲ:c ϳ:j ϸ:p",
+    "ɑ:a ɡ:g ɩ:i ɪ:i ł:l ø:o đ:d ħ:h ı:i ȷ:j ꞓ:c ɕ:c ʋ:v ꜱ:s",
+    "ᴀ:a ʙ:b ᴄ:c ᴅ:d ᴇ:e ꜰ:f ɢ:g ʜ:h ᴊ:j ᴋ:k ʟ:l ᴍ:m ɴ:n ᴏ:o ᴘ:p ʀ:r ᴛ:t ᴜ:u ᴠ:v ᴡ:w ʏ:y ᴢ:z",
+    "օ:o ս:u ո:n ց:g ԛ:q ԝ:w",
+    "Ꮯ:c Ꭰ:d Ꭼ:e Ꮐ:g Ꮋ:h Ꮖ:i Ꭻ:j Ꮶ:k Ꮮ:l Ꮇ:m Ꮲ:p Ꮪ:s Ꭲ:t Ꮩ:v Ꮃ:w Ꮓ:z Ꭺ:a Ᏼ:b",
+    "ꓚ:c ꓓ:d ꓰ:e ꓖ:g ꓧ:h ꓲ:i ꓙ:j ꓗ:k ꓡ:l ꓟ:m ꓠ:n ꓳ:o ꓑ:p ꓢ:s ꓔ:t ꓴ:u ꓦ:v ꓪ:w ꓫ:x ꓬ:y ꓜ:z ꓮ:a ꓐ:b",
+  ]
+    .flatMap((line) => line.split(" "))
+    .map((pair) => [...pair].filter((_, at) => at !== 1) as [string, string]),
+);
+
+/** Digits that stand in for letters (`C1aude`, `Cl4ude`). */
+const LEET: Readonly<Record<string, string>> = {
+  "0": "o",
+  "1": "l",
+  "3": "e",
+  "4": "a",
+  "5": "s",
+  "7": "t",
+  "8": "b",
 };
 
-/** A name as it reads to a person: NFKC, lower case, lookalike letters made Latin. */
+/** A name as it reads to a person: NFKC, accents dropped, lookalike letters made Latin, lower case. */
 function foldName(value: string): string {
   let folded = "";
-  for (const character of value.normalize("NFKC").toLowerCase()) {
-    folded += LOOKALIKES[character] ?? character;
+  // Before NFKC, which turns a lunate sigma into a final sigma and so hides it.
+  const early = [...value].map((character) => LOOKALIKES[character] ?? character).join("");
+  for (const character of early.normalize("NFKC")) {
+    for (const part of character.normalize("NFD").replace(/\p{M}/gu, "")) {
+      folded += LOOKALIKES[part] ?? LOOKALIKES[part.toLowerCase()] ?? part.toLowerCase();
+    }
   }
   return folded;
 }
 
-/** Words that name an agent or a tool, not a person (a speed bump, not a control). */
-export const AGENT_NAMES: readonly string[] = [
-  "agent",
-  "anthropic",
-  "assistant",
-  "bot",
-  "chatgpt",
-  "claude",
-  "codex",
-  "copilot",
-  "cursor",
-  "devin",
-  "gemini",
-  "gpt",
-  "llm",
-  "openai",
-];
+/** True when `value` is the name of an agent or a model (see `AGENT_NAMES`), not merely like one. */
+export function isAgentName(value: string): boolean {
+  const flat = foldName(value).replace(/[^\p{L}\p{N}]/gu, "");
+  const leet = flat.replace(/[01345678]/g, (digit) => LEET[digit] ?? digit);
+  return AGENT_NAME.test(flat) || AGENT_NAME.test(leet);
+}
 
 export type Upstream = "tracked" | "standalone";
 
@@ -211,6 +206,8 @@ export interface KitEvidence {
   snapshotRepository?: string | undefined;
   /** `GITHUB_REPOSITORY` when the check runs in GitHub Actions. */
   githubRepository?: string | undefined;
+  /** `repository` in `kit-overlay.json`: the overlay's own repository, as `owner/name`. */
+  overlayRepository?: string | undefined;
 }
 
 /** `owner/name` from an https Git address or from `owner/name` itself, lower case; else `undefined`. */
@@ -239,14 +236,32 @@ export function isKitRepository(evidence: KitEvidence | undefined): boolean {
 }
 
 /**
+ * True only when this folder is an overlay of the kit in its own repository: `service.yaml`'s
+ * repository (the upstream kit's, which an overlay keeps) equals the snapshot's `kit.repository`;
+ * `kit-overlay.json` declares its own `repository`; and, when `GITHUB_REPOSITORY` is set, it equals
+ * that declared repository. An overlay can claim nothing an app cannot (same path limits, release
+ * tags only), so a forged `kit-overlay.json` gains nothing from this evidence.
+ */
+export function isOverlayRepository(evidence: KitEvidence | undefined): boolean {
+  const service = repositoryCoordinate(evidence?.serviceRepository);
+  const snapshot = repositoryCoordinate(evidence?.snapshotRepository);
+  const own = repositoryCoordinate(evidence?.overlayRepository);
+  if (service === undefined || snapshot === undefined || own === undefined) return false;
+  if (service !== snapshot) return false;
+  const host = evidence?.githubRepository;
+  return host === undefined || host === "" || repositoryCoordinate(host) === own;
+}
+
+/**
  * Which kind of repository this is, from the files at its root. First match wins. The kit and an
  * overlay of it need the evidence of `isKitRepository`; without it the folder is an app that has
  * lost its manifest. Without evidence at all, fail closed the same way.
  */
 export function detectKitMode(exists: (path: string) => boolean, evidence?: KitEvidence): KitMode {
   if (exists("kit-overlay.json") && exists("kit-app.json")) return "conflict";
-  if (exists("kit-overlay.json"))
-    return isKitRepository(evidence) ? "overlay" : "app-missing-manifest";
+  if (exists("kit-overlay.json")) {
+    return isOverlayRepository(evidence) ? "overlay" : "app-missing-manifest";
+  }
   if (exists("kit-app.json")) return "app";
   if (exists("copier.yml") && !exists(".copier-answers.yml")) {
     return isKitRepository(evidence) ? "kit" : "app-missing-manifest";
@@ -522,6 +537,14 @@ function checkRepository(value: unknown): string[] {
     return ["kit.repository must name a repository path, such as /owner/name.git"];
   }
   return [];
+}
+
+/** No decision record is older than the kit's first release that has records. */
+const EARLIEST_RECORD_DATE = "2024-01-01";
+
+/** Tomorrow's date (UTC) as YYYY-MM-DD: the latest a record may be dated, so any time zone fits. */
+function dayAfter(now: Date): string {
+  return new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
 function isCalendarDate(value: string): boolean {
@@ -868,18 +891,10 @@ export function checkFreeText(value: string, field: "approved-by" | "reason"): s
   const limit = field === "approved-by" ? 100 : 300;
   if ([...text].length > limit) return [`${flag} is longer than ${limit} characters.`];
   if (!/\p{L}/u.test(text)) return [`${flag} has no letter.`];
-  if (field === "approved-by") {
-    const folded = foldName(text);
-    const words = folded.split(/[^\p{L}\p{N}]+/u);
-    const letters = folded.replace(/[^\p{L}]/gu, "");
-    if (
-      words.some((word) => AGENT_NAMES.includes(word)) ||
-      AGENT_NAME_PREFIXES.some((prefix) => letters.startsWith(prefix))
-    ) {
-      return [
-        `${flag} names an agent or a tool. The approver is the person who owns this app, by name.`,
-      ];
-    }
+  if (field === "approved-by" && isAgentName(text)) {
+    return [
+      `${flag} names an agent or a tool. The approver is the person who owns this app, by name.`,
+    ];
   }
   return [];
 }
@@ -936,10 +951,12 @@ export function recordDateProblems(
   return [`kit-app.json ${field} is ${on}, but the record ${path} is dated ${record.date}`];
 }
 
-/** `Sam`, `Sam and Alex`, `Sam, Alex and Kim`. */
+/** `"Sam"`, `"Sam" and "Alex"`, `"Sam", "Alex" and "Kim"`: each name in double quotes. */
 export function nameList(names: readonly string[]): string {
-  if (names.length <= 1) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  // In double quotes, so a name can never read as more of the sentence.
+  const quoted = names.map((name) => JSON.stringify(name));
+  if (quoted.length <= 1) return quoted[0] ?? "";
+  return `${quoted.slice(0, -1).join(", ")} and ${quoted.at(-1)}`;
 }
 
 /** The sentence every run prints for a removed rule: who, when, and where the record is. */
@@ -963,6 +980,7 @@ export function readDecisionRecord(
   kind: "detach" | "remove-rule",
   path: string,
   text: string | undefined,
+  now: Date = new Date(),
 ): DecisionRecord {
   const details: DecisionRecord = { problems: [], deciders: [], date: undefined };
   const refuse = (...problems: string[]): DecisionRecord => ({ ...details, problems });
@@ -994,6 +1012,10 @@ export function readDecisionRecord(
   if (data.status !== "accepted") problems.push(`${path} front matter needs status: accepted`);
   if (typeof data.date !== "string" || !isCalendarDate(data.date)) {
     problems.push(`${path} front matter needs an ISO date`);
+  } else if (data.date < EARLIEST_RECORD_DATE || data.date > dayAfter(now)) {
+    problems.push(
+      `${path} is dated ${data.date}, outside ${EARLIEST_RECORD_DATE} to tomorrow (UTC); a decision record is dated the day it was made`,
+    );
   } else details.date = data.date;
   if (!Array.isArray(data.deciders) || data.deciders.length === 0) {
     problems.push(`${path} front matter needs a non-empty deciders list`);

@@ -407,7 +407,7 @@ Kit files stay as the kit ships them, so that the app can take every kit release
       const result = await check(app);
       expect(result.exitCode).toBe(0);
       expect(result.out).toBe(
-        "kit:upstream-check: The app was detached from the kit, approved by Sam Example on 2026-12-03 (decisions/0005-detach-from-kit.md). It takes no kit releases, so there is nothing to check.",
+        'kit:upstream-check: The app was detached from the kit, approved by "Sam Example" on 2026-12-03 (decisions/0005-detach-from-kit.md). It takes no kit releases, so there is nothing to check.',
       );
       expect((await report(app)).state).toBe("standalone");
     });
@@ -436,7 +436,7 @@ Kit files stay as the kit ships them, so that the app can take every kit release
       const first = await check(missing);
       expect(first.exitCode).toBe(1);
       expect(first.err).toBe(
-        "kit:upstream-check: kit-app.json is missing. This is a copy of the kit, so it needs one: run vp run kit:init with the app's identity, or restore kit-app.json from Git history. A folder is the kit (or an overlay of it) only when service.yaml's repository equals the committed snapshot's kit.repository and, when GITHUB_REPOSITORY is set, that too; an app has its own repository.",
+        "kit:upstream-check: kit-app.json is missing. This is a copy of the kit, so it needs one: run vp run kit:init with the app's identity, or restore kit-app.json from Git history. A folder is the kit only when service.yaml's repository equals the committed snapshot's kit.repository and, when GITHUB_REPOSITORY is set, that too; an overlay only when service.yaml's repository equals the snapshot's and GITHUB_REPOSITORY, when set, equals the repository kit-overlay.json declares; an app has its own repository.",
       );
       const invalid = fresh();
       invalid.write("kit-app.json", "{}");
