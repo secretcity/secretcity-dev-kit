@@ -26,6 +26,19 @@ const serviceYaml = fileURLToPath(new URL("../../service.yaml", import.meta.url)
 const stateStore = stateStoreFrom(parse(readFileSync(serviceYaml, "utf8")) ?? {});
 
 /**
+ * What the guarded commands read from the stack handle (`handle.stackSettings`, see the kit's
+ * alchemy.run.ts and tooling/kit/infra-stacks.mjs): the stack's name, the state store it read, and
+ * `adoptWorker`. `adoptWorker` is always undefined here: the reference site never adopts anything, so
+ * `vp run infra:plan --stack reference` and `infra:apply <code> --stack reference` refuse a plan that
+ * has an adopted row or one that may adopt when it is applied (tooling/kit/infra-adopt.mjs).
+ */
+export const stackSettings = {
+  stackName: REFERENCE_STACK_NAME,
+  stateStore,
+  adoptWorker: undefined,
+};
+
+/**
  * The reference site's own Alchemy stack (docs/reference-site.md). It is separate from the app
  * stack in the repository root on purpose:
  *

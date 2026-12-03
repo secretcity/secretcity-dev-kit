@@ -68,12 +68,16 @@ The live plan and the apply are the kit's guarded commands, with the stack named
 
 ```fish
 vp run infra:plan --stack reference
-vp run infra:apply <plan code> --stack reference
+vp run infra:apply -- <plan code> --stack reference
 ```
 
-`infra:plan` is read-only and an agent may run it. It prints `infra:plan  stack secretcity-dev-kit-reference  stage prod`, the commit and its label (`origin/release` when the checkout is clean at the release), the state store, one row for the Worker, a `summary` line, `destroys    no`, and `PLAN CODE: <12 characters>` with the exact apply line to run. `infra:apply` is the owner's: it needs a terminal, checks the account, the store and the recorded repository, takes a lock, plans again and refuses a different code, asks for the stage name (`prod`), exports the state, applies, requires an empty re-plan and prints `DONE: applied <code> at <commit>`.
+`infra:plan` is read-only and an agent may run it. It prints `infra:plan  stack secretcity-dev-kit-reference  stage prod`, the commit and its label (`origin/release` when the checkout is clean at the release), the state store, one row for the Worker, a `summary` line, `destroys    no`, and `PLAN CODE: <code>` (three groups of four letters and digits, such as `Z98D-S4SE-RE7P`) and the apply line `apply it:   vp run infra:apply -- <code> --stack reference`, which is the exact line to run. `infra:apply` is the owner's: it needs a terminal, checks the account, the store and the recorded repository, takes a lock, plans again and refuses a different code, asks for the stage name (`prod`), exports the state, applies, requires an empty re-plan and prints `DONE: applied <code> at <commit>`.
 
 For the reference stack the guarded commands skip every Access check (the team domain, the administrators, the login method): the stack list marks `reference` with `access: false` in `tooling/kit/infra-stacks.mjs`. They still need the account to have a workers.dev name. Each stack also reads the repository record under its own name.
+
+The reference stack never adopts anything. Its stack file exports `stackSettings` with `adoptWorker: undefined`, which is what the guarded plan and apply read (the same export the app's `alchemy.run.ts` has), so for `--stack reference` the adopt guard (`tooling/kit/infra-adopt.mjs`) runs with nothing allowed. A plan row that says `adopted`, or a create or replace row that may adopt when it is applied, is refused with exit 3 by the plan (no `PLAN CODE` is printed) and again by the apply, before any lock or export. The reference plan never prints an `ADOPTS Worker` headline, and never the guard's `note` line about `alchemy.adoptWorker` (that note appears only where the field is set, and the reference stack has no such field). If a plan is refused this way, a Worker named `secretcity-dev-kit-reference` already exists in the account that Alchemy did not make; do not work around it. Tell the owner and look at it in the dashboard.
+
+If a run stops and leaves its lock, the refusal that meets the lock prints the recovery command with the stack flag, to run once you have checked that the holder has stopped: `vp run infra:unlock -- <lock id> --stack reference` (the lock id is 32 lowercase hexadecimal characters). It is the owner's command, like the apply.
 
 ## The address: `kit.secretcity.dev`
 
@@ -127,10 +131,10 @@ You see `Release v<version> at <40 characters>: clean, and the commit of the tag
 vp run infra:plan --stack reference
 ```
 
-You see the header, one `create` row for the Worker, `summary     create 1, update 0, replace 0, delete 0, run 0, unchanged 0`, `destroys    no`, and `PLAN CODE: <12 characters>`. Then, at your terminal, with the code:
+You see the header, one `create` row for the Worker, `summary     create 1, update 0, replace 0, delete 0, run 0, unchanged 0`, `destroys    no`, and `PLAN CODE: <code>` with the `apply it:` line. Then, at your terminal, with the code:
 
 ```fish
-vp run infra:apply <plan code> --stack reference
+vp run infra:apply -- <plan code> --stack reference
 ```
 
 It asks you to type `prod`, then prints `DONE: applied <plan code> at <commit>`. The site then answers at `https://secretcity-dev-kit-reference.<your workers.dev name>.workers.dev`, and it is public from that moment.
@@ -152,7 +156,7 @@ env KIT_REFERENCE_DOMAIN=kit.secretcity.dev vp run infra:plan --stack reference
 You see the Worker as an **update** (the custom domain is one of its properties), `summary     create 0, update 1, replace 0, delete 0, run 0, unchanged 0`, `destroys    no`, and a new `PLAN CODE`. Then, at your terminal:
 
 ```fish
-env KIT_REFERENCE_DOMAIN=kit.secretcity.dev vp run infra:apply <plan code> --stack reference
+env KIT_REFERENCE_DOMAIN=kit.secretcity.dev vp run infra:apply -- <plan code> --stack reference
 ```
 
 You type `prod` and see `DONE: applied <plan code> at <commit>`. After it, `https://kit.secretcity.dev` serves the site and `https://kit.secretcity.dev/version.json` names the release. The plan code covers the plan, so run the plan and the apply with the same value set.

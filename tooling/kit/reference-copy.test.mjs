@@ -148,16 +148,7 @@ describe("an app made from the kit has none of the reference site", () => {
   }, 280_000);
 
   test("the tooling tests that remain pass in the copy", () => {
-    // app-extension-point.test.mjs is left out until the Alchemy-owns-the-Worker change stops
-    // hard-coding the kit's own id (secretcity-dev-kit-uploads) in line 73; it fails in any
-    // copy after kit:init and has nothing to do with the reference site.
-    const result = run(join(makeCopy(), "tooling/kit"), [
-      "test",
-      "run",
-      "--maxWorkers=2",
-      "--exclude",
-      "**/app-extension-point.test.mjs",
-    ]);
+    const result = run(join(makeCopy(), "tooling/kit"), ["test", "run", "--maxWorkers=2"]);
     expect(result.status, (result.stdout + result.stderr).slice(-4000)).toBe(0);
   }, 280_000);
 });

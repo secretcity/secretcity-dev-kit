@@ -123,3 +123,41 @@ export function renderReferencePlan(evaluation) {
     "PLAN DONE: nothing was changed.",
   ].join("\n");
 }
+
+/**
+ * What the stack file exports as `stackSettings`, read the way the guarded commands read it (the
+ * module's export, with the recorders in place of Alchemy): `{ present, keys, value }`. `keys` is
+ * there because JSON drops a key whose value is undefined, and `adoptWorker: undefined` is the point.
+ */
+export function readReferenceStackSettings() {
+  const script = `
+    const module = await import(process.env.BASELINE_CHECK_STACK_FILE);
+    const settings = module.stackSettings;
+    process.stdout.write(JSON.stringify({
+      present: settings !== undefined,
+      keys: settings ? Object.keys(settings) : [],
+      value: settings ?? null,
+    }));
+  `;
+  const run = spawnSync(
+    process.execPath,
+    ["--import", REGISTER, "--input-type=module", "-e", script],
+    {
+      cwd: `${root}apps/reference`,
+      encoding: "utf8",
+      timeout: 60_000,
+      env: {
+        ...process.env,
+        [REFERENCE_DOMAIN_VARIABLE]: "",
+        ALCHEMY_DEV: "",
+        BASELINE_CHECK_STACK_FILE: new URL(`file://${stackFile}`).href,
+      },
+    },
+  );
+  if (run.status !== 0) {
+    throw new Error(
+      `the reference stack's settings could not be read: ${run.stderr.split("\n")[0]}`,
+    );
+  }
+  return JSON.parse(run.stdout);
+}
