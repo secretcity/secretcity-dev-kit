@@ -1,5 +1,7 @@
 # State
 
+<!-- summary: Where Alchemy keeps state, and backups -->
+
 Alchemy is the tool that creates the app's supporting resources (the D1 databases, the state-export bucket and the Access application). It remembers what it created in a **state store**, so the next run knows what to change. This page says where that state lives, how it is backed up and how to look at it.
 
 ## The state store

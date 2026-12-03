@@ -1,6 +1,7 @@
 ---
 name: add-resource
 description: Adds a D1 database or table, R2 bucket, KV namespace or Queue to an app by declaring it in the Alchemy stack, binding it in cloudflare.config.ts for production and the Preview mode, and writing the migration. Use when a feature needs storage or a queue. Not for deploying it (use deploy; a person runs that), not for Access applications (use new-app or new-service).
+summary: Add a D1 table, R2, KV or Queue
 ---
 
 # Add a resource

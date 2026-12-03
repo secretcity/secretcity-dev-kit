@@ -1,6 +1,7 @@
 ---
 name: align-app
 description: Brings an existing app or Worker onto a baseline release by running baseline-check and fixing BL-101 to BL-707 in order without touching live-state names. Use when asked to align, migrate, upgrade or conform an app that already runs, or to take a new baseline release. Not for starting an app (use new-app or new-service) and not for cutting a release (use release-baseline).
+summary: Bring a running app onto a release
 ---
 
 # Align an existing app

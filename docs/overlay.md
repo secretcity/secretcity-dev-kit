@@ -1,5 +1,7 @@
 # A copy of the kit with its own overlay
 
+<!-- summary: A team's own kit that only adds files -->
+
 Some copies of the kit are kits themselves: a team's kit with its own theme, code host and sign-in defaults, from which that team makes its apps. Such a copy is an **overlay**. It adds files and sets option values; it never edits a kit file. Changes to the kit's own code are made here, in the kit, released as a tag, and merged into the overlay. That way the overlay takes every release without conflicts, and a fix found there can come back here.
 
 ## The rules

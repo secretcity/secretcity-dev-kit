@@ -1,6 +1,7 @@
 ---
 name: deploy
 description: Prepares and hands over a deploy of the kit's app to the person's own Cloudflare account with `vp run deploy`, covering credentials in `.env`, the sign-in lists in `service.yaml`, the read-only plan, what the first deploy does, what to commit afterwards, the state export and the script's STOP lines. Use when asked to deploy, publish, go live, stand up the app on Cloudflare, or fix a deploy that stopped. Not for adding a resource (use add-resource), not for state or secrets design (use manage-state-and-config), not for Workers Builds Previews (use ship-change and verify-preview).
+summary: Hand a deploy to the person
 ---
 
 # Deploy

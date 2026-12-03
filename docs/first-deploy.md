@@ -1,5 +1,7 @@
 # First deploy
 
+<!-- summary: Stand the app up on your Cloudflare -->
+
 Stand up the kit's demo app (or an app made from the kit) on your own Cloudflare account with one command: `vp run deploy`. It creates the databases, the state-export bucket and the Access application, uploads the Worker, and prints the address. It shows every change as a plan first and does nothing until you type `yes`.
 
 ## Before you start

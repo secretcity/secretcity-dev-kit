@@ -1,5 +1,7 @@
 # How changes are made
 
+<!-- summary: How changes reach the kit -->
+
 This page describes how changes reach the kit. It is not a rule for your app, and you do not need it to clone the kit, deploy it or build an app from it. The rules your app keeps are in the [baseline](baseline.md).
 
 1. Work on a branch and open a pull request; nothing is pushed straight to `main`.

@@ -1,6 +1,7 @@
 ---
 name: add-page
 description: Adds a UI page or component to a web app using the AppFrame, Kumo and the secretcity.dev design tokens, and checks it visually. Use when asked for a new screen, form, table, dashboard or chart. Not for apps with their own UI copy (use align-app first).
+summary: Add a screen, form, table or chart
 ---
 
 # Add a page

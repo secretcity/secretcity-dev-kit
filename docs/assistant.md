@@ -1,5 +1,7 @@
 # The assistant panel
 
+<!-- summary: The assistant panel and its setup -->
+
 Every app built from the kit carries a bolt-on AI assistant: a panel docked on the right of every page. It names no product and works with any assistant that serves a web page. The assistant is another site; the app frames it and never bundles it.
 
 ## What it is

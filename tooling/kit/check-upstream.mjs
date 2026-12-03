@@ -441,12 +441,22 @@ function appFindings({ root, manifest, snapshot, block, recordedRemoval }) {
       if (structured === "agents") {
         if (block.state === "malformed") continue; // reported once, as rule-block-malformed
         if (block.state === "removed") {
-          if (withoutRuleBlock(current) !== withoutRuleBlock(kitText)) {
+          if (
+            withoutRuleBlock(withoutBlock(current, GENERATED_BLOCKS[path])) !==
+            withoutRuleBlock(withoutBlock(kitText, GENERATED_BLOCKS[path]))
+          ) {
             add(path, "kit-file-changed", notCovered);
           }
           continue;
         }
         if (current === kitText) continue;
+        // The index of the app's own docs and skills differs from the kit's; agents:check holds it.
+        if (
+          withoutBlock(current, GENERATED_BLOCKS[path]) ===
+          withoutBlock(kitText, GENERATED_BLOCKS[path])
+        ) {
+          continue;
+        }
         const kitBlock = parseRuleBlock(kitText);
         if (
           block.state === "present" &&

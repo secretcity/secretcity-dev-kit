@@ -1,5 +1,7 @@
 # Kumo integration
 
+<!-- summary: How the kit wraps Kumo components -->
+
 [Kumo](https://github.com/cloudflare/kumo) is Cloudflare's React component library, built on Base UI and Tailwind v4. The kit uses Kumo for every control and themes it to the [design system](design-system.md) in CSS, so components need no per-use styling. This page explains how the theme is layered, which Kumo defaults the kit overrides and why, and the rules for adding components.
 
 ## How the layers fit

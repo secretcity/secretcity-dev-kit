@@ -1,6 +1,7 @@
 ---
 name: ship-change
 description: Takes a finished change from a branch to a ready pull request with a verified Preview, through the pull request template and the verification report. Use when asked to ship, open a PR for, or hand over a change to an app or service. Not for verifying only (use verify-preview), not for merging or deploying (a person merges and deploys).
+summary: Pull request and verified Preview
 ---
 
 # Ship a change

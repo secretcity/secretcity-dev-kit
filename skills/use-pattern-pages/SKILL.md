@@ -1,6 +1,7 @@
 ---
 name: use-pattern-pages
 description: Finds the kit's pattern page nearest to what you are building, copies it, and checks your page against it in light and dark. Use when drawing any screen, dashboard, chart, table, detail view, form, content page or shell piece, and again when you check your result. Not for the colour and badge rules (use ui-guidelines), not for the steps of adding a route and test (use add-page), not for Kumo overrides (use kumo-packaging).
+summary: Draw any screen from a pattern page
 ---
 
 # Use the pattern pages

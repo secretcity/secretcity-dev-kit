@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "ready": "vp run cf:types && vp check && vp run tokens:check && vp run brand:check && vp run frame:check && vp run -r test && vp run worker:typecheck && vp run build && vp run catalog:validate && vp run baseline:check && vp run create-app:check-template && vp run baseline:portable && vp run kit:upstream-check",
+    "ready": "vp run cf:types && vp check && vp run tokens:check && vp run brand:check && vp run frame:check && vp run agents:check && vp run -r test && vp run worker:typecheck && vp run build && vp run catalog:validate && vp run baseline:check && vp run create-app:check-template && vp run baseline:portable && vp run kit:upstream-check",
     "dev": "vp run infra:dev:migrate && vp -C apps/web exec cf dev",
     "dev:cloudflare": "vp run dev",
     "build": "vp -C apps/web exec cf build",
@@ -17,6 +17,8 @@
     "frame:generate": "node tooling/kit/sync-frame-settings.mjs",
     "frame:check": "node tooling/kit/sync-frame-settings.mjs --check",
     "baseline:check": "node packages/baseline-check/bin/baseline-check.mjs apps/web",
+    "agents:generate": "node tooling/kit/agents-index.mjs",
+    "agents:check": "node tooling/kit/agents-index.mjs --check",
     "create-app:sync-template": "node tooling/kit/sync-create-app-template.mjs",
     "create-app:check-template": "node tooling/kit/sync-create-app-template.mjs --check",
     "baseline:portable": "node tooling/kit/check-portable.mjs",

@@ -1,5 +1,7 @@
 # Design system
 
+<!-- summary: Colour, type, spacing and tokens -->
+
 Every app built from the kit uses the secretcity.dev design system: black, white and one red on the interface, a fixed palette on data, and green, yellow and red for health. This page is the full spec as it applies to an app, and where each rule lives in code. Token values come from the selected theme's `tokens.json`, the kit's own being [`packages/ui/themes/secretcity/tokens.json`](../packages/ui/themes/secretcity/tokens.json); the tables under [Tokens](#tokens) are generated from it, so they cannot drift. [Themes](#themes) says how another theme is added. [`kumo.md`](kumo.md) covers how Kumo's components are brought into line. The baseline rules that enforce this page are `BL-304`, `BL-401` to `BL-406` and `BL-505` in [`baseline.md`](baseline.md). [Decisions](#decisions) lists what was chosen.
 
 ## Principles
