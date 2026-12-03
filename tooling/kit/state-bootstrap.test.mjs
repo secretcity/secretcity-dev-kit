@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "vite-plus/test";
 import { makeFakeBucket } from "./fake-bucket.mjs";
 import { main } from "./state-bootstrap.mjs";
@@ -296,5 +299,74 @@ describe("vp run state:bootstrap, after a typed yes", () => {
     const { code, err } = await run(account, { fetchImpl: failing });
     expect(code).toBe(1);
     expect(err.join("\n")).toMatch(/Workers R2 Storage: Edit/);
+  });
+});
+
+describe("one repository record per stack", () => {
+  const withReference = () => {
+    const base = mkdtempSync(join(tmpdir(), "bootstrap-ref-"));
+    mkdirSync(join(base, "apps/reference"), { recursive: true });
+    writeFileSync(join(base, "apps/reference/alchemy.run.ts"), "export default {};\n");
+    return base;
+  };
+  const record = (stack) =>
+    JSON.stringify({
+      v: 1,
+      stack,
+      repository: "acme/demo-app",
+      remote: "https://github.com/acme/demo-app",
+    });
+
+  test("a clone with the reference site records both stacks, each under its own key", async () => {
+    const base = withReference();
+    const account = stubAccount({ store: 8, bucket: true });
+    const { code, out } = await run(account, { base: `${base}/` });
+    rmSync(base, { recursive: true, force: true });
+    expect(code).toBe(0);
+    expect(out.join("\n")).toMatch(/repository of demo-app and secretcity-dev-kit-reference/);
+    expect([...account.records.objects.keys()].sort()).toEqual([
+      "meta/repository/demo-app.json",
+      "meta/repository/secretcity-dev-kit-reference.json",
+    ]);
+    expect(
+      JSON.parse(
+        account.records.objects.get("meta/repository/secretcity-dev-kit-reference.json").body,
+      ).stack,
+    ).toBe("secretcity-dev-kit-reference");
+  });
+
+  test("with the app recorded and the reference not, only the reference is recorded", async () => {
+    const base = withReference();
+    const account = stubAccount({ store: 8, bucket: true });
+    await account.records.put("meta/repository/demo-app.json", record("demo-app"));
+    const { code } = await run(account, { base: `${base}/` });
+    rmSync(base, { recursive: true, force: true });
+    expect(code).toBe(0);
+    expect(account.records.objects.has("meta/repository/secretcity-dev-kit-reference.json")).toBe(
+      true,
+    );
+  });
+
+  test("a reference record for another repository stops it, and is not overwritten", async () => {
+    const base = withReference();
+    const account = stubAccount({ store: 8, bucket: true });
+    await account.records.put("meta/repository/demo-app.json", record("demo-app"));
+    await account.records.put(
+      "meta/repository/secretcity-dev-kit-reference.json",
+      JSON.stringify({
+        v: 1,
+        stack: "secretcity-dev-kit-reference",
+        repository: "x/y",
+        remote: "https://github.com/x/y",
+      }),
+    );
+    const { code } = await run(account, { base: `${base}/` });
+    rmSync(base, { recursive: true, force: true });
+    expect(code).toBe(1);
+    expect(
+      JSON.parse(
+        account.records.objects.get("meta/repository/secretcity-dev-kit-reference.json").body,
+      ).repository,
+    ).toBe("x/y");
   });
 });

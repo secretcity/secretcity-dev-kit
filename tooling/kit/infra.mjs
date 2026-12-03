@@ -10,7 +10,7 @@
 // and the derived R2 secret, as a last defence.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -323,6 +323,20 @@ export function makeContext({
       (async () => readRepositoryRecord({ bucket: theBucket, stack: loaded.stack })),
     readLock:
       overrides.readLock ?? ((stage) => readLock({ bucket: theBucket, stack: stackName, stage })),
+    migrations:
+      overrides.migrations ??
+      (async () => {
+        const folder = join(base, stackChoice.folder, "migrations");
+        let names = [];
+        try {
+          names = readdirSync(folder)
+            .filter((name) => name.endsWith(".sql"))
+            .sort();
+        } catch {
+          return [];
+        }
+        return names.map((name) => ({ name, sql: readFileSync(join(folder, name), "utf8") }));
+      }),
     installFrozen:
       overrides.installFrozen ??
       (async () =>

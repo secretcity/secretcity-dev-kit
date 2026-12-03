@@ -217,6 +217,7 @@ export function makeApplyContext(overrides = {}) {
       return true;
     },
     inputs: async () => ({ reasons: [] }),
+    migrations: async () => [],
     confirmStore: async () => {
       log.push("confirmStore");
       return confirmStoreCurrent({

@@ -15,10 +15,12 @@
 // Credentials: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID from the environment, else from the
 // ignored `.env`. They reach Alchemy in its environment only, never on a command line, never printed.
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Stop } from "./infra-guard.mjs";
+import { STACKS } from "./infra-stacks.mjs";
 import { makeGit } from "./infra-git.mjs";
 import { deriveS3Credentials, makeBucket } from "./r2-s3.mjs";
 import {
@@ -66,6 +68,13 @@ async function runWithTerminal({ command, args, env }, cwd) {
  * The command as a function, so the tests stub every outside call. Returns the exit code: 0 when
  * the store and the bucket are in place at the end (or already were), 1 when it stopped.
  */
+/** The stacks that get a repository record: the app's, and the reference site's when it is here. */
+function recordStacks(appStack, base) {
+  const reference = STACKS.reference;
+  const hasReference = existsSync(join(base, reference.folder, "alchemy.run.ts"));
+  return hasReference ? [appStack, reference.fixedName] : [appStack];
+}
+
 export async function main({
   argv = [],
   env = process.env,
@@ -153,40 +162,50 @@ export async function main({
       "this clone has no origin remote, so the repository this stack belongs to cannot be recorded. Add the remote and run this again.",
     );
   }
-  let needsRecord = true;
+  // Each stack has its own record, keyed by its name: the app's, and the reference site's when this
+  // clone has it. They name the same repository, but a record is never shared between stacks.
+  const stackNames = recordStacks(settings.stack, base);
+  let pendingRecords = [...stackNames];
   if (before.bucket === "present") {
     try {
       const bucket = await bucketFor(settings, before.bucketName);
-      const existing = await readRepositoryRecord({ bucket, stack: settings.stack });
-      if (existing?.problem) return stop(existing.problem);
-      if (existing) {
-        // Throws a Stop, before anything changes, when the record names another repository.
-        confirmRecordMatches({
-          existing,
-          stack: settings.stack,
-          repository: settings.repository,
-          remote: origin,
-        });
-        needsRecord = false;
+      pendingRecords = [];
+      for (const stack of stackNames) {
+        const existing = await readRepositoryRecord({ bucket, stack });
+        if (existing?.problem) return stop(existing.problem);
+        if (existing) {
+          // Throws a Stop, before anything changes, when the record names another repository.
+          confirmRecordMatches({
+            existing,
+            stack,
+            repository: settings.repository,
+            remote: origin,
+          });
+        } else {
+          pendingRecords.push(stack);
+        }
       }
     } catch (error) {
       return stop(error instanceof Stop ? error.message : unreadable);
     }
   }
+  const needsRecord = pendingRecords.length > 0;
   const recordRepository = async () => {
     try {
       const bucket = await bucketFor(settings, before.bucketName);
-      const recorded = await ensureRepositoryRecord({
-        bucket,
-        stack: settings.stack,
-        repository: settings.repository,
-        remote: origin,
-      });
-      out(
-        recorded.state === "created"
-          ? `Recorded ${settings.repository} as the repository of ${settings.stack}.`
-          : `The repository of ${settings.stack} is already recorded.`,
-      );
+      for (const stack of pendingRecords) {
+        const recorded = await ensureRepositoryRecord({
+          bucket,
+          stack,
+          repository: settings.repository,
+          remote: origin,
+        });
+        out(
+          recorded.state === "created"
+            ? `Recorded ${settings.repository} as the repository of ${stack}.`
+            : `The repository of ${stack} is already recorded.`,
+        );
+      }
       return 0;
     } catch (error) {
       return stop(
@@ -200,7 +219,7 @@ export async function main({
   const steps = bootstrapPlan(before, settings.stateStore);
   if (needsRecord) {
     steps.push(
-      `record ${settings.repository} as the repository of ${settings.stack} in the bucket, never to be overwritten. \`vp run infra:apply\` checks the checkout against it`,
+      `record ${settings.repository} as the repository of ${pendingRecords.join(" and ")} in the bucket, never to be overwritten. \`vp run infra:apply\` checks the checkout against it`,
     );
   }
   if (steps.length === 0) {

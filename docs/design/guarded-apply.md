@@ -488,6 +488,9 @@ in a row with `CI=true` and see the same code; `reviewer-adversarial` attacks th
 - **The stack's folder is in the plan code** for every stack that is not in the repository root: the canonical JSON gains `"folder": "apps/reference"`. For the app (`"."`) the key is left out, so the three vectors above are unchanged. The stack name is in the hash for every stack.
 - **`infra:apply` refuses when `ALCHEMY_DEV` is set to anything, even empty**, before anything is read, with the other environment refusals.
 
+- **One repository record per stack.** `state:bootstrap` writes `meta/repository/<stack name>.json` for the app and, in a clone that has `apps/reference`, for `secretcity-dev-kit-reference`, each with `If-None-Match: *`. `infra:apply` reads the record under the name of the stack it was asked to apply, so a missing or different record for one stack refuses that stack only. The two records name the same repository, but nothing is shared between them.
+- **Destructive migrations** (`tooling/kit/migration-check.mjs`). When a plan creates, updates or replaces a D1 database, `infra:apply` reads every `.sql` file in the stack folder's `migrations/`, turns each comment into one space (strings stay as they are), splits on `;` outside strings and comments, and flags `DROP TABLE`, `DROP COLUMN`, `ALTER TABLE ... RENAME`, and `DELETE` or `UPDATE` with no `WHERE` in that same statement. Flagged statements are listed and need a separate typed `yes` before the typed stage name; anything else stops before the export. A file applied long ago is still read, so the question returns whenever a plan touches a database while such a statement is in the folder.
+
 ## Out of scope
 
 - Creating or upgrading the state store, and creating the retained export bucket: the state-store package

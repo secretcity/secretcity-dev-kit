@@ -16,6 +16,7 @@
 // `confirmStore`, `ask`, `signals`, `exitNow`, `clock`, `timers`, `host`, `user`, `pid`, `bucket`.
 import { acquireLock } from "./infra-lock.mjs";
 import { stackFlagFor, stackNameProblem } from "./infra-stacks.mjs";
+import { flaggedStatements } from "./migration-check.mjs";
 import {
   EXIT,
   Stop,
@@ -239,6 +240,7 @@ export async function runApply(argv, ctx) {
     }
 
     for (const line of planBody(document)) ctx.out(line);
+    await reviewMigrations({ ctx, document, controller, checkpoint });
     const answer = await ctx
       .ask(`\nType the stage name (${STAGE}) to apply this plan, anything else to stop: `, {
         signal: controller.signal,
@@ -370,4 +372,39 @@ export async function runApply(argv, ctx) {
       }
     }
   }
+}
+
+/**
+ * A migration that drops, renames or mass-changes data is shown and needs its own typed "yes", but
+ * only when this plan changes a D1 database (the migrations are applied as part of the database).
+ * Every file in the stack folder's migrations/ is read: a file applied long ago still shows, and
+ * the question is asked each time a plan touches a database while such a statement is in the folder.
+ */
+async function reviewMigrations({ ctx, document, controller, checkpoint }) {
+  const touchesDatabase = document.resources.some(
+    (row) => /(^|\.)D1\./.test(row.type) && !["noop", "delete", "orphaned"].includes(row.action),
+  );
+  if (!touchesDatabase) return;
+  const flagged = [];
+  for (const file of await ctx.migrations()) {
+    for (const found of flaggedStatements(file.sql)) flagged.push({ file: file.name, ...found });
+  }
+  if (flagged.length === 0) return;
+  ctx.out("");
+  ctx.out(
+    `migrations  ${flagged.length} statement${flagged.length === 1 ? "" : "s"} drop, rename or change data:`,
+  );
+  for (const item of flagged) {
+    ctx.out(
+      `  ${escapeForDisplay(item.file)}: ${item.reason}: ${escapeForDisplay(item.statement)}`,
+    );
+  }
+  const answer = await ctx
+    .ask("\nType yes to apply these migrations with the plan, anything else to stop: ", {
+      signal: controller.signal,
+    })
+    .catch(() => undefined);
+  checkpoint();
+  if (answer !== "yes")
+    throw new Stop("the destructive migrations were not confirmed, so nothing was applied");
 }
