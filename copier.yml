@@ -29,6 +29,8 @@ _exclude:
   - copier.yml
   # The kit's brand notice covers the kit's own assets, not the apps made from it.
   - NOTICE.md
+  # llms.txt is the kit's own, read outside the repository by full URL; an app does not carry it.
+  - llms.txt
   # An overlay's manifest describes the overlay, not the apps made from it (docs/overlay.md).
   - kit-overlay.json
   # The reference site is the kit's, not the app's: it shows every pattern with sample data and

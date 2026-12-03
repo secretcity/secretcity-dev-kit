@@ -1,5 +1,7 @@
 # Architecture
 
+<!-- summary: How an app is put together and who owns each part -->
+
 How an app built from the kit is put together, who owns each part, and the decisions behind it. Decision records are in [`../decisions`](../decisions).
 
 ## One Worker, one repository

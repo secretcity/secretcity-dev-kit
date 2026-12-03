@@ -1,5 +1,7 @@
 # Keeping an app upgradable
 
+<!-- summary: What an app owns, and the extension points -->
+
 An app made from the kit takes later kit releases with `copier update`. That works only while the app has not edited the files the kit ships: every edit becomes a conflict at the next update. So an app changes **the files it owns** and nothing else, and where it needs different behaviour it sets an option or uses an extension point. This page says which files an app owns and lists the extension points. The design is in [`design/stay-upgradable.md`](design/stay-upgradable.md).
 
 ## What the app owns: `kit-app.json`
@@ -16,6 +18,8 @@ An app made from the kit takes later kit releases with `copier update`. That wor
 An entry in `paths` must be one of the app's own places (the table below, any `apps/<name>/` other than `web`, or a new theme folder `packages/ui/themes/<name>/`). Anything else the kit ships, such as `tooling/`, `skills/`, `AGENTS.md` or `apps/web/worker/entry.ts`, is refused, and so are the kit's own routes (`__root`, `profile`, `admin.*`) and migrations (every file the kit ships and every number from 9000 up). If an app needs one of those, take it to the kit as a proposed option, or ask the person about detaching.
 
 `vp run kit:upstream-check`, part of `vp run ready`, compares the working tree with the snapshot of the kit in `tooling/kit/kit-files.json` and fails on a kit file that differs. Outputs the generators write (tokens, brand, the route tree, the lock file) may differ, each only as its generator writes it: `apps/web/public/_headers` equals the kit's with the app's frame source applied, and an app that needs more origins needs a future kit option, not an edit. `vp run kit:overlay-check` is the same command, kept for overlays.
+
+`AGENTS.md` has one generated part: the index of docs and skills between the `agents-index` markers. When the app adds a doc under `docs/` or a skill under `skills/`, run `vp run agents:generate`; `vp run agents:check`, part of `vp run ready`, fails until the index matches. After `copier update`, run it again: the kit's new index and the app's own may conflict, and the generator rewrites the section from what the app holds. The whole file stays under 8192 bytes, so give a long doc a short `<!-- summary: ... -->` line under its title.
 
 ## Where each kind of change goes
 

@@ -1,0 +1,348 @@
+// The index of the kit's docs and skills, written into AGENTS.md between two markers, and the kit's
+// own llms.txt. An agent reads AGENTS.md first, so it should find every doc and skill from there.
+//   vp run agents:generate             write the index (and llms.txt, in the kit itself)
+//   vp run agents:check                fail when a file is stale, or AGENTS.md is over its size limit
+//
+// Everything outside the markers in AGENTS.md is written by hand and never touched; the
+// stay-upgradable rule block in particular stays exactly where it is. An app copied from the kit
+// runs the same script and gets an index of its own docs and skills. llms.txt is the kit's own
+// (it is read outside the repository, by full URL) and is not copied into apps.
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parse as parseYaml } from "yaml";
+
+export const AGENTS_PATH = "AGENTS.md";
+export const LLMS_PATH = "llms.txt";
+export const MAX_AGENTS_BYTES = 8192;
+/** The longest summary AGENTS.md shows. Longer first sentences are cut at a natural break. */
+export const MAX_SUMMARY_CHARACTERS = 46;
+export const BEGIN_MARKER =
+  "<!-- agents-index:begin (written by `vp run agents:generate`; do not edit by hand) -->";
+export const END_MARKER = "<!-- agents-index:end -->";
+
+const REGENERATE = "vp run agents:generate";
+const CUT_WORDS = /,| - | (?:using|by|with|through|from|that|which|and|to|so) /g;
+const MIN_CUT = 20;
+const SUMMARY_COMMENT = /^<!--\s*summary:\s*(.*?)\s*-->$/;
+
+/** Thrown for a problem the person can fix; the message says how. */
+export class IndexError extends Error {}
+
+const normalise = (text) => text.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+
+/** Splits optional `---` front matter from the body. */
+function splitFrontMatter(text, path) {
+  const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text);
+  if (!match) return { data: {}, body: text };
+  let data;
+  try {
+    data = parseYaml(match[1]) ?? {};
+  } catch {
+    throw new IndexError(`${path}: the front matter between the --- lines is not valid YAML.`);
+  }
+  return { data: typeof data === "object" && !Array.isArray(data) ? data : {}, body: match[2] };
+}
+
+/** Markdown reduced to the words a person reads: links become their text; emphasis and images go. */
+function plain(text) {
+  return text
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*?|__/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** The first sentence of a text: up to the first full stop followed by a space or the end. */
+function firstSentence(text) {
+  const clean = plain(text).replace(/ ?\([^)]*\)/g, "");
+  const stop = /[.!?](?:\s|$)/.exec(clean);
+  return (stop ? clean.slice(0, stop.index) : clean).trim();
+}
+
+/**
+ * Shortens a sentence to `limit` characters: at the last natural break (a comma, or a word such as
+ * "using" or "with") that keeps at least a few words, else at a word with an ellipsis. Inline code
+ * is never left open.
+ */
+export function clip(sentence, limit = MAX_SUMMARY_CHARACTERS) {
+  if (sentence.length <= limit) return sentence;
+  let cut = -1;
+  for (const found of sentence.matchAll(CUT_WORDS)) {
+    if (found.index > limit) break;
+    if (found.index >= limit * 0.7) cut = found.index;
+  }
+  let text;
+  if (cut !== -1) text = sentence.slice(0, cut);
+  else {
+    text = sentence.slice(0, limit - 1);
+    text = `${text.slice(0, Math.max(text.lastIndexOf(" "), MIN_CUT))}…`;
+  }
+  if ((text.match(/`/g) ?? []).length % 2 === 1) {
+    text = `${text.slice(0, text.lastIndexOf("`")).trimEnd()}…`;
+  }
+  return text.replace(/[\s,;:-]+$/, "");
+}
+
+/**
+ * The title and the summary of a doc, or throws. The summary is, in order: `summary:` in front
+ * matter; a `<!-- summary: ... -->` comment under the title (it does not show on GitHub); the first
+ * sentence of the first plain paragraph.
+ */
+export function readDoc(path, text) {
+  const { data, body } = splitFrontMatter(normalise(text), path);
+  const lines = body.split("\n");
+  const titleAt = lines.findIndex((line) => /^# \S/.test(line));
+  if (titleAt === -1) {
+    throw new IndexError(`${path}: it has no title. Start the page with a "# Title" line.`);
+  }
+  const title = plain(lines[titleAt].slice(2))
+    .replace(/\s*\(\d[^)]*\)$/, "")
+    .trim();
+  let summary = typeof data.summary === "string" ? plain(data.summary) : "";
+  const rest = lines.slice(titleAt + 1);
+  if (summary === "") {
+    summary = plain(rest.map((line) => SUMMARY_COMMENT.exec(line.trim())?.[1] ?? "").join(" "));
+  }
+  if (summary === "") {
+    const first = rest.findIndex((line) => line.trim() !== "" && !/^<!--.*-->$/.test(line.trim()));
+    const paragraph = [];
+    for (const line of first === -1 ? [] : rest.slice(first)) {
+      if (line.trim() === "") break;
+      paragraph.push(line);
+    }
+    if (paragraph.length > 0 && !/^(#|\||[-*>]\s|\d+\.\s|```|<)/.test(paragraph[0])) {
+      summary = firstSentence(paragraph.join(" "));
+    }
+  }
+  if (summary === "") {
+    throw new IndexError(
+      `${path}: it has no summary. Put a plain paragraph directly under the title (its first sentence is the summary), or add a "<!-- summary: ... -->" line under the title.`,
+    );
+  }
+  return { title, summary };
+}
+
+/** The name and the first sentence of a skill's description, or throws. */
+export function readSkill(path, text) {
+  const { data } = splitFrontMatter(normalise(text), path);
+  if (typeof data.name !== "string" || data.name.trim() === "") {
+    throw new IndexError(`${path}: the front matter has no "name".`);
+  }
+  if (typeof data.description !== "string" || firstSentence(data.description) === "") {
+    throw new IndexError(`${path}: the front matter has no "description".`);
+  }
+  return { name: data.name.trim(), summary: firstSentence(data.description) };
+}
+
+/** Every doc and skill of the tree at `root`, sorted by name: `{ docs, skills }`. */
+export function collectEntries(root) {
+  const docs = [];
+  const docsDirectory = join(root, "docs");
+  if (existsSync(docsDirectory)) {
+    for (const entry of readdirSync(docsDirectory, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
+      const path = `docs/${entry.name}`;
+      docs.push({ path, ...readDoc(path, readFileSync(join(root, path), "utf8")) });
+    }
+  }
+  const skills = [];
+  const skillsDirectory = join(root, "skills");
+  if (existsSync(skillsDirectory)) {
+    for (const entry of readdirSync(skillsDirectory, { withFileTypes: true })) {
+      const path = `skills/${entry.name}/SKILL.md`;
+      if (!entry.isDirectory() || !existsSync(join(root, path))) continue;
+      const skill = readSkill(path, readFileSync(join(root, path), "utf8"));
+      if (skill.name !== entry.name) {
+        throw new IndexError(
+          `${path}: the name "${skill.name}" must equal the folder name "${entry.name}".`,
+        );
+      }
+      skills.push({ path, ...skill });
+    }
+  }
+  const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  return { docs: docs.sort(byPath), skills: skills.sort(byPath) };
+}
+
+/** The lines of one index entry, as AGENTS.md shows it. */
+const skillLine = (skill) => `- [\`${skill.name}\`](${skill.path}): ${clip(skill.summary)}`;
+const docLine = (doc) => `- [${doc.title}](${doc.path}): ${clip(doc.summary)}`;
+
+/** The generated section of AGENTS.md, markers included, without a trailing newline. */
+export function renderIndexBlock({ docs, skills }) {
+  return [
+    BEGIN_MARKER,
+    "",
+    "## Skills",
+    "",
+    "Load the matching skill first; each has a done-check.",
+    "",
+    ...skills.map(skillLine),
+    "",
+    "## Docs",
+    "",
+    ...docs.map(docLine),
+    "",
+    END_MARKER,
+  ].join("\n");
+}
+
+/** AGENTS.md with its generated section replaced by `block`, or throws when the markers are missing. */
+export function replaceIndexBlock(agents, block) {
+  const text = normalise(agents);
+  const start = text.indexOf("<!-- agents-index:begin");
+  const stop = text.indexOf(END_MARKER);
+  if (
+    start === -1 ||
+    stop === -1 ||
+    stop < start ||
+    text.indexOf("<!-- agents-index:begin", start + 1) !== -1
+  ) {
+    throw new IndexError(
+      `${AGENTS_PATH}: it needs one ${BEGIN_MARKER} line and one ${END_MARKER} line, in that order, where the index belongs.`,
+    );
+  }
+  return text.slice(0, start) + block + text.slice(stop + END_MARKER.length);
+}
+
+/** The text of llms.txt for the kit: a name, a summary and full links (it is read outside the repository). */
+export function renderLlms({ docs, skills }, { name, repository, summary }) {
+  const base = `https://github.com/${repository}/blob/main/`;
+  return `${[
+    `# ${name}`,
+    "",
+    `> ${summary}`,
+    "",
+    "Start with AGENTS.md: it holds the rules and indexes every doc and skill below.",
+    "",
+    "## Start here",
+    "",
+    `- [AGENTS.md](${base}AGENTS.md): the rules for agents working in a repository made from the kit`,
+    `- [README](${base}README.md): what the kit is and how to start`,
+    "",
+    "## Docs",
+    "",
+    ...docs.map((doc) => `- [${doc.title}](${base}${doc.path}): ${doc.summary}`),
+    "",
+    "## Skills",
+    "",
+    ...skills.map((skill) => `- [${skill.name}](${base}${skill.path}): ${skill.summary}`),
+  ].join("\n")}\n`;
+}
+
+/** The kit's identity for llms.txt, from service.yaml and the first paragraph of AGENTS.md. */
+function readIdentity(root, agents) {
+  let service;
+  try {
+    service = parseYaml(readFileSync(join(root, "service.yaml"), "utf8"));
+  } catch {
+    throw new IndexError(
+      "service.yaml: it cannot be read, and llms.txt needs its brand name and repository.",
+    );
+  }
+  const name = service?.brand?.name;
+  const repository = service?.repository;
+  if (typeof name !== "string" || typeof repository !== "string") {
+    throw new IndexError('service.yaml: llms.txt needs "brand.name" and "repository".');
+  }
+  const paragraph = normalise(agents)
+    .split("\n")
+    .slice(1)
+    .join("\n")
+    .split(/\n\s*\n/)
+    .map((part) => part.trim())
+    .find((part) => part !== "" && !part.startsWith("<!--") && !part.startsWith("#"));
+  if (paragraph === undefined) {
+    throw new IndexError(
+      "AGENTS.md: llms.txt takes its summary from the paragraph under the title, and there is none.",
+    );
+  }
+  return { name, repository, summary: plain(paragraph.replace(/\n/g, " ")) };
+}
+
+/** True in the kit and its overlays (`copier.yml` is not copied into an app). */
+export const writesLlms = (root) => existsSync(join(root, "copier.yml"));
+
+/** The files this tree should hold: `{ path, text }` for AGENTS.md and, in the kit, llms.txt. Throws IndexError. */
+export function expectedFiles(root) {
+  const entries = collectEntries(root);
+  const current = readFileSync(join(root, AGENTS_PATH), "utf8");
+  const agents = replaceIndexBlock(current, renderIndexBlock(entries));
+  const bytes = Buffer.byteLength(agents);
+  if (bytes > MAX_AGENTS_BYTES) throw new IndexError(sizeMessage(entries, agents, bytes));
+  const files = [{ path: AGENTS_PATH, text: agents }];
+  if (writesLlms(root)) {
+    files.push({ path: LLMS_PATH, text: renderLlms(entries, readIdentity(root, agents)) });
+  }
+  return files;
+}
+
+/** The message for an AGENTS.md over its limit: where the bytes are, and what to trim. */
+function sizeMessage(entries, agents, bytes) {
+  const block = renderIndexBlock(entries);
+  const indexBytes = Buffer.byteLength(block);
+  const lines = [...entries.skills.map(skillLine), ...entries.docs.map(docLine)];
+  const longest = lines
+    .sort((a, b) => Buffer.byteLength(b) - Buffer.byteLength(a))
+    .slice(0, 3)
+    .map((line) => `  ${line}`)
+    .join("\n");
+  return [
+    `${AGENTS_PATH} would be ${bytes} bytes; the limit is ${MAX_AGENTS_BYTES}, so agents can read it whole.`,
+    `The generated index is ${indexBytes} bytes (${entries.skills.length} skills, ${entries.docs.length} docs); the hand-written text around it is ${bytes - indexBytes} bytes.`,
+    "To trim: shorten the hand-written text outside the markers, or merge or drop a doc or skill. The longest index entries:",
+    longest,
+  ].join("\n");
+}
+
+/** Runs the command; returns the exit code. Output goes through `write` and `warn`. */
+export function runAgentsIndex({ root, argv, write = console.log, warn = console.error }) {
+  const args = argv[0] === "--" ? argv.slice(1) : argv;
+  const unknown = args.find((arg) => arg !== "--check");
+  if (unknown !== undefined) {
+    warn(`agents-index: unknown argument ${unknown}. Options: --check.`);
+    return 2;
+  }
+  let files;
+  try {
+    files = expectedFiles(root);
+  } catch (error) {
+    if (!(error instanceof IndexError)) throw error;
+    warn(`agents-index: ${error.message}`);
+    return 1;
+  }
+  const stale = files.filter(({ path, text }) => {
+    const file = join(root, path);
+    return !existsSync(file) || normalise(readFileSync(file, "utf8")) !== text;
+  });
+  if (args.includes("--check")) {
+    if (stale.length > 0) {
+      warn(
+        `agents-index: ${stale.map(({ path }) => path).join(" and ")} no longer match the docs and skills. Run ${REGENERATE} and commit the result.`,
+      );
+      return 1;
+    }
+    write(
+      `agents-index: ${files.map(({ path }) => path).join(" and ")} match the docs and skills.`,
+    );
+    return 0;
+  }
+  for (const { path, text } of stale) writeFileSync(join(root, path), text);
+  write(
+    stale.length === 0
+      ? "agents-index: nothing to change."
+      : `agents-index: wrote ${stale.map(({ path }) => path).join(" and ")}.`,
+  );
+  return 0;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  process.exit(
+    runAgentsIndex({
+      root: fileURLToPath(new URL("../../", import.meta.url)),
+      argv: process.argv.slice(2),
+    }),
+  );
+}

@@ -50,6 +50,8 @@ export const GENERATED = [
 /** Files where only a generated block may differ: the block is cut out before comparing. */
 export const GENERATED_BLOCKS = {
   "docs/design-system.md": ["<!-- tokens:begin", "<!-- tokens:end -->"],
+  // The index of the copy's own docs and skills (`vp run agents:generate`, held by `agents:check`).
+  "AGENTS.md": ["<!-- agents-index:begin", "<!-- agents-index:end -->"],
 };
 
 /** Files where only the lines brand:generate writes may differ: those lines are blanked first. */
