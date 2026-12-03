@@ -103,10 +103,12 @@ Several workstreams finish at once. One person (or agent) owns the queue for eac
 | BL-701 | The Worker is declared in `alchemy.run.ts` with `Cloudflare.Website.Vite` and its `Env` type is inferred from it; no `wrangler.jsonc`/`wrangler.toml`; no `wrangler` in `package.json` scripts or dependencies |
 | BL-702 | `alchemy` and `@alchemy.run/cloudflare` come from the workspace catalog (`catalog:`), at the baseline's pin                                                                                                    |
 | BL-703 | Scripts exist: `dev` (`alchemy dev`, started through `tooling/kit/dev.mjs`), `build`, `deploy` (`alchemy deploy`, operator), `preview:verify`                                                                  |
-| BL-704 | A Preview stage uses only resources named for the stage (no production database, bucket or namespace id) and sets `APP_ENV=preview`                                                                            |
+| BL-704 | Every physical name in a Preview stage (Worker, resources the stack declares, resources the Worker binds) carries the stage as a whole segment; no production resource id is shared; `APP_ENV=preview`         |
 | BL-705 | `.alchemy/`, `.dev.vars`, `.env` are gitignored                                                                                                                                                                |
-| BL-706 | The Access application is declared in the stack for production and never for a Preview; a Preview that lacks its sign-in values fails closed                                                                   |
+| BL-706 | Production declares exactly one Access application and a Preview declares no Access resource; a Preview that lacks its sign-in values fails closed                                                             |
 | BL-707 | A Preview's Durable Object classes are declared in the stack and so are created for the stage; no binding in a Preview names the production Worker's namespace                                                 |
+| BL-708 | Production binds no `APP_ENV=preview` and no `PREVIEW_*` value                                                                                                                                                 |
+| BL-709 | No resource of the stack is named like the state store's Worker or its retained export bucket                                                                                                                  |
 
 ## Using a secret manager
 

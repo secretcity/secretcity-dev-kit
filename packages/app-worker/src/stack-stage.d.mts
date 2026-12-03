@@ -5,6 +5,7 @@ export function previewStageName(n: number): `pr-${number}`;
 export function previewWorkerName(stackId: string, stage: string): string;
 export const PRODUCTION_STAGE: "prod";
 export type StageKind = "local" | "production" | "preview";
+export const LOCAL_STAGE: "local";
 export function stageKind(stage: string, options: { isLocalDev: boolean }): StageKind;
 export function workerNameFor(kind: StageKind, stackId: string, stage: string): string;
 export function resourceNameFor(

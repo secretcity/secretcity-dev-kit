@@ -52,12 +52,24 @@ export function previewWorkerName(stackId, stage) {
 /** The one production stage. */
 export const PRODUCTION_STAGE = "prod";
 
+/** The one stage `vp run dev` uses. */
+export const LOCAL_STAGE = "local";
+
 /**
  * The kind of a stage: `local` under `alchemy dev`, `production` for `prod`, `preview` for `pr-<n>`.
- * Anything else is refused, so a stage typed by hand never gets a production-like stack.
+ * Anything else is refused, so a stage typed by hand never gets a production-like stack. Dev mode
+ * with any stage but `local` is refused too: ALCHEMY_DEV in the environment of a `prod` or `pr-<n>`
+ * run would otherwise pick local state and a local-looking stack for it.
  */
 export function stageKind(stage, { isLocalDev }) {
-  if (isLocalDev) return "local";
+  if (isLocalDev) {
+    if (stage !== LOCAL_STAGE) {
+      throw new Error(
+        `Alchemy is in dev mode (ALCHEMY_DEV) with the stage "${String(stage)}"; dev mode takes only the stage ${LOCAL_STAGE}. Unset ALCHEMY_DEV for ${PRODUCTION_STAGE} and pr-<n>.`,
+      );
+    }
+    return "local";
+  }
   if (stage === PRODUCTION_STAGE) return "production";
   if (isPreviewStage(stage)) return "preview";
   throw new Error(
