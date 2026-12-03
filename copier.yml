@@ -39,6 +39,8 @@ _exclude:
   # carry it (evals/README.md).
   - evals
   - evals/**
+  # The kit's secrets-scan exceptions name commits of the kit's own history.
+  - .gitleaksignore
   - "~*"
   - "*.py[co]"
   - __pycache__
