@@ -1,6 +1,6 @@
 ---
 name: deploy
-description: Prepares and hands over a deploy of the kit's app to the person's own Cloudflare account with `vp run deploy`, covering credentials in `.env`, the sign-in lists in `service.yaml`, the read-only plan, what the first deploy does, what to commit afterwards, the state export and the script's STOP lines. Use when asked to deploy, publish, go live, stand up the app on Cloudflare, or fix a deploy that stopped. Not for adding a resource (use add-resource), not for state or secrets design (use manage-state-and-config), not for Workers Builds Previews (use ship-change and verify-preview).
+description: Prepares and hands over a deploy of the kit's app to the person's own Cloudflare account with `vp run deploy`, covering credentials in `.env`, the sign-in lists in `service.yaml`, the read-only plan, what the first deploy does, what to commit afterwards, the state export and the script's STOP lines. Use when asked to deploy, publish, go live, stand up the app on Cloudflare, or fix a deploy that stopped. Not for adding a resource (use add-resource), not for state or secrets design (use manage-state-and-config), not for Previews (use ship-change and verify-preview).
 ---
 
 # Deploy
@@ -19,9 +19,9 @@ The person who owns the Cloudflare account runs `vp run deploy` at their own ter
    vp run deploy
    ```
 
-   It checks the token and the state store (it stops and names `vp run state:bootstrap` if the store or the export bucket is not there; it never creates them), exports the current state to the retained R2 bucket, shows the plan and waits for `yes`, applies it, writes `apps/web/deployment.json`, uploads the Worker with `cf deploy`, and prints `https://<id>.<subdomain>.workers.dev`, or the hostname in `service.yaml` `cloudflare.domain` when one is set (the plan adds it to the Access application, the upload attaches it to the Worker). On a first deploy it runs two passes: Access can only point at a Worker that exists, so the Access application comes in a second plan, followed by a second upload carrying the audience.
+   It checks the token and the state store (it stops and names `vp run state:bootstrap` if the store or the export bucket is not there; it never creates them), exports the current state to the retained R2 bucket, shows the one plan (the Access application, the database and the Worker) and waits for `yes`, applies it, and prints `https://<id>.<subdomain>.workers.dev`, or the hostname in `service.yaml` `cloudflare.domain` when one is set (the same plan adds it to the Access application and attaches it to the Worker). The stack declares the Access application first, from the Worker's hostnames, and the Worker binds its audience, so there is a single pass and no second upload.
 
-6. **After it.** The person commits `service.yaml` and `apps/web/deployment.json` (neither holds a secret) so the next deploy and any CI build bind the same resources. Open the address signed out: it must show the Access sign-in page, and `/admin/users` must list the admin.
+6. **After it.** The person commits `service.yaml` if the deploy filled in the address or team domain. Nothing else is written into the repository. Open the address signed out: it must show the Access sign-in page, and `/admin/users` must list the admin.
 7. **State export.** Every deploy exports the state first. A person can also run `vp run state:export` at any time; it writes a dated JSON file to the account's retained export bucket (`<state store name>-exports`, default `alchemy-state-store-exports`), which no app stack owns. Treat that bucket as private and sensitive.
 
 ## When the script stops
@@ -39,20 +39,18 @@ Each failure ends with a line starting `STOP:`. Read it and act on what it says.
 | `loginMethod` not found or ambiguous         | The person puts the login method's exact name in `service.yaml` `access.loginMethod`.             |
 | WARP sign-in is on (One-time PIN only)       | The person turns WARP authentication identity off, or names a login method instead.               |
 | `adminEmails` empty                          | Add the person's address to `service.yaml`, or let the deploy ask at a terminal.                  |
-| Worker uploaded but its id is not listed yet | Wait a minute, run `vp run deploy` again.                                                         |
-| deployed but closed (no Access application)  | Run `vp run deploy` again to finish the second pass; the app stays closed meanwhile.              |
 | export bucket missing, or export not written | Nothing was deployed. `vp run state:bootstrap` makes the bucket; check the token's R2 permission. |
 | state store answers 403 on a plan or deploy  | The store's address is refused. Set `alchemy.stateStore.backend: local` (`docs/state.md`).        |
-| a `cf` or `alchemy` command failed           | Read the lines above it, fix that cause, then run `vp run deploy` again.                          |
+| an `alchemy` command failed                  | Read the lines above it, fix that cause, then run `vp run deploy` again.                          |
 
 ## Done when
 
 - `vp run ready` passed and the `vp run infra:plan` output (or its expected "no state store" stop) was shown to the person.
-- The person has the one deploy line and the note to commit `service.yaml` and `apps/web/deployment.json` afterwards.
+- The person has the one deploy line and the note to commit `service.yaml` afterwards if the deploy changed it.
 - After they ran it: the address shows the Access sign-in page and `/admin/users` lists the admin.
 
 ## Never
 
-- Never run `vp run deploy`, `vp run infra:deploy`, `vp run state:bootstrap`, `alchemy destroy` or `cf deploy` yourself, and never try to feed it a `yes`.
-- Never print, log, commit or pass a token on a command line; never put one in `service.yaml` or `cloudflare.config.ts`.
-- Never edit `apps/web/deployment.json` by hand; the deploy writes it.
+- Never run `vp run deploy`, `vp run infra:deploy`, `vp run state:bootstrap`, `alchemy deploy` or `alchemy destroy` yourself, and never try to feed it a `yes`.
+- Never print, log, commit or pass a token on a command line; never put one in `service.yaml` or `alchemy.run.ts`.
+- Never run `alchemy dev` or `alchemy deploy` by hand: `vp run dev` and `vp run deploy` build the command line and keep the state store safe.

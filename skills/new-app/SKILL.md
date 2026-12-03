@@ -23,19 +23,19 @@ The kit is the reference implementation of the baseline ([`docs/baseline.md`](..
 Put these in the pull request description or a handover note.
 
 - **Who may sign in**: the `service.yaml` `access` lists (`adminEmails`, `memberEmails`) give the roles, read by `readSignInSettings` into `APP_ROLES` and into the Access policy. Say which addresses the app starts with. Group lists (`adminGroups`, `memberGroups`) are optional and only match when people sign in through an identity provider that sends groups.
-- **Access application**: `alchemy.run.ts` declares it (sign-in by One-time PIN, or through the login method `access.loginMethod` names, with the `access` lists as its policy), and `vp run deploy` creates it and writes its AUD to `apps/web/deployment.json`. Nothing to hand over beyond the deploy.
-- **Workers Builds trigger**: the settings table in [`docs/first-deploy.md`](../../docs/first-deploy.md) step 4, with the Worker name filled in, declared in the repository's triggers file where it has one (BL-706).
+- **Access application**: `alchemy.run.ts` declares it (sign-in by One-time PIN, or through the login method `access.loginMethod` names, with the `access` lists as its policy), and the Worker binds its audience, all in the one plan `vp run deploy` applies. Nothing to hand over beyond the deploy.
+- **Previews**: a Preview is the stack's `pr-<n>` stage and needs `PREVIEW_ACCESS_AUD` and `PREVIEW_ACCESS_TEAM_DOMAIN` from whoever deploys it ([`docs/first-deploy.md`](../../docs/first-deploy.md#previews)).
 - **Alchemy stack**: stack name is `service.yaml` `id`, stage `prod` (BL-601); the scripts `infra:plan` and `deploy` already fix it. The `deploy` skill hands the deploy over.
 
 ## Done when
 
 - `vp run ready` passes, which includes `baseline-check` with 0 errors.
-- The handover lists the roles and groups, the Access hostname and the Workers Builds trigger.
+- The handover lists the roles and groups, the Access hostname and what a Preview needs.
 - Nothing was deployed or registered by you.
 
 ## Never
 
 - Never build a local people list or invitations; the `service.yaml` `access` lists own roles.
 - Never edit `packages/app-worker`, `packages/ui` or the baseline migrations to suit one app; report the defect instead.
-- Never run `vp run deploy`, or put secrets in `cloudflare.config.ts` or `VITE_*` variables.
+- Never run `vp run deploy`, or put secrets in `alchemy.run.ts`, `infra/app.ts` or `VITE_*` variables.
 - Never reuse a tile letter, or change the app `id` after the first deploy.

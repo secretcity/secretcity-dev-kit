@@ -4,15 +4,11 @@ Start with the symptom. Each entry says what it means and the one thing to do. T
 
 ## The app answers 503
 
-The Worker fails closed. Until `access.teamDomain` in `service.yaml` and the Access audience in `apps/web/deployment.json` are both set, every API request is refused with 503 rather than trusted. Run `vp run deploy`: it asks for your team domain, creates the Access application and writes the audience for you. Then commit `service.yaml` and `apps/web/deployment.json`.
+The Worker fails closed. Until `access.teamDomain` in `service.yaml` and the Access audience are both set, every API request is refused with 503 rather than trusted. In production the stack declares the Access application and gives the Worker its audience, so run `vp run deploy`: it asks for your team domain and creates both in one plan. Then commit `service.yaml`. On a Preview, the same 503 means `PREVIEW_ACCESS_AUD` or `PREVIEW_ACCESS_TEAM_DOMAIN` was empty when it was deployed; that is deliberate, and deploying it again with both set fixes it.
 
 ## "Not on the list"
 
 You signed in through Access, but your address is not in the lists the app checks. Add it to `adminEmails` or `memberEmails` under `access` in `service.yaml`, then run `vp run deploy` again so Access and the app both learn of it. Addresses are compared in lower case. [Sign-in and roles](baseline.md#sign-in-and-roles) has the rules.
-
-## A warning about a placeholder resource id (BL-603)
-
-`baseline-check` (part of `vp run ready`) found a database id such as `00000000-0000-4000-8000-000000000001` in `apps/web/deployment.json`. That is the placeholder a fresh copy carries before anything exists. Run `vp run deploy`: it creates the databases and writes their real ids.
 
 ## `vp run infra:plan` says the state store is missing or outdated
 
@@ -40,4 +36,4 @@ Nothing here bills you unless you exceed a free allowance or move to a paid plan
 
 ## Upgrades and the pinned betas
 
-Two tools are pinned to exact beta versions because the kit is written against them: Alchemy 2.0.0-beta.85 and `cf` 1.0.0-beta.28 (`BASELINE_DEPENDENCY_PINS` and `BASELINE_CF_PIN`, enforced by BL-604 and BL-702). Do not bump them yourself: a newer beta can change what a plan or a deploy does, and the kit's tests were run against the pinned ones. Take a kit release instead. Each release says in the [CHANGELOG](../CHANGELOG.md) whether the pins moved and how to migrate; apps made with Copier take it with `copier update` ([README](../README.md#taking-a-release)).
+Alchemy is pinned to an exact beta version because the kit is written against it: 2.0.0-beta.85 (`BASELINE_DEPENDENCY_PINS`, enforced by BL-604 and BL-702). Do not bump them yourself: a newer beta can change what a plan or a deploy does, and the kit's tests were run against the pinned ones. Take a kit release instead. Each release says in the [CHANGELOG](../CHANGELOG.md) whether the pins moved and how to migrate; apps made with Copier take it with `copier update` ([README](../README.md#taking-a-release)).

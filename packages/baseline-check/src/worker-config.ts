@@ -1,26 +1,21 @@
 import { spawnSync } from "node:child_process";
-import { dirname, relative, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { parseJsonc } from "./jsonc-text.ts";
 
-/** The two configuration modes the rules check: production, and the Preview (`ctx.isPreview`). */
-const EVALUATION_CONTEXTS = {
-  production: { mode: "production", isPreview: false },
-  preview: { mode: "production", isPreview: true },
-} as const;
+/** The stages the rules check: production (`prod`) and a pull request Preview (`pr-1`). */
+const STAGES = { production: "prod", preview: "pr-1" } as const;
 
-/** Runs in a child Node so type stripping and `cf/config` resolution match what `cf` does. */
-const EVALUATOR_SOURCE = `
-const [file] = process.argv.slice(1);
-const contexts = JSON.parse(process.env.BASELINE_CHECK_CONTEXTS);
-const module = await import(file);
-const config = module.default;
-const resolved = {};
-for (const [name, context] of Object.entries(contexts)) {
-  resolved[name] = typeof config === "function" ? await config(context) : config;
-}
-process.stdout.write(JSON.stringify(resolved));
-`;
+/**
+ * Values the stack reads from the environment before Alchemy exists. They are placeholders that
+ * only let the program run: nothing is deployed or contacted.
+ */
+const EVALUATION_ENVIRONMENT = {
+  CLOUDFLARE_WORKERS_SUBDOMAIN: "baseline-check",
+  KIT_LOGIN_METHOD_ID: "00000000-0000-4000-8000-000000000001",
+};
+
+const CHILD = new URL("./stack-evaluator/evaluate-stack-child.mjs", import.meta.url).pathname;
+const REGISTER = new URL("./stack-evaluator/register.mjs", import.meta.url).href;
 
 type JsonRecord = Record<string, unknown>;
 
@@ -30,105 +25,175 @@ function recordOf(value: unknown): JsonRecord | undefined {
     : undefined;
 }
 
-/** The outcome of evaluating `cloudflare.config.ts` for both modes. */
-export type CloudflareConfigEvaluation =
+/** The outcome of evaluating `alchemy.run.ts` for production and a Preview. */
+export type StackEvaluation =
   | { readonly ok: true; readonly production: JsonRecord; readonly preview: JsonRecord }
   | { readonly ok: false; readonly error: string };
 
 /**
- * Imports `cloudflare.config.ts` with Node's type stripping (Node 22.18 or newer) and calls its
- * default export (an object, or a `(ctx) => config` function) for the production mode and the
- * Preview mode. Runs in a child process so a failing config cannot take the checker down.
+ * Runs the app's `alchemy.run.ts` program for the production stage and a Preview stage with the
+ * Alchemy and Cloudflare resource constructors replaced by recorders (src/stack-evaluator), and
+ * normalises the Worker each stage declares to the shape the rules read. Runs in a child Node
+ * (Node 22.18 or newer, for type stripping) so a failing stack cannot take the checker down. No
+ * account, network or Alchemy state is involved.
  */
-export function evaluateCloudflareConfig(configFile: string): CloudflareConfigEvaluation {
-  const run = spawnSync(
-    process.execPath,
-    ["--input-type=module", "-e", EVALUATOR_SOURCE, pathToFileURL(configFile).href],
-    {
-      cwd: dirname(configFile),
-      encoding: "utf8",
-      timeout: 30_000,
-      env: { ...process.env, BASELINE_CHECK_CONTEXTS: JSON.stringify(EVALUATION_CONTEXTS) },
+export function evaluateStack(stackFile: string): StackEvaluation {
+  const run = spawnSync(process.execPath, ["--import", REGISTER, CHILD], {
+    cwd: dirname(stackFile),
+    encoding: "utf8",
+    timeout: 60_000,
+    env: {
+      ...process.env,
+      ...EVALUATION_ENVIRONMENT,
+      // The stack takes the stage from Alchemy, never from these.
+      ALCHEMY_DEV: "",
+      PREVIEW_ACCESS_AUD: "",
+      PREVIEW_ACCESS_TEAM_DOMAIN: "",
+      BASELINE_CHECK_STACK_FILE: stackFile,
+      BASELINE_CHECK_STAGES: JSON.stringify(STAGES),
     },
-  );
+  });
   if (run.status !== 0) {
     const detail = (run.stderr || run.error?.message || "unknown error")
       .split("\n")
       .find((line) => /error/i.test(line));
     return { ok: false, error: (detail ?? "unknown error").trim() };
   }
+  let parsed: JsonRecord | undefined;
   try {
-    const parsed = recordOf(JSON.parse(run.stdout));
-    const production = recordOf(parsed?.production);
-    const preview = recordOf(parsed?.preview);
-    return production && preview
-      ? { ok: true, production, preview }
-      : { ok: false, error: "the default export is not a configuration object" };
+    parsed = recordOf(JSON.parse(run.stdout));
   } catch {
-    return { ok: false, error: "the default export is not JSON-serialisable" };
+    return { ok: false, error: "the stack could not be evaluated" };
+  }
+  const stages = recordOf(parsed?.stages) ?? {};
+  const normalised: Record<string, JsonRecord> = {};
+  for (const label of Object.keys(STAGES)) {
+    const stage = recordOf(stages[label]);
+    if (stage?.ok !== true) {
+      const reason = typeof stage?.error === "string" ? stage.error : "no result";
+      return { ok: false, error: `the ${label} stage does not evaluate: ${reason}` };
+    }
+    const workers = Array.isArray(stage.workers) ? stage.workers.map(recordOf) : [];
+    const worker = workers[0];
+    if (worker === undefined) {
+      return {
+        ok: false,
+        error: `the ${label} stage declares no Worker (Cloudflare.Website.Vite)`,
+      };
+    }
+    normalised[label] = normaliseStackWorker(
+      worker,
+      dirname(stackFile),
+      Array.isArray(stage.resources)
+        ? stage.resources.filter((item): item is JsonRecord => recordOf(item) !== undefined)
+        : [],
+    );
+  }
+  const production = normalised.production;
+  const preview = normalised.preview;
+  return production && preview
+    ? { ok: true, production, preview }
+    : { ok: false, error: "the stack declares no Worker" };
+}
+
+/** The address the evaluation adds when service.yaml lists nobody (src/stack-evaluator/hooks.mjs). */
+const PLACEHOLDER_ADDRESS = "baseline-check@example.invalid";
+
+/** APP_ROLES as the app wrote it: without the address the evaluation added for an empty list. */
+function withoutPlaceholder(value: unknown): unknown {
+  if (typeof value !== "string" || !value.includes(PLACEHOLDER_ADDRESS)) return value;
+  try {
+    const parsed = recordOf(JSON.parse(value));
+    if (parsed === undefined || !Array.isArray(parsed.adminEmails)) return value;
+    const { adminEmails, ...rest } = parsed;
+    const remaining = adminEmails.filter((address) => address !== PLACEHOLDER_ADDRESS);
+    return JSON.stringify(remaining.length === 0 ? rest : { ...rest, adminEmails: remaining });
+  } catch {
+    return value;
   }
 }
 
 /**
- * Converts a resolved `cloudflare.config.ts` configuration to the normalised shape the rules read
- * (see {@link WorkerConfigSnapshot}). `main` is made relative to `configRoot`.
+ * Converts the Worker one stage declared to the normalised shape the rules read (see
+ * {@link WorkerConfigSnapshot}). `main` is relative to the folder holding `service.yaml` (the
+ * stack's folder). Text and JSON bindings become `vars`; D1, R2, KV and Queue stand-ins become the
+ * binding lists; `declared` lists every resource the stage created, bound or not.
  */
-export function normaliseCloudflareConfig(
-  resolved: JsonRecord,
-  configDirectory: string,
-  configRoot: string,
+export function normaliseStackWorker(
+  worker: JsonRecord,
+  stackDirectory: string,
+  declared: readonly JsonRecord[] = [],
 ): JsonRecord {
-  const worker = recordOf(resolved.worker) ?? {};
   const env = recordOf(worker.env) ?? {};
   const vars: JsonRecord = {};
   const databases: JsonRecord[] = [];
   const buckets: JsonRecord[] = [];
   const namespaces: JsonRecord[] = [];
   const producers: JsonRecord[] = [];
-  const services: JsonRecord[] = [];
   const durableObjects: JsonRecord[] = [];
   for (const [binding, value] of Object.entries(env)) {
     const entry = recordOf(value);
-    switch (entry?.type) {
-      case "text":
-      case "json":
-        vars[binding] = entry.value;
+    if (entry === undefined) {
+      vars[binding] = binding === "APP_ROLES" ? withoutPlaceholder(value) : value;
+      continue;
+    }
+    const name = typeof entry.name === "string" ? entry.name : undefined;
+    if (entry.external === true) {
+      // Written by hand for a resource another stack owns (service.yaml alchemy.external).
+      switch (entry.type) {
+        case "d1":
+          databases.push({
+            binding,
+            database_name: name,
+            database_id: entry.id,
+            external: true,
+          });
+          break;
+        case "r2":
+          buckets.push({ binding, bucket_name: name, external: true });
+          break;
+        case "kv":
+          namespaces.push({ binding, id: entry.id, external: true });
+          break;
+        case "queue":
+          producers.push({ binding, queue: name, external: true });
+          break;
+        case "durable-object":
+          durableObjects.push({ binding, worker: entry.worker, class_name: entry.exportName });
+          break;
+        default:
+          break;
+      }
+      continue;
+    }
+    switch (entry.resource) {
+      case "Database":
+        databases.push({ binding, database_name: name, database_id: `database:${name ?? ""}` });
         break;
-      case "d1":
-        databases.push({ binding, database_name: entry.name, database_id: entry.id });
+      case "Bucket":
+        buckets.push({ binding, bucket_name: name });
         break;
-      case "r2":
-        buckets.push({ binding, bucket_name: entry.name });
+      case "Namespace":
+        namespaces.push({ binding, id: `namespace:${String(entry.id)}` });
         break;
-      case "kv":
-        namespaces.push({ binding, id: entry.id });
-        break;
-      case "queue":
-        producers.push({ binding, queue: entry.name });
-        break;
-      case "worker":
-        services.push({
-          binding,
-          service: entry.worker,
-          entrypoint: entry.exportName,
-          props: entry.props,
-        });
-        break;
-      case "durable-object":
-        durableObjects.push({ binding, worker: entry.worker, class_name: entry.exportName });
+      case "Queue":
+        producers.push({ binding, queue: name });
         break;
       default:
         break;
     }
   }
+  const rootDirectory = typeof worker.rootDir === "string" ? worker.rootDir : ".";
+  const main = typeof worker.main === "string" ? worker.main : undefined;
   const assets = recordOf(worker.assets);
-  const entrypoint = typeof worker.entrypoint === "string" ? worker.entrypoint : undefined;
   return {
     name: worker.name,
     main:
-      entrypoint === undefined
+      main === undefined
         ? undefined
-        : relative(configRoot, resolve(configDirectory, entrypoint)).split(sep).join("/"),
+        : relative(stackDirectory, resolve(stackDirectory, join(rootDirectory, main)))
+            .split(sep)
+            .join("/"),
     compatibility_date: worker.compatibilityDate,
     observability: worker.observability,
     assets: assets && {
@@ -141,8 +206,13 @@ export function normaliseCloudflareConfig(
     r2_buckets: buckets,
     kv_namespaces: namespaces,
     queues: { producers },
-    services,
+    services: [],
     durable_objects: durableObjects,
+    declared: declared.map((resource) => ({
+      kind: resource.kind,
+      id: resource.id,
+      name: resource.name,
+    })),
   };
 }
 

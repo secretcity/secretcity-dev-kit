@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, test } from "vite-plus/test";
 import { runBaselineCheck } from "./run-baseline-check.ts";
 import { createFixtureProject, type FixtureKind, type FixtureProject } from "./fixture-project.ts";
-import { type CloudflareConfigEvaluation, evaluateCloudflareConfig } from "./worker-config.ts";
+import { type StackEvaluation, evaluateStack } from "./worker-config.ts";
 
 let fixture: FixtureProject | undefined;
 
@@ -26,23 +26,26 @@ function findingsFor(project: FixtureProject, ruleId: string) {
   return check(project).findings.filter((f) => f.ruleId === ruleId);
 }
 
-const evaluations = new Map<string, CloudflareConfigEvaluation>();
+const evaluations = new Map<string, StackEvaluation>();
 
 /**
- * The real evaluator, run once per distinct configuration text. Each test checks a fresh copy of a
- * fixture and most edit some other file, so the copies' configurations are identical, and
- * evaluating one starts a Node process (about 40 ms, 90% of a check). A configuration whose result
- * can depend on more than its own text (a relative import, `import.meta`, `process` or a file
- * read) is always evaluated.
+ * The real evaluator, run once per distinct stack. Each test checks a fresh copy of a fixture and
+ * most edit some other file, so the copies' stacks are identical, and evaluating one starts a Node
+ * process. The stack of a fixture depends only on its own text and its service.yaml (the files
+ * beside it that it reads), so those two make the key.
  */
-function evaluateOncePerText(configFile: string): CloudflareConfigEvaluation {
-  const text = readFileSync(configFile, "utf8");
-  if (/from\s+["']\.{1,2}\/|import\.meta|\bprocess\.|readFile/.test(text)) {
-    return evaluateCloudflareConfig(configFile);
+function evaluateOncePerText(stackFile: string): StackEvaluation {
+  const folder = stackFile.slice(0, stackFile.lastIndexOf("/"));
+  const key = [stackFile.replace(/^.*\//, ""), readFileSync(stackFile, "utf8")];
+  try {
+    key.push(readFileSync(`${folder}/service.yaml`, "utf8"));
+  } catch {
+    // A stack without a service.yaml beside it is evaluated as it is.
   }
+  const text = key.join("\u0000");
   const known = evaluations.get(text);
   if (known !== undefined) return known;
-  const evaluation = evaluateCloudflareConfig(configFile);
+  const evaluation = evaluateStack(stackFile);
   evaluations.set(text, evaluation);
   return evaluation;
 }
@@ -52,7 +55,7 @@ function check(project: FixtureProject) {
     appDirectory: project.appDirectory,
     repoRoot: project.root,
     now: new Date("2026-11-08T00:00:00Z"),
-    evaluateCloudflareConfig: evaluateOncePerText,
+    evaluateStack: evaluateOncePerText,
   });
 }
 
@@ -70,8 +73,8 @@ describe("the passing fixture", () => {
   test("has no errors and reports the runtime rules as manual", () => {
     const report = check(freshFixture());
     expect(report.findings.filter((f) => f.severity === "error")).toEqual([]);
-    expect(report.summary).toMatchObject({ errors: 0, manual: 1 });
-    expect(report.manual.map((item) => item.ruleId)).toEqual(["BL-706"]);
+    expect(report.summary).toMatchObject({ errors: 0, manual: 0 });
+    expect(report.manual.map((item) => item.ruleId)).toEqual([]);
     expect(report.rules.filter((rule) => rule.outcome === "fail")).toEqual([]);
   });
 
@@ -610,13 +613,9 @@ describe("routing (BL-407)", () => {
 
 describe("roles from APP_ROLES (BL-205)", () => {
   const appRoles = (value: unknown) =>
-    `APP_ROLES: text(${JSON.stringify(typeof value === "string" ? value : JSON.stringify(value))}),`;
+    `APP_ROLES: ${JSON.stringify(typeof value === "string" ? value : JSON.stringify(value))},`;
   function withAppRoles(project: FixtureProject, value: unknown) {
-    project.replaceInFile(
-      "apps/web/cloudflare.config.ts",
-      /APP_ROLES: text\([\s\S]*?\),\n      \),/,
-      appRoles(value),
-    );
+    project.replaceInFile("alchemy.run.ts", /APP_ROLES: JSON\.stringify\(.*\),/, appRoles(value));
     return project;
   }
 
@@ -746,9 +745,9 @@ describe("Worker conventions (BL-501 to BL-505)", () => {
   test("BL-502 requires ACCESS_TEAM_DOMAIN to be service.yaml access.teamDomain in both modes", () => {
     const project = freshFixture();
     project.replaceInFile(
-      "apps/web/cloudflare.config.ts",
-      /ACCESS_TEAM_DOMAIN: text\("[^"]*"\)/g,
-      'ACCESS_TEAM_DOMAIN: text("https://other-team.cloudflareaccess.com")',
+      "alchemy.run.ts",
+      /ACCESS_TEAM_DOMAIN: "[^"]*"/g,
+      'ACCESS_TEAM_DOMAIN: "https://other-team.cloudflareaccess.com"',
     );
     const found = findingsFor(project, "BL-502");
     expect(found.map((f) => f.severity)).toEqual(["error", "error"]);
@@ -757,9 +756,9 @@ describe("Worker conventions (BL-501 to BL-505)", () => {
   test("BL-502 warns, not fails, while sign-in is not set up (empty in both places)", () => {
     const project = freshFixture();
     project.replaceInFile(
-      "apps/web/cloudflare.config.ts",
-      /ACCESS_TEAM_DOMAIN: text\("[^"]*"\)/g,
-      'ACCESS_TEAM_DOMAIN: text("")',
+      "alchemy.run.ts",
+      /ACCESS_TEAM_DOMAIN: "[^"]*"/g,
+      'ACCESS_TEAM_DOMAIN: ""',
     );
     project.replaceInFile(
       "service.yaml",
@@ -772,9 +771,9 @@ describe("Worker conventions (BL-501 to BL-505)", () => {
   test("BL-502 fails a team domain that is not a Zero Trust team, even when both places agree", () => {
     const project = freshFixture();
     project.replaceInFile(
-      "apps/web/cloudflare.config.ts",
-      /ACCESS_TEAM_DOMAIN: text\("[^"]*"\)/g,
-      'ACCESS_TEAM_DOMAIN: text("https://login.example.com")',
+      "alchemy.run.ts",
+      /ACCESS_TEAM_DOMAIN: "[^"]*"/g,
+      'ACCESS_TEAM_DOMAIN: "https://login.example.com"',
     );
     project.replaceInFile(
       "service.yaml",
@@ -787,11 +786,11 @@ describe("Worker conventions (BL-501 to BL-505)", () => {
   test("BL-503 requires observability and a compatibility date within 12 months", () => {
     const project = freshFixture();
     project.replaceInFile(
-      "apps/web/cloudflare.config.ts",
+      "alchemy.run.ts",
       "observability: { enabled: true, traces: { enabled: true } }",
       "observability: { enabled: false }",
     );
-    project.replaceInFile("apps/web/cloudflare.config.ts", "2026-10-01", "2025-01-01");
+    project.replaceInFile("alchemy.run.ts", "2026-10-01", "2025-01-01");
     const messages = check(project)
       .findings.filter((f) => f.ruleId === "BL-503")
       .map((f) => f.message);
@@ -1075,11 +1074,7 @@ describe("Worker conventions (BL-501 to BL-505)", () => {
   test("a headless service needs no UI rules, directory or CSP", () => {
     const project = freshFixture();
     project.replaceInFile("service.yaml", "kind: web", "kind: service");
-    project.replaceInFile(
-      "apps/web/cloudflare.config.ts",
-      'runWorkerFirst: ["/api/*"]',
-      "runWorkerFirst: true",
-    );
+    project.replaceInFile("alchemy.run.ts", 'runWorkerFirst: ["/api/*"]', "runWorkerFirst: true");
     project.removeFile("apps/web/public/_headers");
     project.removeFile("apps/web/src/main.tsx");
     expect(errorIds(project)).toEqual([]);
@@ -1095,7 +1090,7 @@ describe("Configuration (BL-601 to BL-604)", () => {
       "alchemy.run.ts",
       'import * as Alchemy from "alchemy";\nexport default Alchemy.Stack("hard-coded", {}, []);\n',
     );
-    project.replaceInFile("package.json", "alchemy plan --stage prod", "alchemy plan");
+    project.replaceInFile("package.json", "deploy.mjs plan --stage prod", "deploy.mjs plan");
     const messages = check(project)
       .findings.filter((f) => f.ruleId === "BL-601")
       .map((f) => f.message);
@@ -1115,27 +1110,36 @@ describe("Configuration (BL-601 to BL-604)", () => {
   test("BL-602 requires bound resources to be declared in the stack", () => {
     const project = freshFixture();
     project.replaceInFile(
-      "apps/web/cloudflare.config.ts",
-      'ACCESS_AUD: text(""),',
-      'ACCESS_AUD: text(""),\n      FILES: { type: "r2", name: "files-bucket" },',
+      "alchemy.run.ts",
+      "ACCESS_AUD: accessAudience,",
+      'ACCESS_AUD: accessAudience,\n        FILES: { type: "r2", name: "files-bucket" },',
     );
     const messages = check(project)
       .findings.filter((f) => f.ruleId === "BL-602")
       .map((f) => f.message);
     expect(messages).toEqual([
-      'R2 bucket "files-bucket" is bound but not declared in alchemy.run.ts.',
+      'R2 bucket "files-bucket" is bound by hand but the stack does not construct it and service.yaml does not list it.',
     ]);
   });
 
-  test("BL-603 warns about placeholder resource ids", () => {
+  test("BL-603 warns about placeholder resource ids and fails a deployment.json", () => {
     const project = freshFixture();
     project.replaceInFile(
-      "apps/web/cloudflare.config.ts",
-      "5f1b9c1e-0000-4000-8000-000000000001",
-      "00000000-0000-0000-0000-000000000001",
+      "alchemy.run.ts",
+      "const stackName",
+      'const legacyId = "00000000-0000-0000-0000-000000000001";\nconst stackName',
     );
     const found = check(project).findings.filter((f) => f.ruleId === "BL-603");
     expect(found.map((f) => f.severity)).toEqual(["warn"]);
+    project.writeFile("apps/web/deployment.json", "{}\n");
+    expect(
+      check(project)
+        .findings.filter((f) => f.ruleId === "BL-603")
+        .map((f) => [f.severity, f.file]),
+    ).toEqual([
+      ["error", "apps/web/deployment.json"],
+      ["warn", "alchemy.run.ts"],
+    ]);
   });
 
   test("BL-604 requires catalog versions at the baseline pins", () => {
@@ -1162,8 +1166,8 @@ describe("a passing kind: service app (service tokens, external resources, no di
     expect(report.findings.filter((f) => f.severity === "warn")).toEqual([]);
     expect(report.rules.filter((rule) => rule.outcome === "fail")).toEqual([]);
     const notes = report.findings.filter((f) => f.severity === "info");
-    expect(notes.map((f) => f.ruleId)).toEqual(["BL-201", "BL-504", "BL-504", "BL-601"]);
-    expect(report.summary).toMatchObject({ errors: 0, warnings: 0, notes: 4 });
+    expect(notes.map((f) => f.ruleId)).toEqual(["BL-201"]);
+    expect(report.summary).toMatchObject({ errors: 0, warnings: 0, notes: 1 });
   });
 
   test("BL-501 still requires authenticateAccessRequest in a Worker that serves requests", () => {
@@ -1232,54 +1236,47 @@ describe("a Worker with no fetch handler (BL-501)", () => {
   });
 });
 
-const INFRA_SCRIPTS_JSON =
-  '"infra:plan": "alchemy plan --stage prod",\n    "infra:deploy": "alchemy deploy --stage prod",\n    "typecheck"';
-
-/** Gives the service fixture its own stack (and the infra scripts) with `declarations` in it. */
-function addStack(project: FixtureProject, declarations: string): void {
-  project.writeFile(
-    "alchemy.run.ts",
-    `import * as Alchemy from "alchemy";\n${declarations}\nexport default Alchemy.Stack("demo-ingest", {}, []);\n`,
-  );
-  project.replaceInFile("package.json", '"typecheck"', INFRA_SCRIPTS_JSON);
-}
-
-/** Rewrites the stack file only; `addStack` has already added the scripts. */
-function addStackSource(project: FixtureProject, declarations: string): void {
-  project.writeFile(
-    "alchemy.run.ts",
-    `import * as Alchemy from "alchemy";\n${declarations}\nexport default Alchemy.Stack("demo-ingest", {}, []);\n`,
-  );
-}
-
 const LAKE_EXTERNAL_ENTRY = /    - binding: LAKE\n      owner: Pond \(infra\/pond\)\n/;
+const LAKE_BY_HAND = 'LAKE: { type: "r2", name: preview ? "pond-lake-preview" : "pond-lake" },';
+const LAKE_FROM_STACK =
+  'LAKE: Cloudflare.R2.Bucket("Lake", { name: preview ? "pond-lake-preview" : "pond-lake" }),';
 
-describe("externally owned resources and Access apps (BL-602)", () => {
-  test("a binding is accepted when listed in alchemy.external, rejected otherwise", () => {
+describe("externally owned resources (BL-602)", () => {
+  test("a hand-written binding is accepted when listed in alchemy.external, rejected otherwise", () => {
     const project = freshServiceFixture();
-    addStack(project, "");
     expect(findingsFor(project, "BL-602")).toEqual([]);
     project.replaceInFile("service.yaml", LAKE_EXTERNAL_ENTRY, "");
     expect(findingsFor(project, "BL-602").map((f) => f.message)).toEqual([
-      'R2 bucket "pond-lake" is bound but not declared in alchemy.run.ts.',
-      'R2 bucket "pond-lake-preview" is bound but not declared in alchemy.run.ts.',
+      'R2 bucket "pond-lake" is bound by hand but the stack does not construct it and service.yaml does not list it.',
+      'R2 bucket "pond-lake-preview" is bound by hand but the stack does not construct it and service.yaml does not list it.',
     ]);
   });
 
-  test("a stack that declares the resource itself still satisfies BL-602", () => {
+  test("a stack that constructs the resource itself needs no alchemy.external entry", () => {
     const project = freshServiceFixture();
-    project.replaceInFile("service.yaml", /alchemy:[\s\S]*$/, "");
-    addStack(
-      project,
-      'const resources = ["pond-catalog", "pond-lake", "pond-ingest", "pond-catalog-preview", "pond-lake-preview", "pond-ingest-preview"];',
-    );
+    project.replaceInFile("service.yaml", LAKE_EXTERNAL_ENTRY, "");
+    project.replaceInFile("alchemy.run.ts", LAKE_BY_HAND, LAKE_FROM_STACK);
     expect(findingsFor(project, "BL-602")).toEqual([]);
     expect(errorIds(project)).toEqual([]);
   });
 
+  test("a resource declared in infra/app.ts is constructed by the stack too", () => {
+    const project = freshFixture();
+    project.writeFile(
+      "infra/app.ts",
+      'import * as Cloudflare from "@alchemy.run/cloudflare";\nexport const uploads = Cloudflare.R2.Bucket("Uploads", { name: "demo-app-uploads" });\n',
+    );
+    project.replaceInFile(
+      "alchemy.run.ts",
+      "DB: users,",
+      'DB: users,\n        UPLOADS: Cloudflare.R2.Bucket("Uploads", { name: preview ? `${stackName}-uploads-${stack.stage}` : `${stackName}-uploads` }),',
+    );
+    expect(findingsFor(project, "BL-602")).toEqual([]);
+    expect(findingsFor(project, "BL-704")).toEqual([]);
+  });
+
   test("an external entry that matches no bound resource warns", () => {
     const project = freshServiceFixture();
-    addStack(project, "");
     project.replaceInFile("service.yaml", "binding: LAKE", "binding: GONE");
     expect(findingsFor(project, "BL-602").map((f) => f.severity)).toEqual([
       "warn",
@@ -1299,50 +1296,27 @@ describe("externally owned resources and Access apps (BL-602)", () => {
       "alchemy.external has 1 malformed entry.",
     );
   });
-
-  test("declareAccessApps needs adopt(true)", () => {
-    const project = freshServiceFixture();
-    addStack(project, "declareAccessApps([]);");
-    expect(findingsFor(project, "BL-602").map((f) => f.message)).toEqual([
-      "declareAccessApps is used without adopt(true).",
-    ]);
-    addStackSource(project, "declareAccessApps([]).adopt(true);");
-    expect(findingsFor(project, "BL-602")).toEqual([]);
-  });
 });
 
-describe("apps that own nothing (BL-601, BL-504)", () => {
-  test("an app that owns a resource still needs alchemy.run.ts and the infra scripts", () => {
+describe("every app has a stack (BL-601, BL-504)", () => {
+  test("a headless service without alchemy.run.ts fails BL-601 and BL-701", () => {
     const project = freshServiceFixture();
-    project.replaceInFile("service.yaml", LAKE_EXTERNAL_ENTRY, "");
-    expect(errorIds(project)).toEqual(["BL-504", "BL-601"]);
+    project.removeFile("alchemy.run.ts");
+    expect(errorIds(project)).toEqual(expect.arrayContaining(["BL-601", "BL-701"]));
   });
 
-  test("an app that declares Access applications still needs a stack and the infra scripts", () => {
+  test("a headless service without the infra scripts fails BL-504", () => {
     const project = freshServiceFixture();
-    project.writeFile(
-      "alchemy.run.ts",
-      'import * as Alchemy from "alchemy";\nimport { declareAccessApps } from "./access-apps.ts";\ndeclareAccessApps([]).adopt(true);\nexport default Alchemy.Stack("demo-ingest", {}, []);\n',
-    );
+    project.replaceInFile("package.json", /"infra:plan": "[^"]*",\n/, "");
+    project.replaceInFile("package.json", /,\n\s*"infra:deploy": "[^"]*"/, "");
     expect(errorIds(project)).toEqual(["BL-504", "BL-601"]);
-  });
-
-  test("an app with no bound resources owns nothing", () => {
-    const project = freshServiceFixture();
-    project.replaceInFile(
-      "apps/ingest/cloudflare.config.ts",
-      /CATALOG_DB: \{[\s\S]*?INGEST_QUEUE:[^\n]*\n/,
-      "",
-    );
-    project.replaceInFile("service.yaml", /alchemy:[\s\S]*$/, "");
-    expect(errorIds(project)).toEqual([]);
   });
 });
 
 describe("delivery (BL-701 to BL-707)", () => {
-  test("BL-701 fails an app that still has wrangler.jsonc and says to run cf migrate", () => {
+  test("BL-701 fails an app that still has wrangler.jsonc and says to move the Worker into the stack", () => {
     const project = freshFixture();
-    project.removeFile("apps/web/cloudflare.config.ts");
+    project.removeFile("alchemy.run.ts");
     project.writeFile(
       "wrangler.jsonc",
       JSON.stringify({
@@ -1362,92 +1336,121 @@ describe("delivery (BL-701 to BL-707)", () => {
     );
     project.replaceInFile(
       "service.yaml",
-      "configPath: apps/web/cloudflare.config.ts",
+      "configPath: alchemy.run.ts",
       "configPath: wrangler.jsonc",
     );
     const found = findingsFor(project, "BL-701");
     expect(found.map((f) => f.severity)).toEqual(["error"]);
-    expect(found[0]?.fix).toContain("cf migrate");
-    // The other rules still read the legacy file, so only BL-701 reports the old tooling.
-    expect(errorIds(project)).toEqual(["BL-701"]);
+    expect(found[0]?.fix).toContain("alchemy.run.ts");
   });
 
-  test("BL-701 reports a cloudflare.config.ts that still throws its migration error", () => {
+  test("BL-701 fails an app that still has cloudflare.config.ts or deployment.json beside the stack", () => {
     const project = freshFixture();
-    project.writeFile(
+    project.writeFile("apps/web/cloudflare.config.ts", "export default {};\n");
+    project.writeFile("apps/web/deployment.json", "{}\n");
+    expect(findingsFor(project, "BL-701").map((f) => f.file)).toEqual([
       "apps/web/cloudflare.config.ts",
-      'throw new Error("Migration incomplete. Resolve every cf migrate TODO in `cloudflare.config.ts`.");\nexport default {};\n',
-    );
-    const [first] = findingsFor(project, "BL-701");
-    expect(first?.message).toContain("Migration incomplete");
-  });
-
-  test("BL-701 rejects a wrangler script or dependency", () => {
-    const project = freshFixture();
-    project.replaceInFile(
-      "package.json",
-      '"deploy": "vp -C apps/web exec cf deploy"',
-      '"deploy": "wrangler deploy"',
-    );
-    expect(findingsFor(project, "BL-701").map((f) => f.file)).toEqual(["package.json"]);
-  });
-
-  test("BL-702 requires the catalog pin and catalog: for cf", () => {
-    const project = freshFixture();
-    project.replaceInFile("pnpm-workspace.yaml", "cf: 1.0.0-beta.28", "cf: 1.0.0-beta.1");
-    project.replaceInFile("apps/web/package.json", '"cf": "catalog:"', '"cf": "^1.0.0"');
-    expect(findingsFor(project, "BL-702").map((f) => f.message)).toEqual([
-      "Catalog pins cf to 1.0.0-beta.1, expected 1.0.0-beta.28.",
-      'cf is "^1.0.0", not "catalog:".',
+      "apps/web/deployment.json",
     ]);
   });
 
-  test("BL-703 requires the cf delivery scripts", () => {
+  test("BL-701 reports a stack that cannot be evaluated", () => {
+    const project = freshFixture();
+    project.writeFile(
+      "alchemy.run.ts",
+      'throw new Error("Stack incomplete.");\nexport default {};\n',
+    );
+    const [first] = findingsFor(project, "BL-701");
+    expect(first?.message).toContain("Stack incomplete");
+  });
+
+  test("BL-701 needs the Worker declared with Cloudflare.Website.Vite and its Env inferred", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "alchemy.run.ts",
+      "export type Env = Cloudflare.InferEnv<typeof web>;",
+      "",
+    );
+    expect(findingsFor(project, "BL-701").map((f) => f.message)).toEqual([
+      "The Worker's Env type is not inferred from the stack.",
+    ]);
+    project.replaceInFile("alchemy.run.ts", "Cloudflare.Website.Vite(", "Cloudflare.Worker(");
+    expect(findingsFor(project, "BL-701").map((f) => f.message)).toContain(
+      "alchemy.run.ts does not declare the Worker with Cloudflare.Website.Vite.",
+    );
+  });
+
+  test("BL-701 rejects a wrangler or cf script or dependency", () => {
     const project = freshFixture();
     project.replaceInFile(
       "package.json",
-      '    "preview:deploy": "vp -C apps/web exec cf previews deploy",\n',
-      "",
+      '"deploy": "vp run infra:deploy"',
+      '"deploy": "wrangler deploy"',
+    );
+    project.replaceInFile("apps/web/package.json", '"dev"', '"cf": "catalog:", "dev"');
+    expect(findingsFor(project, "BL-701").map((f) => f.file)).toEqual(["package.json"]);
+  });
+
+  test("BL-702 requires the catalog pin and catalog: for @alchemy.run/cloudflare", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "pnpm-workspace.yaml",
+      '"@alchemy.run/cloudflare": 2.0.0-beta.85',
+      '"@alchemy.run/cloudflare": 2.0.0-beta.1',
     );
     project.replaceInFile(
       "package.json",
-      '"vp -C apps/web exec cf build"',
-      '"vp -C apps/web build"',
+      '"@alchemy.run/cloudflare": "catalog:"',
+      '"@alchemy.run/cloudflare": "^2.0.0"',
     );
+    expect(findingsFor(project, "BL-702").map((f) => f.message)).toEqual([
+      "Catalog pins @alchemy.run/cloudflare to 2.0.0-beta.1, expected 2.0.0-beta.85.",
+      '@alchemy.run/cloudflare is "^2.0.0", not "catalog:".',
+    ]);
+  });
+
+  test("BL-703 requires the dev, build and deploy scripts to go through Alchemy", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "apps/web/package.json",
+      '"dev": "node ../../tooling/kit/dev.mjs"',
+      '"dev": "vite"',
+    );
+    project.replaceInFile("package.json", /\n\s*"deploy": "[^"]*",/, "");
     expect(findingsFor(project, "BL-703").map((f) => f.message)).toEqual([
-      'Script "build" does not run cf build: vp -C apps/web build',
-      'Script "preview:deploy" is missing.',
+      'Script "dev" does not run alchemy dev (tooling/kit/dev.mjs): vite',
+      'Script "deploy" is missing.',
     ]);
   });
 
   test("BL-704 rejects a Preview that binds the production database or lacks APP_ENV=preview", () => {
     const project = freshFixture();
     project.replaceInFile(
-      "apps/web/cloudflare.config.ts",
-      'd1("demo-app-users-preview", "5f1b9c1e-0000-4000-8000-000000000002")',
-      'd1("demo-app-users-production", "5f1b9c1e-0000-4000-8000-000000000001")',
+      "alchemy.run.ts",
+      "name: preview ? `${stackName}-users-${stack.stage}` : `${stackName}-users-production`,",
+      "name: `${stackName}-users-production`,",
     );
     project.replaceInFile(
-      "apps/web/cloudflare.config.ts",
-      'ctx.isPreview ? "preview" : "production"',
-      '"production"',
+      "alchemy.run.ts",
+      'APP_ENV: preview ? "preview" : "production",',
+      'APP_ENV: "production",',
     );
     const messages = findingsFor(project, "BL-704").map((f) => f.message);
-    expect(messages).toContain('The Preview mode sets APP_ENV to "production".');
+    expect(messages).toContain('A Preview stage sets APP_ENV to "production".');
     expect(messages).toContain(
-      'The Preview mode binds the production D1 database "demo-app-users-production".',
+      'A Preview stage binds the production D1 database "demo-app-users-production".',
     );
   });
 
-  test("BL-704 rejects the preview agent client id in production", () => {
+  test("BL-704 rejects a production stage that binds the preview agent client id", () => {
     const project = freshFixture();
     project.replaceInFile(
-      "apps/web/cloudflare.config.ts",
-      'ACCESS_AUD: text(""),',
-      'ACCESS_AUD: text(""),\n      PREVIEW_AGENT_CLIENT_ID: text("abc.access"),',
+      "alchemy.run.ts",
+      "ACCESS_AUD: accessAudience,",
+      'ACCESS_AUD: accessAudience,\n        PREVIEW_AGENT_CLIENT_ID: "abc.access",',
     );
     expect(findingsFor(project, "BL-704").map((f) => f.message)).toEqual([
-      "The production mode sets PREVIEW_AGENT_CLIENT_ID.",
+      "The production stage binds a PREVIEW_AGENT_CLIENT_ID.",
     ]);
   });
 
@@ -1461,41 +1464,77 @@ describe("delivery (BL-701 to BL-707)", () => {
     ]);
   });
 
-  test("BL-706 is manual without a builds file and checked against one when present", () => {
-    const project = freshFixture();
-    expect(check(project).manual.map((item) => item.ruleId)).toContain("BL-706");
-    const builds = (entry: Record<string, unknown>) =>
-      project.writeFile("infra/builds/workers.json", JSON.stringify({ workers: [entry] }));
-    builds({ worker: "nobody", app: "apps/other", previews: true, pathIncludes: ["apps/other/*"] });
-    const report = check(project);
-    expect(report.manual.map((item) => item.ruleId)).not.toContain("BL-706");
-    expect(report.findings.filter((f) => f.ruleId === "BL-706")).toHaveLength(1);
-    builds({ worker: "demo-app", app: "apps/web", previews: false, pathIncludes: ["apps/web/*"] });
-    expect(findingsFor(project, "BL-706").map((f) => f.message)).toContain(
-      'infra/builds/workers.json: Previews are not on for "demo-app".',
-    );
-    builds({ worker: "demo-app", app: "apps/web", previews: true, pathIncludes: ["apps/web/*"] });
-    expect(findingsFor(project, "BL-706")).toEqual([]);
+  describe("BL-706 the Access application belongs to production", () => {
+    test("passes the fixture, which declares it for production only and binds its audience", () => {
+      expect(findingsFor(freshFixture(), "BL-706")).toEqual([]);
+    });
+
+    test("fails a production stage with no Access application", () => {
+      const project = freshFixture();
+      project.replaceInFile(
+        "alchemy.run.ts",
+        'const application = yield* Cloudflare.Access.Application("SignIn", { name: stackName });\n      accessAudience = application.aud as unknown as string;',
+        'accessAudience = "hand-written";',
+      );
+      expect(findingsFor(project, "BL-706").map((f) => f.message)).toEqual([
+        "The production stage declares no Access application.",
+      ]);
+    });
+
+    test("fails a production stage that does not bind the application's audience", () => {
+      const project = freshFixture();
+      project.replaceInFile("alchemy.run.ts", "ACCESS_AUD: accessAudience,", 'ACCESS_AUD: "",');
+      expect(findingsFor(project, "BL-706").map((f) => f.message)).toEqual([
+        "The production stage declares an Access application but does not bind its audience as ACCESS_AUD.",
+      ]);
+    });
+
+    test("fails a Preview stage that declares an Access application, and says why", () => {
+      const project = freshFixture();
+      project.replaceInFile("alchemy.run.ts", "if (!preview) {", "if (true) {");
+      const messages = findingsFor(project, "BL-706").map((f) => f.message);
+      expect(messages).toContain("A Preview stage declares an Access application.");
+      expect(messages).toContain(
+        "A Preview stage with no sign-in values does not bind an empty ACCESS_AUD.",
+      );
+    });
+
+    test("fails a Preview that binds a made-up audience instead of failing closed", () => {
+      const project = freshFixture();
+      project.replaceInFile(
+        "alchemy.run.ts",
+        'let accessAudience = "";',
+        'let accessAudience = preview ? "made-up-audience" : "";',
+      );
+      expect(findingsFor(project, "BL-706").map((f) => f.message)).toEqual([
+        "A Preview stage with no sign-in values does not bind an empty ACCESS_AUD.",
+      ]);
+    });
+
+    test("does not judge a headless service", () => {
+      expect(findingsFor(freshServiceFixture(), "BL-706")).toEqual([]);
+    });
   });
+
   describe("BL-707 Preview Durable Object namespaces", () => {
     const sameWorkerInPreview =
       'ROOM: { type: "durable-object", worker: "demo-app", exportName: "RoomDO" },';
 
-    function bindRoomWithScriptName(project: FixtureProject) {
+    function bindRoomToProductionWorker(project: FixtureProject) {
       project.replaceInFile(
-        "apps/web/cloudflare.config.ts",
-        'ROOM: ownDurableObject(ctx.isPreview, "RoomDO"),',
+        "alchemy.run.ts",
+        'ROOM: { type: "durable-object-class", exportName: "RoomDO" },',
         sameWorkerInPreview,
       );
     }
 
-    test("passes the raw Preview binding and a cross-Worker binding in both modes", () => {
+    test("passes a class declared in the stack and a cross-Worker binding in both modes", () => {
       const project = freshFixture();
       expect(findingsFor(project, "BL-707")).toEqual([]);
       project.replaceInFile(
-        "apps/web/cloudflare.config.ts",
-        "ROOM: ownDurableObject",
-        'OTHER: { type: "durable-object", worker: "other-app", exportName: "OtherDO" },\n      ROOM: ownDurableObject',
+        "alchemy.run.ts",
+        "ROOM:",
+        'OTHER: { type: "durable-object", worker: "other-app", exportName: "OtherDO" },\n        ROOM:',
       );
       expect(findingsFor(project, "BL-707")).toEqual([]);
     });
@@ -1503,19 +1542,18 @@ describe("delivery (BL-701 to BL-707)", () => {
     test("warns for an app that claims a baseline older than 0.5.0", () => {
       const project = freshFixture();
       project.replaceInFile("service.yaml", "version: 0.5.0", "version: 0.4.0");
-      bindRoomWithScriptName(project);
+      bindRoomToProductionWorker(project);
       const found = findingsFor(project, "BL-707");
-      expect(found).toMatchObject([
-        { severity: "warn", file: "apps/web/cloudflare.config.ts", line: 33 },
-      ]);
+      expect(found).toMatchObject([{ severity: "warn", file: "alchemy.run.ts" }]);
+      expect(typeof found[0]?.line).toBe("number");
       expect(found[0]?.message).toContain("ROOM");
-      expect(found[0]?.fix).toContain('ownDurableObject(ctx, "demo-app", "RoomDO")');
+      expect(found[0]?.fix).toContain("Declare the class in the stack");
       expect(check(project).rules.find((rule) => rule.id === "BL-707")?.outcome).toBe("pass");
     });
 
     test("is an error for an app that claims baseline 0.5.0", () => {
       const project = freshFixture();
-      bindRoomWithScriptName(project);
+      bindRoomToProductionWorker(project);
       expect(findingsFor(project, "BL-707").map((f) => f.severity)).toEqual(["error"]);
       expect(errorIds(project)).toEqual(["BL-707"]);
     });

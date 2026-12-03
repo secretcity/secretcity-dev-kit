@@ -134,14 +134,13 @@ export async function main({
   const createsStore = before.store === "missing" || before.store === "outdated";
   if (createsStore && settings.stateStore.backend !== "local") {
     out("\n== Creating or upgrading the state store");
-    // Alchemy reads the same service.yaml setting through alchemy.run.ts. KIT_WORKER_ID=none keeps
-    // that file from planning the Access application, which this step does not need.
+    // Alchemy reads the same service.yaml setting through alchemy.run.ts. Loading that file only
+    // declares the stack; nothing in it is planned or created by this step.
     const invocation = alchemyInvocation("bootstrap", {
       env: {
         ...env,
         CLOUDFLARE_API_TOKEN: settings.token,
         CLOUDFLARE_ACCOUNT_ID: settings.accountId,
-        KIT_WORKER_ID: "none",
       },
     });
     const status = await runAlchemy(invocation, base);

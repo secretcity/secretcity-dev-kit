@@ -8,12 +8,32 @@ Releases are Git tags (`copier copy --vcs-ref <tag>`). The baseline contract the
 
 - **`vp run state:check`.** Read-only. Says whether Alchemy's state store is `missing`, `current` or `outdated`, and whether the retained export bucket is there, with exit codes 0, 10, 11 and 20 (cannot tell). It never creates, upgrades or writes anything. See [`docs/state.md`](docs/state.md).
 - **A retained state-export bucket.** `vp run state:bootstrap` now creates, beside the state store, an account-level R2 bucket named `<state store name>-exports` (default `alchemy-state-store-exports`) that no app stack declares, so `alchemy destroy` cannot remove the backups.
+- **Alchemy owns the Worker.** `alchemy.run.ts` now declares the Worker with `Cloudflare.Website.Vite`, together with its D1 database and, in production, the Cloudflare Access application. One plan shows the whole change and one `vp run deploy` applies it. The Worker's `Env` type is inferred from the stack (`Cloudflare.InferEnv`), so no type file is generated.
+- **`infra/app.ts`, the app's extension point.** It ships empty and a kit release never overwrites it. A resource declared there and returned in `env` is created by the same plan and appears in `Env` under the same name. The names the kit binds itself are listed in the file, and the stack refuses a duplicate.
+- **Stages.** `prod` is production, `pr-<n>` is a Preview and the local stage is what `vp run dev` uses; any other name is refused. Production declares the Access application in the stack from `service.yaml` `access`. A Preview declares none: its `ACCESS_AUD` and `ACCESS_TEAM_DOMAIN` come from `PREVIEW_ACCESS_AUD` and `PREVIEW_ACCESS_TEAM_DOMAIN`, and while they are empty the Worker refuses every request.
 
 ### Changed
 
 - **A lean starter.** `apps/web` starts with one starter page instead of the demo pages. The pattern, guide, colour, Kumo and shell pages moved to the kit's reference site in `apps/reference`: a static React site built from `packages/ui`, with no Worker and no sign-in. Copier leaves it out of an app, and `echarts` is no longer an app dependency.
 - **`vp run state:bootstrap` is a separate command and the only way to create or upgrade the state store.** It refuses to run with `CI` set or without a terminal, shows what it will create and waits for a typed `yes`. `vp run deploy` and `vp run infra:plan` no longer create the store: they stop and name it. Every Alchemy process the kit starts carries `CI=true`, so Alchemy refuses to create or upgrade a store on its own.
 - **The stack no longer declares the `<id>-infra-state` bucket.** State exports go to the retained bucket. An app deployed with 1.x must copy its old exports before it applies the next plan, which lists the old bucket for deletion ([`docs/state.md`](docs/state.md#an-app-deployed-with-a-1x-kit)).
+- **`vp run dev` runs `alchemy dev`.** Local development uses Alchemy's local state under `.alchemy/` on a local stage, with local emulation of D1 and every other binding. It starts with no Cloudflare credentials and never reads the account or the state store. It is started only through `alchemyInvocation` in `tooling/kit/state-store.mjs`.
+- **One migration applier.** Alchemy's D1 resource applies `migrations/`: remotely on a person's deploy, and locally under `vp run dev`. The separate local script is gone.
+- **`vp run deploy` is one plan.** It no longer uploads the Worker with `cf deploy`, runs a second pass for Access on a first deploy, or writes `apps/web/deployment.json`. Commit `service.yaml` afterwards only if the deploy filled it in. `vp run infra:plan` runs with `CI=true`. There is still no guarded `infra:apply`: a person runs `vp run deploy`.
+- **`vp run preview:status`** reads a check or status named `Preview` and its `Preview URL:` line, instead of a Workers Builds check.
+- **`service.yaml` `cloudflare`** now names the stack file (`configPath: alchemy.run.ts`) and `deploymentOwner: alchemy`; the catalog validator expects both.
+
+### Removed
+
+- **`apps/web/cloudflare.config.ts`, `apps/web/deployment.json`, the generated Worker types and the `cf:types` script.** The stack replaces all four.
+- **`tooling/kit/migrate-local-d1.mjs` and the `infra:dev:migrate` and `d1:migrate:local` scripts.** Alchemy applies migrations locally too.
+- **The `cf` dependency and `KIT_WORKER_ID`.** Workers Builds and `cf deploy` no longer deploy the Worker, so the Workers Builds settings in the first-deploy guide are gone; `cf` stays useful as a person's own tool for reading the account.
+- **`@secretcity/app-worker/preview-bindings`.** A Durable Object class declared in the stack is created for the stage that deploys it.
+
+### Migrating an app on 1.2.0
+
+1. Take the release with `copier update`, then move your own bindings from `cloudflare.config.ts` into `infra/app.ts` and delete `cloudflare.config.ts` and `deployment.json`.
+2. Run `vp run ready`, then `vp run infra:plan` and read it: the Worker is now part of the stack, so a live Worker deployed another way needs its adoption planned with a person before any apply.
 
 ## 1.2.0 (2026-12-01)
 

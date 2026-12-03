@@ -186,7 +186,6 @@ describe("vp run state:bootstrap, after a typed yes", () => {
     const [invocation] = account.alchemyRuns;
     expect(invocation.args).toEqual(["exec", "alchemy", "state", "bootstrap"]);
     expect("CI" in invocation.env).toBe(false);
-    expect(invocation.env.KIT_WORKER_ID).toBe("none");
     // The credentials travel in the environment, never on the command line.
     expect(invocation.args.join(" ")).not.toContain(TOKEN);
 

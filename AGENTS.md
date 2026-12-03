@@ -1,6 +1,6 @@
 # Agent instructions: secretcity-dev-kit
 
-A baseline for web apps on Cloudflare Workers: React with Cloudflare's Kumo components, the secretcity.dev design system, Cloudflare Access sign-in checked by the Worker, a D1 user directory, and Alchemy for supporting resources. The [baseline](docs/baseline.md) is the contract every app keeps and the template app is the reference implementation. Build on the decisions already made; spend your effort on what makes the new app different.
+A baseline for web apps on Cloudflare Workers: React with Cloudflare's Kumo components, the secretcity.dev design system, Cloudflare Access sign-in checked by the Worker, a D1 user directory, and Alchemy, which owns the Worker and everything it binds (`alchemy.run.ts`; your own resources go in `infra/app.ts`). The [baseline](docs/baseline.md) is the contract every app keeps and the template app is the reference implementation. Build on the decisions already made; spend your effort on what makes the new app different.
 
 ## Name
 
@@ -9,7 +9,7 @@ Write `secretcity` in lowercase, one word, wherever people read it: UI text, tit
 ## Rules that never change
 
 - The Worker trusts an identity only after verifying the Access JWT, and fails closed when `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` is empty.
-- No secret goes in the repository, in `cloudflare.config.ts` or in a `VITE_*` variable (those are bundled into the browser). Values live in the ignored `.env` and in Worker secrets; the `manage-state-and-config` skill has the details.
+- No secret goes in the repository, in `alchemy.run.ts` or `infra/app.ts` as plain text, or in a `VITE_*` variable (those are bundled into the browser). Values live in the ignored `.env` and in Worker secrets; the `manage-state-and-config` skill has the details.
 - The Content Security Policy in `apps/web/public/_headers` allows only same-origin scripts, styles and fonts. Add a third-party origin only when the person asks for that integration.
 - A person deploys: you run `vp run ready` and `vp run infra:plan`, and they run `vp run deploy` and type yes. You never merge, deploy or run anything against their Cloudflare account.
 - Every change goes through a pull request and a verified Preview.
@@ -50,11 +50,11 @@ Read [`docs/design-system.md`](docs/design-system.md) before your first UI chang
 
 Regenerate these; edits to the outputs are overwritten and `vp run ready` fails if they drift.
 
-| Change                        | Edit                                           | Then run                 |
-| ----------------------------- | ---------------------------------------------- | ------------------------ |
-| Colours, type, spacing        | `packages/ui/themes/<brand.theme>/tokens.json` | `vp run tokens:generate` |
-| App name, tile letter, family | `service.yaml` `brand`                         | `vp run brand:generate`  |
-| Worker bindings or vars       | `apps/web/cloudflare.config.ts`                | `vp run cf:types`        |
+| Change                        | Edit                                             | Then run                                  |
+| ----------------------------- | ------------------------------------------------ | ----------------------------------------- |
+| Colours, type, spacing        | `packages/ui/themes/<brand.theme>/tokens.json`   | `vp run tokens:generate`                  |
+| App name, tile letter, family | `service.yaml` `brand`                           | `vp run brand:generate`                   |
+| Worker bindings or vars       | `alchemy.run.ts` (kit) or `infra/app.ts` (yours) | nothing: `Env` is inferred from the stack |
 
 # Using Vite+, the Unified Toolchain for the Web
 
