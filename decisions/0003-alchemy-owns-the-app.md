@@ -29,12 +29,14 @@ The app's Alchemy stack (`alchemy.run.ts`) owns, in each stage:
 
 - **The Worker**, declared with `Cloudflare.Website.Vite`, built and uploaded by Alchemy. The Worker's environment type is `Cloudflare.InferEnv` of that declaration. `apps/web/cloudflare.config.ts`, `apps/web/deployment.json` and the generated `cf:types` output go away.
 - **Its bindings**: every D1 database, bucket, namespace, queue and plain-text value the Worker reads is declared in the stack and bound there.
-- **Its D1 migrations**, with exactly one applier per place: Alchemy applies `migrations/` to the remote databases as part of an apply; the kit's local script (`vp run infra:dev:migrate`) applies them to the local simulation for development. Nothing else applies migrations to a remote database (no `cf d1 migrations apply --remote`, no hand-run SQL).
+- **Its D1 migrations**, with exactly one applier: Alchemy applies `migrations/` to the remote databases as part of an apply, and to the local database under `alchemy dev` (`vp run dev`). The kit has no migration script of its own (`vp run infra:dev:migrate` is gone). Nothing else applies migrations anywhere (no `cf d1 migrations apply`, remote or local, no hand-run SQL).
 - **Its Access application or applications**, declared from `service.yaml` `access` (who may sign in, the login method, the app's own hostname), in the production account only. Previews get sign-in another way (section 6).
 
 `cf deploy` and Workers Builds no longer deploy the Worker. A repository connected to Workers Builds under 1.x is disconnected as part of moving to 2.0; the migration notes say how.
 
 The Worker keeps failing closed: with no verified Access identity, or with `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` empty, every API request is refused. Where the Access application needs the Worker's id and the Worker needs the application's audience, the first apply may leave the Worker closed (503) until the audience is bound; it never leaves it open. A development build of the Worker signs every request in as a local admin, so Alchemy uploads only production builds, to every stage, and a test checks that the built Worker has no local identity.
+
+_Amended 3 Dec 2026: migrations have one applier, Alchemy, locally under `alchemy dev` as well as remotely, as the 2.0 plan (item A2) says. The decision first named a local script for the local database; `alchemy dev` applies the migrations itself, so the script went. Only the migrations bullet above changed._
 
 ### 2. The state store is created only on purpose
 
