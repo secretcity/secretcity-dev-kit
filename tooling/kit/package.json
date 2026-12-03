@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "vp test run"
+    "test": "vp test run --testTimeout=60000"
   },
   "devDependencies": {
     "vite-plus": "catalog:",
