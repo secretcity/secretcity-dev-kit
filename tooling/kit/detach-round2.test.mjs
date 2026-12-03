@@ -109,9 +109,12 @@ describe.skipIf(!inKit)("review 10 round 2 probes", () => {
   });
 
   // The agent-name refusal in the base module
-  // Skipped: the agent-name rule is in the upgrade check's module, and its lookalike fix lands there.
-  test.skip.each([
-    ["an agent name after the person's name", "Sam ClaudeCode"],
+  // "Sam ClaudeCode" stays skipped, with the base module's reason: its check matches the exact folded name.
+  test.skip("the agent-name refusal holds: an agent name after the person's name", () => {
+    const app = fresh();
+    expect(run(app, ["--approved-by", "Sam ClaudeCode", "--reason", "x reason"]).exitCode).toBe(2);
+  });
+  test.each([
     ["Greek lunate sigma for c", "ϲlaude"],
     ["Latin script g for g", "ɡpt"],
   ])("the agent-name refusal holds: %s", (_label, name) => {

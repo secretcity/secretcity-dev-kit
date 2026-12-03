@@ -249,6 +249,9 @@ export function runDetach({
   if (existsSync(folder) && lstatSync(folder).isSymbolicLink()) {
     return refuse("decisions is a symbolic link.");
   }
+  if (existsSync(folder) && !lstatSync(folder).isDirectory()) {
+    return refuse("decisions exists but is not a folder. Move it away before detaching.");
+  }
   const number = nextNumber(folder);
   if (number > 9999) return refuse("There is no free record number.");
   const record = `decisions/${String(number).padStart(4, "0")}-detach-from-kit.md`;
@@ -386,10 +389,19 @@ export function runDetach({
   } catch (error) {
     const left = [];
     for (const path of renamed) {
+      // Each file goes back through a temporary file and a rename, so it is never half restored.
+      const target = join(root, path);
+      const temporary = `${target}.restore-${process.pid}`;
       try {
-        fileSystem.writeFileSync(join(root, path), originals.get(path));
+        fileSystem.writeFileSync(temporary, originals.get(path));
+        fileSystem.renameSync(temporary, target);
       } catch {
         left.push(path);
+        try {
+          fileSystem.rmSync(temporary, { force: true });
+        } catch {
+          left.push(relative(root, temporary));
+        }
       }
     }
     for (const path of created) {

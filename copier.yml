@@ -24,8 +24,10 @@ _message_after_copy: |
 # migration has no `version`, so Copier runs it on every update: to a tag, a branch, a commit between
 # tags, or several releases at once. It runs in the app before the update changes anything, and only
 # with `--trust`; without `--trust` Copier refuses to update any template that has migrations. It reads
-# `kit-app.json` as JSON and `.copier-answers.yml` for any YAML spelling of `_detached: true`. It does
-# not cover `copier recopy` or `copier copy --overwrite`, which run no migrations (docs/upgrades.md).
+# `kit-app.json` as JSON, which is the marker, and `.copier-answers.yml` for the line `kit:detach`
+# writes, `_detached: true`, and the other plain YAML spellings of true (yes, on, y; quoted or not),
+# skipping comment lines. A quoted key, a `!!bool` tag or an alias is not matched; `kit-app.json`
+# covers those. It does not cover `copier recopy` or `copier copy --overwrite`, which run no migrations (docs/upgrades.md).
 _migrations:
   - when: "{{ _stage == 'before' }}"
     command:
@@ -38,7 +40,8 @@ _migrations:
         let standalone;
         try { standalone = String(JSON.parse(manifest).upstream).trim().toLowerCase() === "standalone"; }
         catch { standalone = /"upstream"\s*:\s*"standalone"/i.test(manifest); }
-        const detached = /(^|[\s{,])_detached\s*:\s*["']?(true|yes|on|y)["']?\s*($|[\s,}#])/im.test(read(".copier-answers.yml"));
+        const answers = read(".copier-answers.yml").split(/\r?\n/).filter((line) => !/^\s*#/.test(line)).join("\n");
+        const detached = /(^|[\s{,])_detached\s*:\s*["']?(true|yes|on|y)["']?\s*($|[\s,}#])/im.test(answers);
         if (standalone || detached) {
           console.error("copier update refused: this app was detached from the secretcity dev kit, so it takes no kit releases. Its decision record is in decisions/.");
           process.exit(1);

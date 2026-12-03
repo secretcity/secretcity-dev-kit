@@ -24,10 +24,11 @@ describe.skipIf(!inKit)("copier update guard", () => {
     for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
   });
 
-  const migrations = parse(readFileSync(join(kitRoot, "copier.yml"), "utf8"))._migrations;
-  const guard = migrations[0];
+  // Read when a test runs: a copy made by Copier has no copier.yml (it excludes itself), and its
+  // `ready` still loads this file.
+  const guardEntry = () => parse(readFileSync(join(kitRoot, "copier.yml"), "utf8"))._migrations[0];
   const run = (folder) => {
-    const [program, ...args] = guard.command;
+    const [program, ...args] = guardEntry().command;
     try {
       execFileSync(program, args, {
         cwd: folder,
@@ -41,6 +42,7 @@ describe.skipIf(!inKit)("copier update guard", () => {
   };
 
   test("it runs before Copier writes anything, with no shell", () => {
+    const guard = guardEntry();
     expect(guard.when).toBe("{{ _stage == 'before' }}");
     expect(Array.isArray(guard.command)).toBe(true);
     expect(guard.command[0]).toBe("node");
@@ -85,6 +87,8 @@ describe.skipIf(!inKit)("copier update guard", () => {
   });
 
   test("it has no version, so Copier runs it on every update, whatever the target", () => {
+    const migrations = parse(readFileSync(join(kitRoot, "copier.yml"), "utf8"))._migrations;
+    const guard = migrations[0];
     expect(migrations).toHaveLength(1);
     expect("version" in guard).toBe(false);
   });

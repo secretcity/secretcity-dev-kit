@@ -635,7 +635,7 @@ Failure cases:
 | `.copier-answers.yml` unparsable                       | its `_commit` is ignored (no `tag-mismatch`); `kit:detach` refuses (exit 1) rather than rewrite it                                                                                                                                                               |
 | `kit:detach` stopped half-way (disk full, interrupted) | each file is replaced by rename, so each is old or new, never torn. The output names what was written; running it again refuses on the first state check that already changed (for example "already standalone") and the person finishes by hand from the record |
 | Two `kit:detach` at once                               | exclusive create of the record: the second refuses                                                                                                                                                                                                               |
-| `copier update` while standalone                       | not prevented by Copier; the skills stop at `_detached: true`, and the record says what breaks                                                                                                                                                                   |
+| `copier update --trust` while standalone               | stopped by a guard migration in `copier.yml` before anything is written; `copier recopy` is not guarded, and `ready` fails after it                                                                                                                              |
 
 ## 3. Must refuse
 
@@ -786,7 +786,7 @@ Rows added by amendment 2 (the review of the check):
 
 - Apps made with `vp create app` inside a monorepo: they take the baseline through vendored packages, carry no `kit-app.json`, and BL-801 does not apply to them.
 - Verifying the snapshot against the kit over the network, signing it, or detecting a hand-edited snapshot offline.
-- Stopping `copier update` technically after a detach: Copier does not read `_detached`; the skills and the record carry it.
+- Stopping `copier recopy` or `copier copy --overwrite` after a detach: Copier runs no migrations in them. `copier update` is stopped by the guard in `copier.yml`.
 - Making `kit:detach` require a person at a terminal (an interactive confirmation); see "Points for the orchestrator" below.
 - Re-attaching by command.
 - Moving a 1.x app's customisations into the hooks (the 1.x to 2.0 migration owns that), the app-resources extension point (the Alchemy change owns it), and the generated docs index (its own change).

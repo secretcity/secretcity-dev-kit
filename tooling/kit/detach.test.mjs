@@ -558,7 +558,8 @@ Review these 4 files with the person and commit them together, as one commit of 
       },
       // Putting kit-app.json back fails; so does removing the record.
       writeFileSync(path, ...rest) {
-        if (String(path).endsWith("/kit-app.json")) throw new Error("EROFS: read-only file system");
+        if (String(path).includes("/kit-app.json.restore-"))
+          throw new Error("EROFS: read-only file system");
         return writeFileSync(path, ...rest);
       },
       rmSync(path, ...rest) {
