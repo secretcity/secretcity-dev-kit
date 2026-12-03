@@ -36,7 +36,7 @@ const problemsOf = (text: string) => {
 
 describe("kit-app.json", () => {
   test("the default manifest is exactly the frozen one, and it is valid", () => {
-    expect(DEFAULT_PATHS).toHaveLength(11);
+    expect(DEFAULT_PATHS).toHaveLength(12);
     expect(DEFAULT_PATHS[0]).toBe("AGENTS.app.md");
     expect(DEFAULT_PATHS.at(-1)).toBe("migrations/");
     expect(Object.keys(DEFAULT_VALUES)).toEqual([

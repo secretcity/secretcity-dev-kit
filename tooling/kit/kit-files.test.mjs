@@ -22,7 +22,8 @@ import { inKit } from "./upgrade-fixture.mjs";
 describe.skipIf(!inKit)("kit tooling", () => {
   const folders = [];
   afterEach(() => {
-    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+    for (const folder of folders.splice(0))
+      rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   });
 
   /** A tiny kit in a Git repository: enough files for the snapshot, the overlay and the kit modes. */
@@ -49,7 +50,11 @@ describe.skipIf(!inKit)("kit tooling", () => {
     put(".github/ci.yml", "x\n");
     put(".gitlab-ci.yml", "x\n");
     put("notes/node_modules/skip.js", "x\n");
-    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
+    execFileSync(
+      "git",
+      ["-c", "gc.auto=0", "-c", "maintenance.auto=false", "init", "-q", "-b", "main"],
+      { cwd: root },
+    );
     return root;
   }
 
@@ -218,7 +223,7 @@ describe.skipIf(!inKit)("kit tooling", () => {
       const text = kitAppText(
         defaultKitApp({ repository: "https://github.com/o/r.git", tag: "v2.0.0" }),
       );
-      expect(JSON.parse(text).paths).toHaveLength(11);
+      expect(JSON.parse(text).paths).toHaveLength(12);
       expect(text).toContain('"package.json": ["name", "version"]');
       expect(text.endsWith("}\n")).toBe(true);
     });
@@ -265,6 +270,10 @@ describe.skipIf(!inKit)("kit tooling", () => {
         execFileSync(
           "git",
           [
+            "-c",
+            "gc.auto=0",
+            "-c",
+            "maintenance.auto=false",
             "-c",
             "user.name=t",
             "-c",

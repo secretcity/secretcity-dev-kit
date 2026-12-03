@@ -14,6 +14,7 @@
     "apps/web/src/routes/",
     "apps/web/src/app/",
     "apps/web/worker/app/",
+    "infra/app.ts",
     "apps/web/public/app/",
     "apps/web/tests/",
     "migrations/"
