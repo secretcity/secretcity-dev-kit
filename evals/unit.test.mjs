@@ -20,7 +20,14 @@ import {
   hashTree,
   readClaudeLogin,
 } from "./lib/confine.mjs";
-import { confinementProblem, defaultRunRoot, loadTasks, summaryMarkdown } from "./lib/harness.mjs";
+import {
+  confinementProblem,
+  defaultRunRoot,
+  loadTasks,
+  setupProblem,
+  summaryMarkdown,
+} from "./lib/harness.mjs";
+import { git } from "./lib/sh.mjs";
 import { alignKitApp } from "./lib/kit-release.mjs";
 import { parseStream } from "./lib/runners.mjs";
 import { cleanEnv } from "./lib/sh.mjs";
@@ -496,6 +503,52 @@ describe("the release the upgrade tasks use", () => {
       });
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the setup check", () => {
+  const copyWith = (scripts) => {
+    const dir = mkdtempSync(join(tmpdir(), "evals-setup-"));
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "x", scripts }));
+    git(dir, ["init", "-q", "-b", "main"]);
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-q", "-m", "base"]);
+    return dir;
+  };
+  const task = { setupCheck: "kit:upstream-check" };
+
+  test("a kit check that fails on the untouched copy is a setup problem, not the agent's", () => {
+    const dir = copyWith({
+      "kit:upstream-check": "node -e \"console.error('1 kit file differs'); process.exit(1)\"",
+    });
+    try {
+      expect(setupProblem({ task, dir, env: process.env })).toMatch(
+        /`vp run kit:upstream-check` fails on the untouched copy \(exit 1\).*1 kit file differs/,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a check that passes, a kit with no such script, and a task with no setup check are all fine", () => {
+    const passing = copyWith({ "kit:upstream-check": 'node -e "process.exit(0)"' });
+    const without = copyWith({ other: 'node -e "process.exit(1)"' });
+    try {
+      expect(setupProblem({ task, dir: passing, env: process.env })).toBeUndefined();
+      expect(setupProblem({ task, dir: without, env: process.env })).toBeUndefined();
+      expect(setupProblem({ task: {}, dir: without, env: process.env })).toBeUndefined();
+    } finally {
+      rmSync(passing, { recursive: true, force: true });
+      rmSync(without, { recursive: true, force: true });
+    }
+  });
+
+  test("tasks 07 and 08 name the check", () => {
+    for (const id of ["07", "08"]) {
+      expect(loadTasks().find((candidate) => candidate.id === id).setupCheck).toBe(
+        "kit:upstream-check",
+      );
     }
   });
 });
