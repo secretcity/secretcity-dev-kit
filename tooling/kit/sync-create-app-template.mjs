@@ -127,10 +127,23 @@ export function describeDrift(wanted, actual) {
   return lines;
 }
 
+/**
+ * {@link describeDrift} for the template on disk. An app made from the kit (it has kit-app.json)
+ * owns infra/app.ts, so its edits there are not drift; every other template file must still match.
+ */
+export function templateDrift(wanted, actual, folder = root) {
+  if (!existsSync(join(folder, "kit-app.json"))) return describeDrift(wanted, actual);
+  const w = new Map(wanted);
+  const a = new Map(actual);
+  w.delete("infra/app.ts");
+  a.delete("infra/app.ts");
+  return describeDrift(w, a);
+}
+
 function run() {
   const wanted = computeTemplate();
   if (process.argv.includes("--check")) {
-    const drift = describeDrift(wanted, currentTemplate());
+    const drift = templateDrift(wanted, currentTemplate());
     if (drift.length > 0) {
       console.error(
         `packages/create-app/template differs from apps/web:\n${drift.join("\n")}\nRun \`vp run create-app:sync-template\`.`,
