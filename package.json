@@ -8,7 +8,7 @@
     "ready": "vp check && vp run tokens:check && vp run brand:check && vp run frame:check && vp run -r test && vp run worker:typecheck && vp run build && vp run catalog:validate && vp run baseline:check && vp run create-app:check-template && vp run baseline:portable && vp run kit:overlay-check",
     "dev": "node tooling/kit/dev.mjs",
     "dev:cloudflare": "vp run dev",
-    "build": "vp -C apps/web exec vite build",
+    "build": "vp -C apps/web build",
     "test": "vp run -r test",
     "tokens:generate": "node tooling/design-system/generate-tokens.mjs",
     "tokens:check": "node tooling/design-system/generate-tokens.mjs --check",

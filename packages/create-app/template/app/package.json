@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node ../../tooling/kit/dev.mjs",
     "test": "vp test run",
-    "build": "vite build",
+    "build": "vp build",
     "preview:verify": "preview-verify --app-dir . --url \"$PREVIEW_URL\""
   },
   "dependencies": {

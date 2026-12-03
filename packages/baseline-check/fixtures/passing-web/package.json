@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "dev": "node tooling/kit/dev.mjs",
-    "build": "vp -C apps/web exec vite build",
+    "build": "vp -C apps/web build",
     "deploy": "vp run infra:deploy",
     "preview:verify": "vp -C apps/web run preview:verify",
     "test": "vp run -r test",

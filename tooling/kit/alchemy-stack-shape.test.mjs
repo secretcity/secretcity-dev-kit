@@ -1,0 +1,80 @@
+// What the stack must never do, held as tests on its source so a later edit that breaks one fails
+// here. The stage behaviour itself (names, sign-in values, bindings) is tested where it lives:
+// packages/app-worker/src/stack-stage.test.mjs and, on the evaluated stack,
+// packages/baseline-check (BL-704, BL-706).
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, test } from "vite-plus/test";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const read = (path) => readFileSync(join(root, path), "utf8");
+const withoutComments = (text) =>
+  text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+const stack = withoutComments(read("alchemy.run.ts"));
+
+describe("sign-in stays closed in every kind of stage", () => {
+  test("the Access application is declared only in the production branch", () => {
+    const declarations = [...stack.matchAll(/Cloudflare\.Access\.Application\s*\(/g)];
+    expect(declarations).toHaveLength(1);
+    const production = stack.indexOf("if (production) {");
+    const preview = stack.indexOf("} else if (preview) {");
+    expect(production).toBeGreaterThan(-1);
+    expect(preview).toBeGreaterThan(production);
+    expect(declarations[0].index).toBeGreaterThan(production);
+    expect(declarations[0].index).toBeLessThan(preview);
+  });
+
+  test("a Preview takes its sign-in values from the environment and a local run binds none", () => {
+    const afterPreview = stack.slice(stack.indexOf("} else if (preview) {"));
+    expect(afterPreview.slice(0, 400)).toContain("previewSignInFrom(process.env)");
+    // The values start empty, which the Worker answers by refusing every request.
+    expect(stack).toMatch(/let accessAudience = ""/);
+    expect(stack).toMatch(/let accessTeamDomain = ""/);
+  });
+
+  test("production binds the audience of the application it declared, not a value from the environment", () => {
+    expect(stack).toMatch(/accessAudience = application\.aud/);
+    expect(stack).not.toMatch(/ACCESS_AUD:\s*process\.env/);
+  });
+
+  test("the local identity is honoured by the Worker only under the Vite dev server", () => {
+    const entry = withoutComments(read("apps/web/worker/entry.ts"));
+    expect(entry).toMatch(/import\.meta\.env\.DEV/);
+    for (const use of entry.matchAll(/LOCAL_USER_(?:EMAIL|GROUPS)/g)) {
+      const lead = entry.slice(Math.max(0, use.index - 600), use.index);
+      expect(lead, "a use of LOCAL_USER_* outside a DEV guard").toContain("import.meta.env.DEV");
+    }
+  });
+});
+
+describe("the stack and the kit's scripts never take over or force", () => {
+  test("nothing adopts resources", () => {
+    for (const path of ["alchemy.run.ts", "infra/app.ts"]) {
+      expect(withoutComments(read(path)), path).not.toMatch(/\badopt\b|--adopt/);
+    }
+    const kit = readdirSync(join(root, "tooling/kit"))
+      .filter((name) => name.endsWith(".mjs") && !/\.test\./.test(name))
+      .map((name) => [name, withoutComments(read(`tooling/kit/${name}`))]);
+    for (const [name, source] of kit) {
+      // Only the state store's refusal list may name it.
+      if (name === "state-store.mjs") continue;
+      expect(source, name).not.toMatch(/--adopt/);
+    }
+  });
+
+  test("--yes appears only where the store-checked command builder is", () => {
+    const offenders = readdirSync(join(root, "tooling/kit"))
+      .filter((name) => name.endsWith(".mjs") && !/\.test\./.test(name))
+      .filter((name) => name !== "state-store.mjs")
+      .filter((name) => /["'`]--yes["'`]/.test(withoutComments(read(`tooling/kit/${name}`))));
+    expect(offenders).toEqual([]);
+  });
+
+  test("the remote state store is chosen only when Alchemy is not in dev mode", () => {
+    expect(stack).toMatch(
+      /isLocalDev\s*\|\|[^?]*\?\s*Alchemy\.localState\(\)\s*:\s*Cloudflare\.state\(/,
+    );
+    expect(stack.match(/Cloudflare\.state\(/g)).toHaveLength(1);
+  });
+});

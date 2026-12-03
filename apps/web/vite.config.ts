@@ -22,7 +22,7 @@ const UI_TEST_DEPENDENCIES = [
  * No Cloudflare plugin is listed here on purpose. The Worker is declared in alchemy.run.ts, and
  * Alchemy adds its own Cloudflare plugin to every build and dev server it starts (`alchemy dev`,
  * `alchemy plan`, `alchemy deploy`), so the Worker's bindings come from the stack. A plain
- * `vite build` (vp run build) therefore builds the browser assets only.
+ * `vp build` (vp run build) therefore builds the browser assets only.
  */
 export default defineConfig(({ mode }) => ({
   test: {
