@@ -457,7 +457,7 @@
     "tooling/kit/check-portable.mjs": {"sha256":"a14c24e03190b436e67b66da053c4c39dc343e2796333834c29071d4f8dde5f7"},
     "tooling/kit/check-portable.test.mjs": {"sha256":"35934c2ad5c640618af660250bc0db2cb0109270e04e10ac6bbc1519b4257d09"},
     "tooling/kit/check-upstream.mjs": {"sha256":"d666edc1551883ad485aa0063bca39ca9f70a59c22a9bf48d5e704259794eca6"},
-    "tooling/kit/check-upstream.test.mjs": {"sha256":"03452601905ef6020c9e3c4ea0e59de041dbea5e8096e6402b5891db3bf7de8c"},
+    "tooling/kit/check-upstream.test.mjs": {"sha256":"b0ade66eda27c49a0965213be059c2fc54d14d18b1675fed1c43673da6f451d9"},
     "tooling/kit/deploy-steps.mjs": {"sha256":"79e533ee649cfc89faca214b4f97b8f40cf5ade438e70d8b79ba9c10c6705470"},
     "tooling/kit/deploy-steps.test.mjs": {"sha256":"c2cdc3be8734cfdbbdff9cd40a09adc6a64a0d7079e5d7b880cd10e2ce8024b2"},
     "tooling/kit/deploy.mjs": {"sha256":"6585f8390711b9f462c4771b77ec54f3ffdeaaa79c80b06640aac5dc5535139a"},
