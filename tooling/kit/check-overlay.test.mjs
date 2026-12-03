@@ -110,3 +110,40 @@ test("index.html may differ in the title and default description brand:generate 
     overlayProblems(["apps/web/index.html"], overlay, read(page("Acme kit", "<script></script>"))),
   ).toHaveLength(1);
 });
+
+test("an overlay builds on a release tag only, never HEAD or a branch", () => {
+  const base = { paths: ["AGENTS.overlay.md"], values: {}, forbidden: [] };
+  for (const tag of ["HEAD", "main", "v1", "v1.2", "v1.2.0-rc.1", "1.2.0", ""]) {
+    expect(() => parseOverlay(JSON.stringify({ ...base, core: { tag } })), tag).toThrow(
+      /core\.tag/,
+    );
+  }
+  expect(() => parseOverlay(JSON.stringify({ ...base, core: { tag: "v1.2.0" } }))).not.toThrow();
+});
+
+test("an overlay's paths follow the limits of an app's, and never name the manifests or the snapshot", () => {
+  const parse = (...paths) =>
+    parseOverlay(JSON.stringify({ core: { tag: "v1.2.0" }, paths, values: {}, forbidden: [] }));
+  for (const entry of [
+    "kit-app.json",
+    "kit-overlay.json",
+    "tooling/kit/kit-files.json",
+    "apps/web/worker/entry.ts",
+    "tooling/",
+    "AGENTS.md",
+    "apps/web/src/routes/profile.tsx",
+    "apps/web/src/routes/__root.lazy.tsx",
+    "apps/WEB/",
+    "migrations/9001_x.sql",
+  ]) {
+    expect(() => parse(entry), entry).toThrow();
+  }
+  expect(() =>
+    parse(
+      "packages/ui/themes/acme/",
+      "AGENTS.overlay.md",
+      "CHANGELOG.overlay.md",
+      "apps/web/src/routes/",
+    ),
+  ).not.toThrow();
+});

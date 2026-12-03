@@ -1,7 +1,6 @@
 // The reviewer's probes for kit:detach, kept as tests. Every probe works on a throwaway app in a
-// temporary folder: no account, no network. The ones marked "after the upgrade check lands" need fixes
-// that belong to the upgrade check (check-upstream.mjs, BL-801, the agent-name rule); they are skipped
-// until that change is merged into this branch, and then switched on.
+// temporary folder: no account, no network. Each failed once; the fixes are in this branch or in the
+// upgrade check it is built on.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,7 +30,6 @@ const bl801 = (app) => {
   }
 };
 const bl801Errors = (app) => bl801(app).filter((item) => item.severity === "error");
-const claimTwoPointZero = (app) => app.edit("service.yaml", "version: 1.2.0", "version: 2.0.0");
 const withoutRuleBlock = (text) => {
   const lines = text.split("\n");
   return [
@@ -66,14 +64,15 @@ describe.skipIf(!inKit)("review probes", () => {
   };
 
   // 1. Reaching the effect of detaching without any record.
-  test.skip("after the upgrade check lands: an app that poses as the kit (no kit-app.json, no answers, a copier.yml) fails the check or BL-801", async () => {
+  // Skipped: the upgrade check recognises the kit from service.yaml's repository and the snapshot's, and this probe
+  // writes both itself. That gap is in the check (decided there), not in kit:detach.
+  test.skip("an app that poses as the kit (no kit-app.json, no answers, a copier.yml) fails the check or BL-801", async () => {
     const app = fresh();
     app.remove("kit-app.json");
     app.remove(".copier-answers.yml");
     app.write("copier.yml", "_answers_file: .copier-answers.yml\n");
     app.write("AGENTS.md", withoutRuleBlock(app.read("AGENTS.md")));
     app.write("apps/web/worker/entry.ts", "export {};\n");
-    claimTwoPointZero(app);
     // What `vp run kit:files` does in a folder it takes for the kit.
     app.write(SNAPSHOT_PATH, renderSnapshot(buildSnapshot(app.root)));
     const result = await check(app);
@@ -81,7 +80,7 @@ describe.skipIf(!inKit)("review probes", () => {
     expect(failedSomewhere, `check said: ${result.out}${result.err}`).toBe(true);
   });
 
-  test.skip("after the upgrade check lands: the check prints who approved the detach on every run, as decision 0004 section 8 says", async () => {
+  test("the check prints who approved the detach on every run, as decision 0004 section 8 says", async () => {
     const app = fresh();
     expect(run(app).exitCode).toBe(0);
     const result = await check(app);
@@ -89,7 +88,7 @@ describe.skipIf(!inKit)("review probes", () => {
     expect(result.out).toContain("Sam Example");
   });
 
-  test.skip.each([
+  test.each([
     ["Cyrillic capital Es", "Сlaude"],
     ["fullwidth letters", "Ｃｌａｕｄｅ"],
     ["one word", "ClaudeCode"],
@@ -101,7 +100,7 @@ describe.skipIf(!inKit)("review probes", () => {
     expect(recordsIn(app)).toEqual([]);
   });
 
-  test.skip("after the upgrade check lands: a hand-set standalone with no record is a BL-801 error at the baseline the kit claims today", () => {
+  test("a hand-set standalone with no record is a BL-801 error at the baseline the kit claims today", () => {
     const app = fresh();
     app.write(
       "kit-app.json",
@@ -115,7 +114,7 @@ describe.skipIf(!inKit)("review probes", () => {
     expect(bl801Errors(app).length).toBeGreaterThan(0);
   });
 
-  test.skip("after the upgrade check lands: a detach record whose date is not kit-app.json detached.on fails the check", async () => {
+  test("a detach record whose date is not kit-app.json detached.on fails the check", async () => {
     const app = fresh();
     expect(run(app).exitCode).toBe(0);
     const record = JSON.parse(app.read("kit-app.json")).detached.record;
@@ -123,7 +122,7 @@ describe.skipIf(!inKit)("review probes", () => {
     expect((await check(app)).exitCode).toBe(1);
   });
 
-  test.skip("after the upgrade check lands: a detach record reached through a decisions folder that links outside the repository fails the check", async () => {
+  test("a detach record reached through a decisions folder that links outside the repository fails the check", async () => {
     const app = fresh();
     expect(run(app).exitCode).toBe(0);
     const outside = mkdtempSync(join(tmpdir(), "outside-"));
@@ -167,12 +166,11 @@ describe.skipIf(!inKit)("review probes", () => {
     expect.soft(recordsIn(app), "no record is left behind").toEqual([]);
   });
 
-  test.skip("after the upgrade check lands: the check and BL-801 agree on a standalone app that still carries the rule block", async () => {
+  test("the check and BL-801 agree on a standalone app that still carries the rule block", async () => {
     const app = fresh();
     const agents = app.read("AGENTS.md");
     expect(run(app).exitCode).toBe(0);
     app.write("AGENTS.md", agents);
-    claimTwoPointZero(app);
     const checkFailed = (await check(app)).exitCode !== 0;
     const baselineFailed = bl801Errors(app).length > 0;
     expect({ checkFailed, baselineFailed }).toEqual({

@@ -77,7 +77,6 @@ describe.skipIf(!inKit)("kit:detach", () => {
     walk("");
     return found;
   }; // BL-801 is an error for an app that claims baseline 2.0.0 or later, and a warning below.
-  const claimTwoPointZero = (app) => app.edit("service.yaml", "version: 1.2.0", "version: 2.0.0");
   const baseline = (app) => {
     // The command line the kit ships; exit 1 when any rule errors.
     try {
@@ -224,7 +223,7 @@ Review these 4 files with the person and commit them together, as one commit of 
     expect(
       runRemoveRule({
         root: app.root,
-        argv: ["--approved-by", "Sam Example"],
+        argv: ["--approved-by", "Sam Example", "--reason", "We keep our own notes."],
         interactive: true,
         now: new Date(2026, 11, 2),
         write: () => {},
@@ -269,11 +268,10 @@ Review these 4 files with the person and commit them together, as one commit of 
     // Edit a kit file and delete the snapshot: a standalone app has nothing to compare.
     app.write("apps/web/worker/entry.ts", "export {};\n");
     app.remove("tooling/kit/kit-files.json");
-    claimTwoPointZero(app);
     const result = await check(app);
     expect(result.exitCode).toBe(0);
     expect(result.out).toBe(
-      `kit:upstream-check: this app is standalone since 2026-12-03 (${RECORD}). It takes no kit releases, so there is nothing to check.`,
+      `kit:upstream-check: The app was detached from the kit, approved by Sam Example on 2026-12-03 (${RECORD}). It takes no kit releases, so there is nothing to check.`,
     );
     const json = await check(app, ["--json"]);
     expect(JSON.parse(json.out)).toMatchObject({ mode: "app", state: "standalone", exitCode: 0 });
@@ -285,7 +283,6 @@ Review these 4 files with the person and commit them together, as one commit of 
     const RECORD = nextRecord(app);
     expect(run(app, APPROVAL).exitCode).toBe(0);
     app.remove(RECORD);
-    claimTwoPointZero(app);
     const result = await check(app);
     expect(result.exitCode).toBe(1);
     expect(result.err).toContain(`the record ${RECORD} does not exist`);
@@ -301,7 +298,6 @@ Review these 4 files with the person and commit them together, as one commit of 
       "kit-app.json",
       JSON.stringify({ ...JSON.parse(app.read("kit-app.json")), upstream: "standalone" }),
     );
-    claimTwoPointZero(app);
     expect((await check(app)).exitCode).toBe(1);
     expect(baseline(app).filter((item) => item.severity === "error").length).toBeGreaterThan(0);
   });
@@ -317,7 +313,7 @@ Review these 4 files with the person and commit them together, as one commit of 
     expect(
       runRemoveRule({
         root: app.root,
-        argv: ["--approved-by", "Sam Example"],
+        argv: ["--approved-by", "Sam Example", "--reason", "We keep our own notes."],
         interactive: true,
         write: () => {},
         warn: (line) => removal.push(line),
@@ -333,7 +329,7 @@ Review these 4 files with the person and commit them together, as one commit of 
     const other = fresh();
     runRemoveRule({
       root: other.root,
-      argv: ["--approved-by", "Sam Example"],
+      argv: ["--approved-by", "Sam Example", "--reason", "We keep our own notes."],
       interactive: true,
       write: () => {},
       warn: () => {},
@@ -416,6 +412,11 @@ Review these 4 files with the person and commit them together, as one commit of 
       );
 
       const kit = fresh();
+      kit.edit(
+        "service.yaml",
+        "repository: example/app-fixture",
+        "repository: secretcity/secretcity-dev-kit",
+      );
       kit.write("copier.yml", "_subdirectory: x\n");
       kit.remove("kit-app.json");
       kit.remove(".copier-answers.yml");
@@ -424,6 +425,11 @@ Review these 4 files with the person and commit them together, as one commit of 
 
     test("an overlay", () => {
       const app = fresh();
+      app.edit(
+        "service.yaml",
+        "repository: example/app-fixture",
+        "repository: secretcity/secretcity-dev-kit",
+      );
       app.write("kit-overlay.json", "{}\n");
       app.remove("kit-app.json");
       expect(run(app, APPROVAL).err).toContain("this is an overlay");

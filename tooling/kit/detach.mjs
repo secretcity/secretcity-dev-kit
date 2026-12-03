@@ -26,7 +26,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   checkFreeText,
-  detectKitMode,
   normaliseText,
   parseKitApp,
   parseRuleBlock,
@@ -34,7 +33,7 @@ import {
 } from "@secretcity/baseline-check/upgradability";
 import { parse as parseYaml } from "yaml";
 import { kitAppText } from "./kit-app.mjs";
-import { readSnapshot } from "./kit-files.mjs";
+import { modeOf, readSnapshot } from "./kit-files.mjs";
 
 const REFUSED = "kit:detach: refused.";
 const FLAGS = ["--approved-by", "--reason", "--dry-run"];
@@ -201,7 +200,7 @@ export function runDetach({
     warn(`${REFUSED} ${reason}`);
     return 1;
   };
-  const mode = detectKitMode((path) => existsSync(join(root, path)));
+  const mode = modeOf(root);
   if (mode !== "app") {
     return refuse(
       mode === "kit"

@@ -89,7 +89,10 @@ async function handleApplicationRequest(
     );
     if (!appUser.ok) return appUserStoreFailureResponse(appUser.error);
 
-    if (isAdminPage && appUser.value.role !== "admin") {
+    // Administration is for admins: the pages, and every /api/admin/ path, before any route (the kit's
+    // or the app's) can answer it.
+    const isAdminApi = url.pathname === "/api/admin" || url.pathname.startsWith("/api/admin/");
+    if ((isAdminPage || isAdminApi) && appUser.value.role !== "admin") {
       return Response.json({ error: "forbidden" }, { status: 403 });
     }
 
@@ -262,7 +265,10 @@ async function handleApplicationRequest(
     }
 
     // The app's own routes (worker/app/routes.ts, the app's file), after sign-in and the role check.
-    for (const route of appRoutes) {
+    // They never answer the kit's own pages (/profile and /admin), which are the kit's.
+    const isKitPage =
+      isAdminPage || url.pathname === "/profile" || url.pathname.startsWith("/profile/");
+    for (const route of isKitPage ? [] : appRoutes) {
       const answer = await route({
         request,
         url,
