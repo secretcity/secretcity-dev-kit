@@ -23,6 +23,7 @@
 // separate Preview account, the Preview token and the guarded apply.
 import { types } from "node:util";
 import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
 import { current } from "./alchemy-recorder.mjs";
 import { refuse } from "./refuse.mjs";
 
@@ -203,7 +204,10 @@ function plainData(path, value, depth = 0) {
     if (!Object.hasOwn(descriptor, "value")) {
       throw new Error(`binding ${path} has an accessor (${key}), not a plain value`);
     }
-    if (key === "Type" || key === "kind") {
+    // Alchemy reads `Type` and `kind` only at the top level of a binding, so a nested settings object
+    // may carry a `kind` key. `__proto__` is never honest data.
+    if (key === "__proto__") throw new Error(`binding ${path} has a __proto__ key`);
+    if (depth === 0 && !isArray && (key === "Type" || key === "kind")) {
       throw new Error(
         `binding ${path} carries a ${key} key, which Alchemy reads as a resource marker`,
       );
@@ -308,6 +312,16 @@ function* describeBinding(name, value) {
       className: standIn.className,
       scriptName: standIn.scriptName,
     };
+  }
+  // A secret (`Config.Redacted`, `Redacted.make`): Alchemy binds it as secret_text. Its value is
+  // never read here. A Proxy is not asked (it could answer for anything).
+  if (typeof value === "object" && !types.isProxy(value) && Redacted.isRedacted(value)) {
+    return { secret: true };
+  }
+  if (Effect.isEffect(value)) {
+    throw new Error(
+      `binding ${name} is an Effect, not a value: bind it with yield* (for example yield* Cloudflare.R2.Bucket.ref(...))`,
+    );
   }
   return { data: plainData(name, value) };
 }

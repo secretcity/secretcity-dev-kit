@@ -37,6 +37,16 @@ function stringOf(value: unknown): string | undefined {
 export function listBoundResources(project: BaselineProject): readonly BoundResource[] {
   const data = project.workerConfig.data;
   const resources: BoundResource[] = [];
+  // Every Worker of a stage binds its own resources: the kit's Worker and each extra one.
+  const collectAll = (stage: Record<string, unknown> | undefined) => {
+    if (!stage) return;
+    for (const worker of [
+      stage,
+      ...(Array.isArray(stage.extraWorkers) ? stage.extraWorkers : []),
+    ]) {
+      collect(recordOf(worker));
+    }
+  };
   const collect = (scope: Record<string, unknown> | undefined) => {
     if (!scope) return;
     for (const database of Array.isArray(scope.d1_databases) ? scope.d1_databases : []) {
@@ -80,8 +90,11 @@ export function listBoundResources(project: BaselineProject): readonly BoundReso
       });
     }
   };
-  collect(data);
-  collect(recordOf(data?.previews));
+  collectAll(data);
+  collectAll(recordOf(data?.previews));
+  for (const stage of Object.values(recordOf(data?.previewStages) ?? {})) {
+    collectAll(recordOf(stage));
+  }
   // A resource bound under the same name in both modes is one resource.
   return resources.filter(
     (resource, index) =>

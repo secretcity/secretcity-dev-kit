@@ -203,11 +203,17 @@ export function normaliseStackWorker(
   const namespaces: JsonRecord[] = [];
   const producers: JsonRecord[] = [];
   const durableObjects: JsonRecord[] = [];
+  const secrets: string[] = [];
   for (const [binding, value] of Object.entries(env)) {
     const entry = recordOf(value);
     if (entry === undefined) {
       // Only a text value a test or an older evaluation wrote straight into env.
       vars[binding] = value;
+      continue;
+    }
+    if (entry.secret === true) {
+      // A Redacted value: bound as secret_text, never read. It is not a variable.
+      secrets.push(binding);
       continue;
     }
     if (Object.hasOwn(entry, "data")) {
@@ -291,6 +297,7 @@ export function normaliseStackWorker(
       directory: assets.directory,
     },
     vars,
+    secrets,
     d1_databases: databases,
     r2_buckets: buckets,
     kv_namespaces: namespaces,

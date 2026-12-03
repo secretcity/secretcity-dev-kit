@@ -96,7 +96,7 @@ A Preview is the stack's `pr-<n>` stage, a second copy of the app with its own d
 
 ## Secrets, if the app has any
 
-The kit itself needs none. When a feature needs an API key, keep the value out of the repository: declare the binding in `infra/app.ts` as a `Redacted` value read from the environment of the person who deploys (for example `Config.redacted("<NAME>")`), return it in `env`, and export the value in the shell that runs `vp run deploy`. The name then appears in the Worker's `Env` type with no generated file. For local development put it in `apps/web/.dev.vars` (ignored by git).
+The kit itself needs none. When a feature needs an API key, keep the value out of the repository: declare the binding in `infra/app.ts` as a `Redacted` value read from the environment of the person who deploys (for example `Config.Redacted("<NAME>")`), return it in `env`, and export the value in the shell that runs `vp run deploy`. The name then appears in the Worker's `Env` type with no generated file. For local development put it in `apps/web/.dev.vars` (ignored by git).
 
 ## Protect `main`
 

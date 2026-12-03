@@ -195,11 +195,18 @@ describe("what an env value may be: a stand-in or plain data", () => {
     );
   });
 
-  test("a marker nested deeper in plain data is refused naming the binding", () => {
-    refusedNaming(
-      withWebBinding('        CFG: { list: [{ inner: { Type: "Cloudflare.D1Database" } }] },'),
-      "CFG",
+  test("a Type or kind key below the top level is plain data (Alchemy reads only the top level)", () => {
+    const project = withWebBinding(
+      '        CFG: { list: [{ inner: { Type: "x", kind: "info" } }] },',
     );
+    expect(describeAll(project).join("\n")).not.toContain("CFG");
+  });
+
+  test("a Redacted value is a secret: accepted, and not a variable", () => {
+    const project = withWebBinding(
+      "        TOKEN: Redacted.make('x'),",
+    ); /* the fixture imports Redacted */
+    expect(describeAll(project)).toEqual([]);
   });
 
   test("an array, an object, text, a number, a boolean and null are plain data", () => {
