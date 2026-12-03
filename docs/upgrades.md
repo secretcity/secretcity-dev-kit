@@ -1,6 +1,6 @@
 # Keeping an app upgradable
 
-An app made from the kit takes later kit releases with `copier update`. That works only while the app has not edited the files the kit ships: every edit becomes a conflict at the next update. So an app changes **the files it owns** and nothing else, and where it needs different behaviour it sets an option or uses an extension point. This page says which files an app owns and lists the extension points. The design is in [`design/stay-upgradable.md`](design/stay-upgradable.md).
+An app made from the kit takes later kit releases with `copier update`. That works only while the app has not edited the files the kit ships: every edit becomes a conflict at the next update. So an app changes **the files it owns** and nothing else, and where it needs different behaviour it sets an option or uses an extension point. This page says which files an app owns and lists the extension points. The design is in [`design/stay-upgradable.md`](design/stay-upgradable.md). An app that was made with a 1.x kit starts at [`migrating-to-2.md`](migrating-to-2.md).
 
 ## What the app owns: `kit-app.json`
 

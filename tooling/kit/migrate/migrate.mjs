@@ -303,7 +303,10 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
     return (
       current !== undefined &&
       kitText !== undefined &&
-      current.replace(/\r\n/g, "\n") === identity(kitText).replace(/\r\n/g, "\n")
+      // The app's id in place of the kit's, or the release's own text (put back by an earlier run).
+      [identity(kitText), kitText].some(
+        (text) => current.replace(/\r\n/g, "\n") === text.replace(/\r\n/g, "\n"),
+      )
     );
   };
 
@@ -414,10 +417,12 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
   const currentConfig = readApp(CONFIG_PATH);
   const releaseConfig = release(CONFIG_PATH);
   if (currentConfig !== undefined && releaseConfig !== undefined) {
-    const { converted, problems: configProblems } = classifyConfig({
-      current: parseConfig(currentConfig),
-      release: parseConfig(identity(releaseConfig)),
-    });
+    // The release's config with the app's id, or as shipped (an earlier run puts an untouched one back).
+    const attempts = [identity(releaseConfig), releaseConfig].map((text) =>
+      classifyConfig({ current: parseConfig(currentConfig), release: parseConfig(text) }),
+    );
+    const { converted, problems: configProblems } =
+      attempts.find((attempt) => attempt.problems.length === 0) ?? attempts[0];
     problems.push(...configProblems);
     if (converted.length > 0 && configProblems.length === 0) {
       const text = renderInfraApp(converted);

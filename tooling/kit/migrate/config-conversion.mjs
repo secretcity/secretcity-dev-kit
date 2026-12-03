@@ -211,6 +211,19 @@ export function convertBinding({ name, expression }) {
     );
 
   const whole = ternary(expression);
+  if (whole && /^ctx\.isPreview$/.test(whole.test)) {
+    const a = stringLiteral(whole.whenTrue);
+    const b = stringLiteral(whole.whenFalse);
+    if (a !== undefined && b !== undefined) {
+      return {
+        convert: {
+          name,
+          kind: "text",
+          code: `context.isProduction ? ${JSON.stringify(b)} : ${JSON.stringify(a)}`,
+        },
+      };
+    }
+  }
   let production;
   let differsByStage = false;
   if (whole && /^ctx\.isPreview$/.test(whole.test)) {
@@ -327,7 +340,19 @@ export function renderInfraApp(converted) {
       env.push(`${item.name}: ${variable}`);
     }
   }
-  lines.push(`    return { env: { ${env.join(", ")} } };`, "  });", "}", "");
+  const inline = `    return { env: { ${env.join(", ")} } };`;
+  const wrapped = `      env: { ${env.join(", ")} },`;
+  if (inline.length <= 100) lines.push(inline);
+  else if (wrapped.length <= 100) lines.push("    return {", wrapped, "    };");
+  else
+    lines.push(
+      "    return {",
+      "      env: {",
+      ...env.map((entry) => `        ${entry},`),
+      "      },",
+      "    };",
+    );
+  lines.push("  });", "}", "");
   return lines.join("\n");
 }
 

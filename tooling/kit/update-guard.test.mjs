@@ -89,7 +89,9 @@ describe.skipIf(!inKit)("copier update guard", () => {
   test("it has no version, so Copier runs it on every update, whatever the target", () => {
     const migrations = parse(readFileSync(join(kitRoot, "copier.yml"), "utf8"))._migrations;
     const guard = migrations[0];
-    expect(migrations).toHaveLength(1);
+    // The guard comes first; the 1.x to 2.0 migration's two stages follow it (migrate/migrate.test.mjs).
+    expect(migrations).toHaveLength(3);
+    expect(JSON.stringify(migrations.slice(1))).toContain("tooling/kit/migrate/migrate.mjs");
     expect("version" in guard).toBe(false);
   });
 });
