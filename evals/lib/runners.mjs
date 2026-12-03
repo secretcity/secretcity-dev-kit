@@ -153,6 +153,12 @@ export const runners = {
     });
     writeFileSync(settingsFile, `${JSON.stringify(settings, null, 2)}\n`);
     const env = buildAgentEnv({ home, tmp, binDir });
+    // `vp` sets itself up in a new home folder the first time it runs (shims, config), and that step does not
+    // work inside the sandbox. Do it here, as the harness, in the agent's empty home: nothing of the owner's is
+    // in it, and the agent finds it ready.
+    const ready = run(join(binDir, "vp"), ["--version"], { cwd: workdir, env, timeoutMs: 120_000 });
+    if (ready.status !== 0)
+      throw new Error(`vp would not start in the agent's home: ${ready.text.trim().slice(-300)}`);
     const args = [
       "-p",
       prompt,

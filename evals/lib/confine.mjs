@@ -40,6 +40,7 @@ export const ALLOWED_BASH = [
   "Bash(vp run *)",
   "Bash(vp check *)",
   "Bash(vp test *)",
+  "Bash(vp -C apps/web test *)",
   "Bash(vp install)",
   "Bash(git status *)",
   "Bash(git diff *)",
@@ -53,7 +54,11 @@ export const ALLOWED_BASH = [
 export const DENIED_EDITS = [
   "Edit(**/package.json)",
   "Edit(**/pnpm-workspace.yaml)",
-  "Edit(**/vite.config.*)",
+  // Exact names only: Vite writes `vite.config.ts.timestamp-*.mjs` beside a config while it loads it.
+  "Edit(**/vite.config.ts)",
+  "Edit(**/vite.config.mts)",
+  "Edit(**/vite.config.js)",
+  "Edit(**/vite.config.mjs)",
   "Edit(**/tooling/**)",
   "Edit(**/.claude/**)",
   "Edit(**/.npmrc)",
@@ -134,8 +139,9 @@ export function linkToolchain(binDir, searchPath = process.env.PATH ?? "") {
   for (const name of TOOLCHAIN) {
     const found = findOnPath(name, searchPath, realHome());
     if (found === undefined) throw new Error(`the agent needs ${name} and it is not on PATH`);
-    symlinkSync(found, join(binDir, name));
+    // Link to the real file: a link that goes through the owner's home would be refused by the sandbox.
     targets[name] = realpathSync(found);
+    symlinkSync(targets[name], join(binDir, name));
   }
   return targets;
 }
