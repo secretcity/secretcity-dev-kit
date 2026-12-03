@@ -332,6 +332,9 @@ function specifierProblems(file, text, appDemo) {
   return found;
 }
 
+/** A path as fish reads it inside single quotes: `\\` and `'` are escaped. */
+export const fishQuote = (path) => `'${path.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
+
 // ---------------------------------------------------------------------------------------------
 // The plan
 
@@ -383,11 +386,24 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
     if (readApp(path) === text) return;
     writes.set(path, text);
   };
-  const savedName = (path) =>
-    `${SAVED_DIR}/${path.replace(/^apps\/web\//, "").replaceAll("/", "-")}.1x.txt`;
+  const savedBy = new Map();
+  /** The saved copy's name; two paths that map to one name are refused, here and against what is on disk. */
+  const savedName = (path) => {
+    const name = `${SAVED_DIR}/${path.replace(/^apps\/web\//, "").replaceAll("/", "-")}.1x.txt`;
+    const other = savedBy.get(name);
+    if (other !== undefined && other !== path) {
+      problems.push(
+        `${name}: both ${other} and ${path} would be kept there. Rename one of them (or move one into a folder of your own) and run the update again. Nothing was changed.`,
+      );
+      return undefined;
+    }
+    savedBy.set(name, path);
+    return name;
+  };
   /** Keeps the app's text of a kit file in a file of its own, and puts the release's text back so the update merges. */
   const saveAndRestore = (path, kitText, current) => {
     const saveAs = savedName(path);
+    if (saveAs === undefined) return undefined;
     const existing = readApp(saveAs);
     if (existing !== undefined && existing !== current) {
       problems.push(
@@ -417,35 +433,81 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
   }
   const alchemyText = readApp("alchemy.run.ts");
   const resources = converted.filter((item) => item.kind === "r2" || item.kind === "queue");
+  const resourceProblems = [];
+  const resourceNotes = [];
   if (resources.length > 0) {
-    const names = new Set(resources.flatMap((item) => [item.resourceName, item.previewName]));
-    const found = alchemyText === undefined ? new Map() : findDeclarations(alchemyText, names);
+    const found = alchemyText === undefined ? [] : findDeclarations(alchemyText, appId);
+    const unreadable = found.filter((declaration) => declaration.name === undefined);
+    const matching = (item, name) => found.filter((d) => d.kind === item.kind && d.name === name);
+    const word = (item) => (item.kind === "r2" ? "bucket" : "queue");
+    const noDeclaration = (item, name, hits) =>
+      `${item.name} (${word(item)} ${name}): alchemy.run.ts ${hits.length > 1 ? "declares it more than once" : "has no declaration of it that the migration can read"}. It reads a declaration whose \`name\` is a plain string, or a template made only of \${stackName} and text (${appId ?? "your service id"} is put in for stackName), and it never guesses a stack id: a new id for the name of an existing resource adopts the resource, and the old id is then deleted with it.${unreadable.length > 0 ? ` Declarations it could not read: ${unreadable.map((d) => d.id).join(", ")}.` : ""} To go on, write the \`name\` of the declaration as the plain string "${name}" (the name it has now) and run the update again.`;
+    const extraOptions = (item, hit) =>
+      `${item.name}: its declaration ${hit.id} in alchemy.run.ts sets ${hit.keys
+        .filter((key) => key !== "name")
+        .map((key) => `\`${key}\``)
+        .join(
+          ", ",
+        )} besides \`name\`, and the migration does not copy options (Alchemy replaces a ${word(item)} when some of them change). To carry it over by hand, keeping the stack id ${hit.id}: copy the declaration down; delete the ${item.name} binding from ${CONFIG_PATH}, and the declaration with the lines that name it from alchemy.run.ts; commit; run the update; then, before anyone plans, declare it in infra/app.ts with the same id, name and options and \`.pipe(Alchemy.RemovalPolicy.retain(context.isProduction))\`, and return it in \`env\` as ${item.name}. \`vp run infra:plan\` must then show it unchanged.`;
     for (const item of resources) {
-      const production = found.get(item.resourceName);
-      if (production) {
-        item.logicalId = production.id;
-        declarations.push(production);
-      } else {
-        notes.push(
-          `${item.name}: alchemy.run.ts has no declaration of ${item.resourceName}, so the stack id was taken from the binding name. The stack id of an existing resource must not change: if it was declared under another id, set that id in infra/app.ts before anyone plans.`,
-        );
+      const hits = matching(item, item.resourceName);
+      if (hits.length !== 1) resourceProblems.push(noDeclaration(item, item.resourceName, hits));
+      else if (hits[0].keys.some((key) => key !== "name"))
+        resourceProblems.push(extraOptions(item, hits[0]));
+      else {
+        item.logicalId = hits[0].id;
+        declarations.push(hits[0]);
       }
-      const preview = item.previewName ? found.get(item.previewName) : undefined;
-      if (preview) {
-        item.previewLogicalId = preview.id;
-        declarations.push(preview);
-        notes.push(
-          `${item.name}: the 1.x Preview ${item.kind === "r2" ? "bucket" : "queue"} ${item.previewName} (stack id ${preview.id}) leaves the stack's bindings, but infra/app.ts declares it again in production with \`Alchemy.RemovalPolicy.retain()\` and binds it to nothing, so no plan deletes it. It stays until you remove it on purpose: delete that \`if (context.isProduction)\` block from infra/app.ts, run \`vp run infra:plan\` (it must show the stack forgetting ${preview.id} and nothing deleted), and have a person empty and delete ${item.previewName} in the Cloudflare dashboard if it should go.`,
+      if (!item.previewName) continue;
+      const previews = matching(item, item.previewName);
+      if (previews.length === 1 && previews[0].keys.some((key) => key !== "name")) {
+        resourceProblems.push(extraOptions(item, previews[0]));
+      } else if (previews.length === 1) {
+        item.previewLogicalId = previews[0].id;
+        declarations.push(previews[0]);
+        resourceNotes.push(
+          `${item.name}: the 1.x Preview ${word(item)} ${item.previewName} (stack id ${previews[0].id}) is in your production state. Nothing binds it any more, but infra/app.ts declares it again in production with \`Alchemy.RemovalPolicy.retain()\`, so no plan deletes it. It stays until you remove it on purpose: delete that \`if (context.isProduction)\` block from infra/app.ts, run \`vp run infra:plan\` (it must show the stack forgetting ${previews[0].id} and deleting nothing), and have a person empty and delete ${item.previewName} in the Cloudflare dashboard if it should go.`,
         );
-      } else if (item.previewName) {
-        notes.push(
-          `${item.name}: the 1.x Preview resource ${item.previewName} has no declaration in alchemy.run.ts, so nothing keeps it in the stack. If it exists in the account a plan does not touch it, because nothing in this stack's state names it.`,
+      } else if (previews.length > 1 || unreadable.length > 0) {
+        resourceProblems.push(noDeclaration(item, item.previewName, previews));
+      } else {
+        resourceNotes.push(
+          `${item.name}: alchemy.run.ts has no declaration of the Preview ${word(item)} ${item.previewName}, so the stack holds no row for it and a plan does not touch it. If it exists in the account it stays there, outside the stack.`,
         );
       }
     }
   }
-  if (converted.length > 0) {
-    const text = renderInfraApp(converted);
+  // An update that stopped part way (Copier asked a question, the person committed, and ran it again) leaves the
+  // stash and `alchemy.run.ts` already put back: the stack ids are then in the stash, so it is reused, never rewritten.
+  const stashText = readApp(STASH_PATH);
+  const reusingStash = stashText !== undefined && stashText.includes(MIGRATION_MARKER);
+  let text = converted.length > 0 ? renderInfraApp(converted) : undefined;
+  if (reusingStash && converted.length > 0) {
+    if (resourceProblems.length === 0 && resources.every((item) => item.logicalId !== undefined)) {
+      if (text !== stashText) {
+        problems.push(
+          `${STASH_PATH}: an earlier run kept the converted infra/app.ts here, and what the migration reads now gives a different one. It does not overwrite a stash with other stack ids. Compare them; if the stash is right, restore alchemy.run.ts and ${CONFIG_PATH} from the release and run the update again; if your files are right, delete the folder docs/app/migration-2-0/ and run it again.`,
+        );
+      }
+    } else {
+      const missing = converted.filter((item) => !new RegExp(`\\b${item.name}:`).test(stashText));
+      if (missing.length > 0) {
+        problems.push(
+          `${STASH_PATH}: an earlier run kept the converted infra/app.ts here, but it does not hold ${missing.map((m) => m.name).join(", ")}, and alchemy.run.ts has been put back, so the stack ids cannot be read again. Restore alchemy.run.ts from docs/app/migration-2-0/alchemy.run.ts.1x.txt, delete the folder docs/app/migration-2-0/, and run the update again.`,
+        );
+      } else {
+        text = stashText;
+        resourceNotes.length = 0;
+        resourceNotes.push(
+          `An earlier run of the migration stopped part way. Its converted infra/app.ts (${STASH_PATH}) was reused, with the stack ids it read from alchemy.run.ts then (alchemy.run.ts has been put back since). Its notes about each Preview resource are in the guide, docs/migrating-to-2.md.`,
+        );
+        resourceProblems.length = 0;
+      }
+    }
+  }
+  problems.push(...resourceProblems);
+  notes.push(...resourceNotes);
+  if (converted.length > 0 && text !== undefined) {
     const existing = readApp("infra/app.ts");
     if (existing !== undefined && existing !== text && !existing.includes(MIGRATION_MARKER)) {
       problems.push(
@@ -484,10 +546,10 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
     if (moved.path === "alchemy.run.ts" && declarations.length > 0) {
       const stripped = withoutDeclarations(current, declarations);
       if (sameButForId(identity(kitText), stripped)) {
-        writes.set(moved.path, kitText);
-        restores.add(moved.path);
+        const saveAs = saveAndRestore(moved.path, kitText, current);
+        if (saveAs === undefined) continue;
         notes.push(
-          `Put alchemy.run.ts back as the release ships it: the only changes were the declarations of ${declarations.map((d) => d.id).join(", ")} (and the lines that named them), which now stand in infra/app.ts under the same stack ids.`,
+          `Put alchemy.run.ts back as the release ships it: apart from the declarations of ${declarations.map((d) => d.id).join(", ")} and the lines that name them, it had no change, and those declarations now stand in infra/app.ts under the same stack ids. Your whole file is kept at ${saveAs}.`,
         );
         continue;
       }
@@ -637,7 +699,7 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
         .map((file) => `${file} to ${ownPath(file)}`)
         .join(
           ", ",
-        )}. The originals stay (the migration never deletes your files). \`vp run kit:upstream-check\` fails on them until you remove them, after the update: \`git rm -f ${outside.join(" ")}\`.`,
+        )}. The originals stay (the migration never deletes your files). \`vp run kit:upstream-check\` fails on them until you remove them, after the update: \`git rm -f ${outside.map(fishQuote).join(" ")}\`.`,
     );
     removals.push(...outside);
   }
@@ -675,6 +737,7 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
         continue;
       }
       const saveAs = savedName(path);
+      if (saveAs === undefined) continue;
       const existing = readApp(saveAs);
       if (existing !== undefined && existing !== bytes.toString("utf8")) {
         problems.push(
@@ -758,8 +821,23 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
 
   // The one-shot marker: `after` does its work only when this is here, and removes it.
   stage(PENDING_PATH, PENDING_TEXT);
-  if (problems.length === 0 && readApp(NOTES_PATH) === undefined) {
-    stage(NOTES_PATH, renderNotes(notes, removals));
+  // The record is rewritten whenever this run changes anything else. A run that stopped part way and is run again
+  // keeps what the earlier run said, so the record never loses a step.
+  if (problems.length === 0) {
+    const others = [...writes.keys()].filter(
+      (path) => path !== PENDING_PATH && path !== NOTES_PATH,
+    );
+    const earlier = (readApp(NOTES_PATH) ?? "")
+      .split("\n")
+      .filter((line) => line.startsWith("- "))
+      .map((line) => line.slice(2));
+    if (others.length > 0 || readApp(NOTES_PATH) === undefined) {
+      const kept = reusingStash ? earlier : [];
+      stage(
+        NOTES_PATH,
+        renderNotes([...kept, ...notes.filter((note) => !kept.includes(note))], removals),
+      );
+    }
   }
   return { problems, writes, notes, restores };
 }
@@ -773,7 +851,7 @@ function renderNotes(notes, removals = []) {
     ...notes.map((note) => `- ${note}`),
     "",
     removals.length > 0
-      ? `Remove the originals of the files copied above: \`git rm -f ${removals.join(" ")}\`.`
+      ? `Remove the originals of the files copied above: \`git rm -f ${removals.map(fishQuote).join(" ")}\`.`
       : undefined,
     removals.length > 0 ? "" : undefined,
     "Next: run `vp install`, `vp run build`, `vp run create-app:sync-template` and `vp run ready`. If the update left conflict markers, `ready` fails until they are resolved.",

@@ -439,17 +439,48 @@ export function classifyConfig({ current, release }) {
   return { converted, problems };
 }
 
+/** The text a declaration's `name` evaluates to: a string, or a template of only `${stackName}` and plain text. */
+function resolveName(value, stackName) {
+  const plain = /^(?:"([^"\\]*)"|'([^'\\]*)')$/.exec(value);
+  if (plain) return plain[1] ?? plain[2];
+  const template = /^`((?:[^`$\\]|\$\{stackName\})*)`$/.exec(value);
+  if (template && stackName !== undefined) return template[1].replaceAll("${stackName}", stackName);
+  return undefined;
+}
+
 /**
- * The 1.x declarations of the converted buckets and queues in the app's `alchemy.run.ts`, matched by the
- * `name` literal. Returns `{ statement, id, variable }` for each match; `statement` is the text to remove.
+ * Every R2 bucket and Queue declared in the app's `alchemy.run.ts`, with its stack id, the keys of its options
+ * and the name it evaluates to (`undefined` when the name is an expression the migration does not understand).
+ * `stackName` is the service id, which 1.x's `alchemy.run.ts` calls `stackName`. A declaration followed by anything
+ * but its closing bracket (a `.pipe(...)`) is not listed.
  */
-export function findDeclarations(alchemyText, names) {
-  const found = new Map();
-  const pattern =
-    /(?:^[ \t]*const\s+(\w+)\s*=\s*)?(?:yield\*\s*)?Cloudflare\.(?:R2\.Bucket|Queues\.Queue)\(\s*"([A-Za-z0-9_]+)"\s*,\s*\{[^{}]*?\bname:\s*(?:"([^"\\]*)"|'([^'\\]*)')[^{}]*\}\s*\)\s*;?[ \t]*\n?/gm;
-  for (const match of alchemyText.matchAll(pattern)) {
-    const name = match[3] ?? match[4];
-    if (names.has(name)) found.set(name, { statement: match[0], id: match[2], variable: match[1] });
+export function findDeclarations(source, stackName) {
+  const found = [];
+  const text = blankComments(source);
+  const head =
+    /(?:^[ \t]*const\s+(\w+)\s*=\s*)?(?:yield\*\s*)?Cloudflare\.(R2\.Bucket|Queues\.Queue)\(\s*"([A-Za-z0-9_]+)"\s*,\s*\{/gm;
+  for (const match of text.matchAll(head)) {
+    const open = match.index + match[0].length - 1;
+    const end = closing(text, open);
+    if (end === -1) continue;
+    const tail = /^\s*\)\s*;?[ \t]*\n?/.exec(text.slice(end + 1));
+    if (!tail) continue;
+    const entries = splitTopLevel(text.slice(open + 1, end));
+    const options = entries.map((entry) => {
+      const pair = /^(["']?)([A-Za-z_]\w*)\1\s*:\s*([\s\S]*)$/.exec(entry);
+      return pair
+        ? { key: pair[2], value: pair[3].trim() }
+        : { key: entry.slice(0, 20), value: "" };
+    });
+    const name = options.find((option) => option.key === "name");
+    found.push({
+      kind: match[2] === "R2.Bucket" ? "r2" : "queue",
+      id: match[3],
+      variable: match[1],
+      statement: source.slice(match.index, end + 1 + tail[0].length),
+      keys: options.map((option) => option.key),
+      name: name ? resolveName(name.value, stackName) : undefined,
+    });
   }
   return found;
 }

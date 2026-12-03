@@ -29,11 +29,11 @@ The migration runs once. Its second step does its work only when its first step 
    | `NAME: bindings.r2({ name })`, with or without a Preview name | `Cloudflare.R2.Bucket` under its 1.x stack id, named `name` in production, `retain` policy |
    | `NAME: bindings.queue({ name })`                              | `Cloudflare.Queues.Queue`, the same way                                                    |
 
-   **Stack ids stay.** The migration reads your `alchemy.run.ts`, finds the declaration of each bucket or Queue by its `name`, and writes that production stack id (such as `UploadsProduction`) to `infra/app.ts`. The id is part of Alchemy's state: a new id for the same physical name would adopt the bucket and then delete the old id's resource as an orphan, which deletes the adopted bucket. If the migration cannot find a declaration it says so and uses a name made from the binding; set the right id before anyone plans.
+   **Stack ids stay.** The migration reads your `alchemy.run.ts` and finds the declaration of each bucket or Queue by its `name`: a plain string, or a template made only of `${stackName}` and text (your service id is put in for `stackName`). It writes that production stack id (such as `UploadsProduction`) to `infra/app.ts`. The id is part of Alchemy's state: a new id for the same physical name would adopt the bucket and then delete the old id's resource as an orphan, which deletes the adopted bucket. So when a converted bucket or Queue has no declaration the migration can read, or more than one, it **refuses before the update** and names the binding, the resource name and what to do; it never guesses an id. It also refuses a declaration that sets anything besides `name` (`locationHint`, for example, which makes Alchemy replace a bucket): the message names the key and says how to carry the resource over by hand into `infra/app.ts`, keeping the stack id. It does not copy options.
 
    **The Preview resource stays too.** 1.x declared a Preview bucket or queue next to each production one (`UploadsPreview`). It is no longer bound to anything, but the first 2.0 apply would delete it as an orphan. So `infra/app.ts` declares it again in production, bound to nothing, with `Alchemy.RemovalPolicy.retain()` (the same choice the kit makes for `UsersPreview` in `alchemy.run.ts`). It stays until you remove it on purpose: delete that `if (context.isProduction)` block from `infra/app.ts`, run `vp run infra:plan` (it must show the stack forgetting the id and deleting nothing), and have a person empty and delete the bucket in the Cloudflare dashboard if it should go.
 
-   If everything in your `alchemy.run.ts` that differs from the release is those declarations (and the lines that name them), the migration puts `alchemy.run.ts` back as the release ships it. If something else differs, it keeps your file at `docs/app/migration-2-0/alchemy.run.ts.1x.txt` and puts the release's back.
+   If everything in your `alchemy.run.ts` that differs from the release is those declarations (and the lines that name them), the migration puts `alchemy.run.ts` back as the release ships it. Either way your file is saved at `docs/app/migration-2-0/alchemy.run.ts.1x.txt` first, and the release's is put back.
 
    Anything else stops the migration (see below). The names `CLOUDFLARE_*`, `ALCHEMY_*` and `BASELINE_CHECK_*` are refused as secrets: they are the deploy credential and the tooling's own variables, and must never be bound into the Worker.
 
@@ -62,6 +62,16 @@ It stops before the update, changing nothing, and prints each problem with the f
 - **A folder on the path of a write that is a symbolic link.**
 - **A release that is not in the kit's clone,** so it cannot tell what you changed.
 
+## If the update stopped part way
+
+Copier asks its questions after the migration has already staged its files, so an update you interrupt (or that fails on a question) leaves the staged files, the saved copies and the stash `docs/app/migration-2-0/infra-app.ts.txt` behind. To go on:
+
+1. Do not delete `docs/app/migration-2-0/`: it holds the stack ids.
+2. Commit what is there (`git add -A` then `git commit`), so the working tree is clean.
+3. Run the update again (`copier update --trust --vcs-ref <release tag>`). The migration finds its stash, reuses it, and keeps every stack id in it. It never overwrites a stash with different ids: if what it reads now disagrees with the stash it stops and says which to trust.
+4. If it stops on that disagreement and the stash is right, restore `alchemy.run.ts` from `docs/app/migration-2-0/alchemy.run.ts.1x.txt`, delete the folder `docs/app/migration-2-0/` only if your files are the right ones, and run the update again.
+5. Check the notes in `docs/app/migration-2-0.md` (they are rewritten on every run) and then follow "What is left for you".
+
 ## What is left for you
 
 Moving the Worker from Workers Builds to Alchemy is a person's job, in this order, and the migration never does any of it:
@@ -81,7 +91,7 @@ Moving the Worker from Workers Builds to Alchemy is a person's job, in this orde
 
 The migration also leaves these for you:
 
-- The originals of the files it copied (`git rm -f` is in the notes), so `vp run kit:upstream-check` passes. Files that are not TypeScript are listed, not copied: move each to `apps/web/src/app/`.
+- The originals of the files it copied (a `git rm -f` line for each is in the notes, with every path in single quotes for fish), so `vp run kit:upstream-check` passes. Files that are not TypeScript are listed, not copied: move each to `apps/web/src/app/`.
 - Your routes: move each one into a handler of `migratedRoutes`.
 - If the update left conflict markers, the migration lists the files. Resolve them, then run the steps under "Run it".
 - Remove what you no longer need: the demo copies once you stop using them, and `docs/app/migration-2-0/` (the saved `.1x.txt` files and the stash) once `infra/app.ts` is right.

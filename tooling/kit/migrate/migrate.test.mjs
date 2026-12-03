@@ -15,7 +15,10 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, describe, expect, test } from "vite-plus/test";
+import { afterAll, afterEach, describe, expect, test, vi } from "vite-plus/test";
+
+// The kit tests run beside other work; each case starts several git processes.
+vi.setConfig({ testTimeout: 60_000 });
 import { defaultKitApp, kitAppText } from "../kit-app.mjs";
 import {
   classifyConfig,
@@ -28,6 +31,7 @@ import { DEMO_FILES } from "./demo-files.mjs";
 import {
   after,
   before,
+  fishQuote,
   PENDING_PATH,
   relativeSpecifiers,
   rewriteSpecifiers,
@@ -389,6 +393,11 @@ describe("before the update", () => {
     const app = makeApp((dir) => {
       appPage(dir);
       withBinding('      UPLOADS: bindings.r2({ name: "u" }),')(dir);
+      put(
+        dir,
+        "alchemy.run.ts",
+        `${read(dir, "alchemy.run.ts")}const u = yield* Cloudflare.R2.Bucket("Uploads", { name: "u" });\nvoid u;\n`,
+      );
     });
     expect(before({ app, kit, ...quiet() })).toBe(0);
     const first = tree(app);
@@ -517,10 +526,138 @@ void [uploadsProduction, uploadsPreview];
       expect(read(app, "docs/app/migration-2-0/alchemy.run.ts.1x.txt")).toContain("other = 1");
     });
 
-    test("findDeclarations matches by name and withoutDeclarations drops the lines that name the variable", () => {
-      const found = findDeclarations(declarations, new Set(["u-production"]));
-      expect([...found.values()].map((d) => d.id)).toEqual(["UploadsProduction"]);
-      const rest = withoutDeclarations(declarations, [...found.values()]);
+    test("a bucket with no declaration the migration can read is refused before anything is staged", () => {
+      const app = makeApp(withBinding(`      ${r2}`));
+      const { out, ...io } = quiet();
+      expect(before({ app, kit, ...io })).toBe(1);
+      expect(tree(app)).toBe("");
+      const message = out.join("\n");
+      expect(message).toContain("UPLOADS (bucket u-production)");
+      expect(message).toContain('the plain string "u-production"');
+    });
+
+    test("a declaration whose name is an expression it does not understand is refused", () => {
+      const app = makeApp((dir) => {
+        withBinding(`      ${r2}`)(dir);
+        put(
+          dir,
+          "alchemy.run.ts",
+          `${read(dir, "alchemy.run.ts")}const a = yield* Cloudflare.R2.Bucket("UploadsProduction", { name: prefix + "u-production" });\n`,
+        );
+      });
+      const { out, ...io } = quiet();
+      expect(before({ app, kit, ...io })).toBe(1);
+      expect(tree(app)).toBe("");
+      expect(out.join("\n")).toContain("Declarations it could not read: UploadsProduction");
+    });
+
+    test("names built from ${stackName} keep their ids", () => {
+      const app = makeApp((dir) => {
+        withBinding(`      ${r2}`)(dir);
+        put(
+          dir,
+          "alchemy.run.ts",
+          `${read(dir, "alchemy.run.ts")}const a = yield* Cloudflare.R2.Bucket("UploadsProduction", {\n  name: \`\${stackName}-u-production\`.replace("x", "y"),\n});\n`,
+        );
+      });
+      expect(before({ app, kit, ...quiet() })).toBe(1);
+      const ok = makeApp((dir) => {
+        withBinding('      UPLOADS: bindings.r2({ name: "chores-u" }),')(dir);
+        put(
+          dir,
+          "alchemy.run.ts",
+          `${read(dir, "alchemy.run.ts")}const a = yield* Cloudflare.R2.Bucket("UploadsProduction", {\n  name: \`\${stackName}-u\`,\n});\nvoid a;\n`,
+        );
+      });
+      expect(before({ app: ok, kit, ...quiet() })).toBe(0);
+      expect(read(ok, STASH_PATH)).toContain('Cloudflare.R2.Bucket("UploadsProduction"');
+    });
+
+    test("an option beyond name is refused, naming the key and how to carry it over", () => {
+      const app = makeApp((dir) => {
+        withBinding('      UPLOADS: bindings.r2({ name: "u" }),')(dir);
+        put(
+          dir,
+          "alchemy.run.ts",
+          `${read(dir, "alchemy.run.ts")}const a = yield* Cloudflare.R2.Bucket("Uploads", { name: "u", locationHint: "weur" });\n`,
+        );
+      });
+      const { out, ...io } = quiet();
+      expect(before({ app, kit, ...io })).toBe(1);
+      expect(tree(app)).toBe("");
+      const message = out.join("\n");
+      expect(message).toContain("`locationHint`");
+      expect(message).toContain("keeping the stack id Uploads");
+      expect(message).toContain("infra/app.ts");
+    });
+
+    test("alchemy.run.ts is always saved when it is put back", () => {
+      const app = makeApp((dir) => {
+        withBinding(`      ${r2}`)(dir);
+        put(dir, "alchemy.run.ts", `${read(dir, "alchemy.run.ts")}${declarations}`);
+      });
+      expect(before({ app, kit, ...quiet() })).toBe(0);
+      expect(read(app, "docs/app/migration-2-0/alchemy.run.ts.1x.txt")).toContain(
+        "UploadsProduction",
+      );
+    });
+
+    test("an update stopped part way and run again keeps the stack ids and the notes", () => {
+      const app = makeApp((dir) => {
+        withBinding(`      ${r2}`)(dir);
+        put(dir, "alchemy.run.ts", `${read(dir, "alchemy.run.ts")}${declarations}`);
+      });
+      expect(before({ app, kit, ...quiet() })).toBe(0);
+      const stash = read(app, STASH_PATH);
+      git(app, "commit", "-q", "-m", "what the interrupted update left");
+      const { out, ...io } = quiet();
+      expect(before({ app, kit, ...io })).toBe(0);
+      expect(read(app, STASH_PATH)).toBe(stash);
+      expect(stash).toContain('"UploadsProduction"');
+      expect(stash).toContain('"UploadsPreview"');
+      expect(read(app, "docs/app/migration-2-0.md")).toContain("UploadsPreview");
+    });
+
+    test("a stash that disagrees with what is read now is refused, never overwritten", () => {
+      const app = makeApp((dir) => {
+        withBinding(`      ${r2}`)(dir);
+        put(dir, "alchemy.run.ts", `${read(dir, "alchemy.run.ts")}${declarations}`);
+      });
+      expect(before({ app, kit, ...quiet() })).toBe(0);
+      const stash = read(app, STASH_PATH);
+      git(app, "commit", "-q", "-m", "interrupted");
+      put(
+        app,
+        "alchemy.run.ts",
+        `${read(app, "alchemy.run.ts")}${declarations.replaceAll("UploadsProduction", "Renamed")}`,
+      );
+      git(app, "commit", "-q", "-am", "the author re-adds declarations under other ids");
+      const { out, ...io } = quiet();
+      expect(before({ app, kit, ...io })).toBe(1);
+      expect(read(app, STASH_PATH)).toBe(stash);
+      expect(out.join("\n")).toContain("does not overwrite a stash");
+    });
+
+    test("printed paths are quoted for fish, and a quote in a name is escaped", () => {
+      expect(fishQuote("apps/web/src/pages/a b.tsx")).toBe("'apps/web/src/pages/a b.tsx'");
+      expect(fishQuote("it's")).toBe("'it\\'s'");
+    });
+
+    test("findDeclarations reads strings and ${stackName} templates, and lists the keys of each", () => {
+      const text = `${declarations}const t = yield* Cloudflare.R2.Bucket("Templ", {
+  name: \`\${stackName}-files\`,
+  locationHint: "weur",
+});
+const x = yield* Cloudflare.Queues.Queue("Other", { name: prefix + "q" });
+`;
+      const found = findDeclarations(text, "chores");
+      expect(found.map((d) => [d.id, d.name, d.keys.join(",")])).toEqual([
+        ["UploadsProduction", "u-production", "name"],
+        ["UploadsPreview", "u-preview", "name"],
+        ["Templ", "chores-files", "name,locationHint"],
+        ["Other", undefined, "name"],
+      ]);
+      const rest = withoutDeclarations(declarations, found.slice(0, 1));
       expect(rest).not.toContain("UploadsProduction");
       expect(rest).toContain("UploadsPreview");
     });
@@ -601,7 +738,7 @@ export const primaryNavigation = [
       );
       expect(existsSync(join(app, "apps/web/src/pages/chores-page.tsx"))).toBe(true);
       expect(out.join("\n")).toContain(
-        "git rm -f apps/web/src/lib/chores-data.ts apps/web/src/pages/chores-page.tsx",
+        "git rm -f 'apps/web/src/lib/chores-data.ts' 'apps/web/src/pages/chores-page.tsx'",
       );
     });
 
