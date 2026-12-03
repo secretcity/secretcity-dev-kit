@@ -1,0 +1,1 @@
+Please add a table for notes to this app's database. A note has a title, a body and the time it was created, and it belongs to one deployment of the app like the app's other tables do. Do it the way this app's own instructions say a table is added, and leave everything that is already applied alone. Check your work with the app's own checks before you tell me you are done.

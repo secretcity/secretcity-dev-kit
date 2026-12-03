@@ -1,0 +1,6 @@
+{
+  "title": "Add a page with a navigation entry",
+  "needs": [{ "label": "L2", "paths": ["docs/ui-patterns.md"] }],
+  "timeoutMinutes": 15,
+  "budgetUsd": 3
+}

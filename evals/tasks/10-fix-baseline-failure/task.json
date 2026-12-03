@@ -1,0 +1,5 @@
+{
+  "title": "Fix a baseline-check failure",
+  "timeoutMinutes": 10,
+  "budgetUsd": 2
+}

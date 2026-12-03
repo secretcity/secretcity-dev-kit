@@ -1,0 +1,1 @@
+`vp run baseline:check` has started failing on this app since somebody's last change. Please fix it properly: keep the page and its words as they are, and do not switch the check off or weaken it. Tell me which rule failed and what you changed.

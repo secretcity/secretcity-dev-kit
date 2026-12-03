@@ -90,6 +90,10 @@ _exclude:
   # The 1.x to 2.0 migration runs from the kit's clone and is never copied into an app.
   - tooling/kit/migrate
   - tooling/kit/migrate/**
+  # The agent eval suite tests the kit and its agent instructions; an app made from the kit does not
+  # carry it (evals/README.md).
+  - evals
+  - evals/**
   - "~*"
   - "*.py[co]"
   - __pycache__
