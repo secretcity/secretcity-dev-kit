@@ -8,6 +8,14 @@ Releases are Git tags (`copier copy --vcs-ref <tag>`). The baseline contract the
 
 - **A lean starter.** `apps/web` starts with one starter page instead of the demo pages. The pattern, guide, colour, Kumo and shell pages moved to the kit's reference site in `apps/reference`: a static React site built from `packages/ui`, with no Worker and no sign-in. Copier leaves it out of an app, and `echarts` is no longer an app dependency.
 
+### Added
+
+- **Reference site machinery.** The reference site builds `/llms.txt`, `/patterns.json` and `/version.json` from one pattern registry (`apps/reference/src/patterns/registry.ts`), with source links pinned to the release tag, and each pattern page shows a correct and a wrong example next to a Code view. Every wrong example is a fixture that `baseline-check` must fail, and a test fails if one stops failing its rule.
+
+### Fixed
+
+- **An inactive stat tile's label** is no longer faded below the 4.5:1 contrast the audit requires.
+
 ## 1.2.0 (2026-12-01)
 
 For a code host with no CI runner: the ready check runs on a maintainer's machine and is recorded on the commit.

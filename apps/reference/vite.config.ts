@@ -1,7 +1,10 @@
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
+import { resolve } from "node:path";
 import { defineConfig } from "vite-plus";
+import { readReleaseInfo } from "./build/release-info.ts";
+import { siteFiles } from "./build/site-files-plugin.ts";
 
 /**
  * Pre-bundled for tests: importing a page through Kumo and the icon set reads about 4,800 module
@@ -20,6 +23,10 @@ const UI_TEST_DEPENDENCIES = [
 
 // The reference site: a static single-page app. No Worker, no sign-in, sample data only.
 export default defineConfig(({ mode }) => ({
+  // The release the pages show in their Code view and links: the root package.json version and Git.
+  define: {
+    __KIT_RELEASE__: JSON.stringify(readReleaseInfo(resolve(import.meta.dirname, "..", ".."))),
+  },
   test: {
     server: { deps: { inline: UI_TEST_DEPENDENCIES } },
     deps: { optimizer: { ssr: { enabled: true, include: UI_TEST_DEPENDENCIES } } },
@@ -32,5 +39,7 @@ export default defineConfig(({ mode }) => ({
           tanstackRouter({ target: "react", autoCodeSplitting: true }),
           react(),
           tailwindcss(),
+          // /llms.txt, /patterns.json and /version.json, from the pattern registry.
+          siteFiles(),
         ],
 }));

@@ -6,6 +6,7 @@ export const Route = createFileRoute("/shell")({
     page: {
       title: "Shell and profile",
       description: "The app shell, avatars and profile components.",
+      pattern: "shell",
     },
   },
   component: ShellRoute,

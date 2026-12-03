@@ -6,6 +6,7 @@ export const Route = createFileRoute("/patterns/services/")({
     page: {
       title: "Services",
       description: "Tables: dense, sortable and calm. Colour only where a row needs a look.",
+      pattern: "services",
     },
   },
   component: PatternsServicesPage,

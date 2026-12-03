@@ -7,6 +7,7 @@ export const Route = createFileRoute("/patterns/charts")({
       title: "Charts",
       description:
         "One form per question. Single measures in blue, categories in the order beside health, states in health colours.",
+      pattern: "charts",
     },
   },
   component: PatternsChartsPage,

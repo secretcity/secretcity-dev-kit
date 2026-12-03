@@ -7,6 +7,7 @@ export const Route = createFileRoute("/patterns/")({
       title: "Overview",
       description:
         "Everything at a glance: what needs you, the overall state, six figures, the map, then the groups. Detail is one click or one hover away. The data is a neutral sample.",
+      pattern: "overview",
     },
   },
   component: PatternsOverviewPage,
