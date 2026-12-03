@@ -47,14 +47,10 @@ frame: # optional: the frame's settings (BL-304, BL-505); origins may be empty
   atlasUrl: https://assets.example.com # the asset register: where asset names link to
 alchemy: # optional: bindings whose resource another stack declares (BL-602)
   external:
-    - {
-        binding: CATALOG_DB,
-        owner: "Shared stack (infra/shared)",
-        reason: "The shared stack owns the catalog",
-      }
+    - { binding: CATALOG_DB, owner: shared, reason: "The shared stack owns the catalog" }
 ```
 
-`alchemy.external` is a list of `{ binding, owner, reason? }`. `binding` is the name of a D1, R2, KV or Queue binding written by hand in the Worker's `env` in `alchemy.run.ts` for a resource another stack declares, `owner` names that stack, and `reason` is free text. The catalog validator checks the shape.
+`alchemy.external` is a list of `{ binding, owner, reason? }`. `binding` is the name of a D1, R2, KV or Queue binding in the Worker's `env` in `alchemy.run.ts` that is a ref to a resource another stack declares, written `yield* Cloudflare.D1.Database.ref("Catalog", { stack: "shared" })` (also `R2.Bucket.ref`, `KV.Namespace.ref`, `Queues.Queue.ref`); `owner` is the stack name the ref names, and `reason` is free text. A hand-written `{ type: "d1", ... }` object is not a binding: Alchemy uploads it as JSON text, so the checker refuses neither it nor judges it, and the Worker would get a variable, not the database. A Preview's ref reads its own stage of the other stack (leave out `stage`, or give the Preview's own), never `prod`. The catalog validator checks the shape.
 
 `frame` holds the frame's settings. `assistant.origin` is the one origin the assistant panel frames: the same value reaches `AppFrame` (through `src/frame-settings.ts`, where the field is still called `dockOrigin`) and the Content Security Policy's `frame-src`, so the panel can only frame what the policy allows. `assistant.enabled`, when set, locks the panel on or off and becomes `ASSISTANT_ENABLED_IN_CODE` in `src/assistant-setting.ts`. The older `frame.dockOrigin` is still read in place of `frame.assistant`, never beside it. `atlasUrl` is where `AssetRef` links an asset's name. Both are empty until those services are deployed; the catalog validator checks the shape. In the kit `vp run frame:generate` writes the two files (`src/frame-settings.ts` and the `frame-src` in `public/_headers`); it is kit tooling and is not vendored, so an app in a monorepo edits the two files by hand and `baseline-check` holds them to `service.yaml`.
 
@@ -151,12 +147,12 @@ The detailed spec is [`design-system.md`](design-system.md); Kumo overrides are 
 
 Alchemy is the single source of truth for every Cloudflare resource in its scope ([`architecture.md`](architecture.md#who-owns-what) has the owner matrix). The stack also declares the Worker itself with `Cloudflare.Website.Vite`, so what it creates is what the Worker binds.
 
-| Id     | Rule                                                                                                                                                                                                               |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| BL-601 | The app has `alchemy.run.ts` whose stack name is `service.yaml` `id` and whose stage is fixed in its scripts (`prod`); a headless service has one too, since the stack declares its Worker                         |
-| BL-602 | Every D1, R2, KV and Queue the Worker binds is constructed in the stack (`alchemy.run.ts`, or `infra/app.ts` for the app's own), or written by hand and listed in `service.yaml` `alchemy.external` with its owner |
-| BL-603 | No resource id is written into the repository: no `deployment.json`, no id in `alchemy.run.ts` or `infra/app.ts`, no placeholder id; Alchemy keeps the ids                                                         |
-| BL-604 | Alchemy and Effect versions come from the workspace catalog at the baseline's pins                                                                                                                                 |
+| Id     | Rule                                                                                                                                                                                                                                                                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| BL-601 | The app has `alchemy.run.ts` whose stack name is `service.yaml` `id` and whose stage is fixed in its scripts (`prod`); a headless service has one too, since the stack declares its Worker                                                                                           |
+| BL-602 | Every D1, R2, KV and Queue the Worker binds is constructed in the stack (`alchemy.run.ts`, or `infra/app.ts` for the app's own), or a ref (`Resource.ref(id, { stack })`) to a resource another stack owns, listed in `service.yaml` `alchemy.external` with that stack as its owner |
+| BL-603 | No resource id is written into the repository: no `deployment.json`, no id in `alchemy.run.ts` or `infra/app.ts`, no placeholder id; Alchemy keeps the ids                                                                                                                           |
+| BL-604 | Alchemy and Effect versions come from the workspace catalog at the baseline's pins                                                                                                                                                                                                   |
 
 ## 7. Delivery (Alchemy, Previews, verification)
 

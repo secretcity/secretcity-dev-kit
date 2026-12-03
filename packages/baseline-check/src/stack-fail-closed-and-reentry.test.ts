@@ -98,18 +98,18 @@ describe("constructing a resource without the recorded constructor call", () => 
     );
   });
 
-  test("Object.create of a bucket, bound, is judged", () => {
+  test("Object.create of a bucket, bound, is refused naming the binding", () => {
     const project = withWebBinding(
       '        CACHE: Object.create(Cloudflare.R2.Bucket("Cache", { name: "demo-app-cache" })),',
     );
-    expect(errorsOf(project, "BL-704").join("\n")).toContain("demo-app-cache");
+    refusedNaming(project, "CACHE");
   });
 
-  test("Object.create of a bucket's stand-in prototype, bound, is judged", () => {
+  test("Object.create of a bucket's stand-in prototype, bound, is refused naming the binding", () => {
     const project = withWebBinding(
       '        CACHE: Object.create(Cloudflare.R2.Bucket("Cache", { name: "demo-app-other" }).standIn, { name: { value: "demo-app-cache", enumerable: true } }),',
     );
-    expect(errorsOf(project, "BL-704").join("\n")).toContain("demo-app-cache");
+    refusedNaming(project, "CACHE");
   });
 
   test("the module namespace reached through import() inside the program is the recorder", () => {
@@ -166,52 +166,47 @@ describe("families and kinds the recorder does not know fail closed with a BL-70
   });
 });
 
-describe("hand-written values in env the recorder passes as external", () => {
-  // Real Alchemy classifies a binding by its `Type` (isResourceOfType) or, for a Durable Object,
-  // by `kind: "Cloudflare.DurableObject"`; a `type` field is only the checker's own convention.
-  test("an object with an unknown `type` is refused, not dropped", () => {
-    refusedNaming(
-      withWebBinding('        PIPE: { type: "pipeline", name: "demo-app-pipe" },'),
-      "PIPE",
-    );
-  });
-
-  test("a production D1 by id dressed with an unknown `type` (real Alchemy binds it by `Type`) is refused", () => {
-    refusedNaming(
-      withWebBinding(
-        '        PRODDB: { type: "note", Type: "Cloudflare.D1Database", databaseId: "11111111-2222-3333-4444-555555555555" },',
-      ),
-      "PRODDB",
-    );
-  });
-
-  test("a production Durable Object (real Alchemy reads kind and scriptName) dressed with a `type` is refused or judged", () => {
+describe("what an env value may be: a stand-in or plain data", () => {
+  // Real Alchemy classifies a binding by its `Type` (isResourceOfType) or, for a Durable Object, by
+  // `kind: "Cloudflare.DurableObject"`. A `type` field means nothing to it: such an object is
+  // uploaded as a JSON text binding, so the checker records it as text and judges nothing about it.
+  test("an object with a `type` is plain data, recorded as text and not judged as a resource", () => {
     const project = withWebBinding(
-      '        ROOM2: { type: "durable-object-class", kind: "Cloudflare.DurableObject", className: "RoomDO", scriptName: "demo-app" },',
+      '        PIPE: { type: "d1", name: "demo-app-users-production", id: "11111111-2222-3333-4444-555555555555" },',
     );
-    const messages = [...errorsOf(project, "BL-701"), ...errorsOf(project, "BL-707")].join("\n");
-    expect(messages, describeAll(project).join("\n")).toContain("ROOM2");
+    expect(describeAll(project)).toEqual([]);
   });
 
-  test('an upper-case lookalike `type: "D1"` naming production\'s database is refused or judged', () => {
-    const project = withWebBinding(
-      '        OLD: { type: "D1", name: "demo-app-users-production", id: "11111111-2222-3333-4444-555555555555" },',
-    );
-    const messages = [
-      ...errorsOf(project, "BL-701"),
-      ...errorsOf(project, "BL-704"),
-      ...errorsOf(project, "BL-602"),
-    ].join("\n");
-    expect(messages, describeAll(project).join("\n")).toMatch(/OLD|demo-app-users-production/);
-  });
-
-  test("control: a plain object with a real Alchemy `Type` and no `type` is refused", () => {
+  test("an object with a real Alchemy `Type` marker is refused naming the binding", () => {
     refusedNaming(
       withWebBinding(
         '        PRODDB: { Type: "Cloudflare.D1Database", databaseId: "11111111-2222-3333-4444-555555555555" },',
       ),
       "PRODDB",
     );
+  });
+
+  test("an object with a `kind` Durable Object marker is refused naming the binding", () => {
+    refusedNaming(
+      withWebBinding(
+        '        ROOM2: { kind: "Cloudflare.DurableObject", className: "RoomDO", scriptName: "demo-app" },',
+      ),
+      "ROOM2",
+    );
+  });
+
+  test("a marker nested deeper in plain data is refused naming the binding", () => {
+    refusedNaming(
+      withWebBinding('        CFG: { list: [{ inner: { Type: "Cloudflare.D1Database" } }] },'),
+      "CFG",
+    );
+  });
+
+  test("an array, an object, text, a number, a boolean and null are plain data", () => {
+    const project = withWebBinding(
+      '        A: [1, "two", { three: [true, null] }],\n        B: { nested: { ok: 1 } },\n        C: 3.5,\n        D: null,',
+    );
+    expect(describeAll(project)).toEqual([]);
   });
 
   test("control: an Effect that yields a bucket is refused", () => {
@@ -292,7 +287,7 @@ describe("Workers reached through env, counted once per declaration", () => {
 describe("BL-707 against every Worker's production name", () => {
   test("a Worker that exists only in production, its namespace bound by a Preview", () => {
     const project = withWebBinding(
-      '        JOB: { type: "durable-object", worker: "demo-app-cron", exportName: "CronDO" },',
+      '        JOB: Cloudflare.DurableObject("CronDO", { scriptName: "demo-app-cron" }),',
       '    if (!preview) yield* Cloudflare.Worker("Cron", { name: "demo-app-cron", main: "worker/index.ts", env: {} });',
     );
     expect(errorsOf(project, "BL-707").join("\n")).toContain("JOB");
@@ -301,7 +296,7 @@ describe("BL-707 against every Worker's production name", () => {
   test("a Worker reached only through env in production, its namespace bound by a Preview", () => {
     const project = withWebBinding(
       '        JOBS: Cloudflare.Worker("Jobs", { name: preview ? `${stackName}-jobs-${stack.stage}` : `${stackName}-jobs`, main: "worker/index.ts", env: {} }),\n' +
-        '        JOB: { type: "durable-object", worker: "demo-app-jobs", exportName: "JobDO" },',
+        '        JOB: Cloudflare.DurableObject("JobDO", { scriptName: "demo-app-jobs" }),',
     );
     expect(errorsOf(project, "BL-707").join("\n")).toContain("JOB");
   });
@@ -384,7 +379,7 @@ describe("BL-205, BL-502 and BL-503 are quiet only when the evaluation is refuse
   });
 
   test("a stack the evaluator refuses still fails the check (BL-701 is an error)", () => {
-    const project = withWebBinding("        PIPE: [1, 2, 3],");
+    const project = withWebBinding("        PIPE: () => 1,");
     expect(errorsOf(project, "BL-701").length).toBeGreaterThan(0);
   });
 });

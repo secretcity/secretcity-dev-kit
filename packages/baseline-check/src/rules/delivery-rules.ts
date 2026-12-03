@@ -394,6 +394,31 @@ const previewIsolated: StaticRule = {
             : [],
         ),
       ];
+      // A ref to another stack's resource names the stage it reads; a Preview must read its own stage
+      // there, never production's (`ref(id, { stack, stage: "prod" })`). With no stage, Alchemy reads
+      // the current one.
+      for (const worker of workersOf(stageScope)) {
+        const refs = [
+          ...listOf(worker.d1_databases),
+          ...listOf(worker.r2_buckets),
+          ...listOf(worker.kv_namespaces),
+          ...listOf(recordOf(worker.queues)?.producers),
+        ].filter((entry) => entry.external === true);
+        for (const entry of refs) {
+          if (typeof entry.stage === "string" && !carriesStage(entry.stage, stage)) {
+            found.push(
+              finding(
+                "BL-704",
+                "error",
+                config.path,
+                `A Preview stage "${stage}" binds ${String(entry.binding)}, a ref to stack "${String(entry.owner)}" at stage "${entry.stage}", not its own stage.`,
+                "Leave out the ref's stage, or give it the Preview's own stage, so a Preview never reads another stack's production resource.",
+                lineOfMatch(text, new RegExp(`\\b${String(entry.binding)}\\b`)),
+              ),
+            );
+          }
+        }
+      }
       const reported = new Set<string>();
       for (const { what, name } of named) {
         // The same resource can appear once declared and once bound.

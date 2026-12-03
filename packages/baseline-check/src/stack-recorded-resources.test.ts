@@ -162,11 +162,11 @@ describe("an extra Worker and Web's D1", () => {
     expect(errorsOf(project, "BL-704").join("\n")).toContain("demo-app-users-production");
   });
 
-  test("an extra Worker binding production's D1 as an external binding in a Preview is an error", () => {
+  test("an extra Worker reading production's stage of another stack's D1 through a ref in a Preview is an error", () => {
     const project = beforeWebReturns(
-      `    yield* Cloudflare.Worker("Jobs", { ${STAGED_JOBS_NAME}, main: "worker/index.ts", env: { DB: { type: "d1", name: "demo-app-users-production", id: "11111111-2222-3333-4444-555555555555" } } });`,
+      `    yield* Cloudflare.Worker("Jobs", { ${STAGED_JOBS_NAME}, main: "worker/index.ts", env: { DB: yield* Cloudflare.D1.Database.ref("Users", { stack: "other", stage: "prod" }) } });`,
     );
-    expect(errorsOf(project, "BL-704").join("\n")).toContain("demo-app-users-production");
+    expect(errorsOf(project, "BL-704").join("\n")).toContain('stack "other" at stage "prod"');
   });
 });
 
@@ -177,14 +177,14 @@ describe("Durable Objects hosted by an extra Worker (BL-707)", () => {
     const project = beforeWebReturns(jobsWorker);
     webBinds(
       project,
-      '        JOB: { type: "durable-object", worker: "demo-app-jobs", exportName: "JobDO" },',
+      '        JOB: Cloudflare.DurableObject("JobDO", { scriptName: "demo-app-jobs" }),',
     );
     expect(errorsOf(project, "BL-707").join("\n")).toContain("JOB");
   });
 
   test("the extra Worker binding its own production namespace in a Preview is an error", () => {
     const project = beforeWebReturns(
-      `    yield* Cloudflare.Worker("Jobs", { ${STAGED_JOBS_NAME}, main: "worker/index.ts", env: { JOB: { type: "durable-object", worker: "demo-app-jobs", exportName: "JobDO" } } });`,
+      `    yield* Cloudflare.Worker("Jobs", { ${STAGED_JOBS_NAME}, main: "worker/index.ts", env: { JOB: Cloudflare.DurableObject("JobDO", { scriptName: "demo-app-jobs" }) } });`,
     );
     expect(errorsOf(project, "BL-707").join("\n")).toContain("JOB");
   });
@@ -193,7 +193,7 @@ describe("Durable Objects hosted by an extra Worker (BL-707)", () => {
     const project = beforeWebReturns(jobsWorker);
     webBinds(
       project,
-      '        JOB: { type: "durable-object", worker: preview ? `${stackName}-jobs-${stack.stage}` : `${stackName}-jobs`, exportName: "JobDO" },',
+      '        JOB: Cloudflare.DurableObject("JobDO", { scriptName: preview ? `${stackName}-jobs-${stack.stage}` : `${stackName}-jobs` }),',
     );
     expect(errorsOf(project, "BL-707")).toEqual([]);
   });
@@ -219,20 +219,22 @@ describe("the evaluator fails closed on what it cannot classify", () => {
   test("a bound resource of a kind it does not know is a BL-701 error that names it", () => {
     fixture = createFixtureProject("passing-web");
     webBinds(fixture, '        MYSTERY: Cloudflare.D1.Mystery("Odd", { name: "demo-app-odd" }),');
-    expect(errorsOf(fixture, "BL-701").join("\n")).toMatch(/MYSTERY is D1\.Mystery "Odd"/);
+    expect(errorsOf(fixture, "BL-701").join("\n")).toMatch(
+      /Cloudflare\.D1\.Mystery is not modelled/,
+    );
   });
 
-  test("a bound value that is not a stand-in, a text value or a hand-written binding is a BL-701 error", () => {
+  test("a bound value that is neither a stand-in nor plain data is a BL-701 error that names the binding", () => {
     fixture = createFixtureProject("passing-web");
-    webBinds(fixture, "        ODD: { nothing: true },");
+    webBinds(fixture, "        ODD: () => 1,");
     expect(errorsOf(fixture, "BL-701").join("\n")).toMatch(
-      /ODD is a value the checker cannot classify/,
+      /binding ODD is a function, not plain data/,
     );
   });
 
   test("a refused evaluation does not also print the errors that only follow from it", () => {
     fixture = createFixtureProject("passing-web");
-    webBinds(fixture, "        ODD: { nothing: true },");
+    webBinds(fixture, "        ODD: () => 1,");
     const ids = findingsOf(fixture).map((f) => f.ruleId);
     expect(ids).toContain("BL-701");
     expect(ids).not.toContain("BL-502");

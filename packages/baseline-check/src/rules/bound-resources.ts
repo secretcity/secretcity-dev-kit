@@ -7,11 +7,16 @@ export interface BoundResource {
   readonly binding: string | undefined;
   /** The resource's own name; KV namespaces are bound by id, so they have none. */
   readonly name: string | undefined;
-  /** True when the binding is written by hand for a resource the stack does not construct. */
+  /** True when the binding is a ref (`Resource.ref`) to a resource another stack owns. */
   readonly handWritten: boolean;
+  /** The stack a ref names as the owner (`{ stack }`), when it is a ref. */
+  readonly owner: string | undefined;
 }
 
-/** One `alchemy.external` entry of service.yaml: a binding whose resource another stack declares. */
+/**
+ * One `alchemy.external` entry of service.yaml: a binding whose resource another stack declares.
+ * `owner` is the stack name the ref names (`Resource.ref(id, { stack })`).
+ */
 export interface ExternalBinding {
   readonly binding: string;
   readonly owner: string;
@@ -41,6 +46,7 @@ export function listBoundResources(project: BaselineProject): readonly BoundReso
         binding: stringOf(entry?.binding),
         name: stringOf(entry?.database_name),
         handWritten: entry?.external === true,
+        owner: stringOf(entry?.owner),
       });
     }
     for (const bucket of Array.isArray(scope.r2_buckets) ? scope.r2_buckets : []) {
@@ -50,6 +56,7 @@ export function listBoundResources(project: BaselineProject): readonly BoundReso
         binding: stringOf(entry?.binding),
         name: stringOf(entry?.bucket_name),
         handWritten: entry?.external === true,
+        owner: stringOf(entry?.owner),
       });
     }
     for (const namespace of Array.isArray(scope.kv_namespaces) ? scope.kv_namespaces : []) {
@@ -58,6 +65,7 @@ export function listBoundResources(project: BaselineProject): readonly BoundReso
         binding: stringOf(recordOf(namespace)?.binding),
         name: undefined,
         handWritten: recordOf(namespace)?.external === true,
+        owner: stringOf(recordOf(namespace)?.owner),
       });
     }
     const producers = recordOf(scope.queues)?.producers;
@@ -68,6 +76,7 @@ export function listBoundResources(project: BaselineProject): readonly BoundReso
         binding: stringOf(entry?.binding),
         name: stringOf(entry?.queue),
         handWritten: entry?.external === true,
+        owner: stringOf(entry?.owner),
       });
     }
   };
@@ -80,6 +89,7 @@ export function listBoundResources(project: BaselineProject): readonly BoundReso
         (other) =>
           other.kind === resource.kind &&
           other.binding === resource.binding &&
+          other.owner === resource.owner &&
           other.name === resource.name,
       ) === index,
   );
@@ -112,11 +122,13 @@ export function readExternalBindings(project: BaselineProject): {
   return { entries, malformed };
 }
 
-/** True when a resource's binding is listed in service.yaml `alchemy.external`. */
+/** True when a ref's binding is listed in service.yaml `alchemy.external` with the stack it names. */
 export function isExternallyOwned(project: BaselineProject, resource: BoundResource): boolean {
   return (
     resource.binding !== undefined &&
-    readExternalBindings(project).entries.some((entry) => entry.binding === resource.binding)
+    readExternalBindings(project).entries.some(
+      (entry) => entry.binding === resource.binding && entry.owner === resource.owner,
+    )
   );
 }
 

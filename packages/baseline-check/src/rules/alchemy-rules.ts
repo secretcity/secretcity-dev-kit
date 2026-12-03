@@ -100,13 +100,15 @@ const alchemyStack: StaticRule = {
 
 /**
  * BL-602: every bound D1, R2, KV and Queue is constructed by the stack (so Alchemy creates and
- * destroys it with the app) or, when another stack owns it, written by hand and listed in
- * service.yaml `alchemy.external` with its owner.
+ * destroys it with the app) or, when another stack owns it, a ref to it
+ * (`Cloudflare.D1.Database.ref(id, { stack })`) whose binding is listed in service.yaml
+ * `alchemy.external` with that stack as its owner. A hand-written `{ type: "d1" }` object is not a
+ * binding: Alchemy uploads it as JSON text.
  */
 const resourcesDeclared: StaticRule = {
   id: "BL-602",
   title:
-    "Every D1, R2, KV and Queue the Worker binds is constructed in the Alchemy stack (alchemy.run.ts or infra/app.ts) or listed in alchemy.external",
+    "Every D1, R2, KV and Queue the Worker binds is constructed in the Alchemy stack (alchemy.run.ts or infra/app.ts) or a ref listed in alchemy.external",
   check(project) {
     const found = [];
     const external = readExternalBindings(project);
@@ -118,7 +120,7 @@ const resourcesDeclared: StaticRule = {
           "error",
           serviceYamlPath,
           `alchemy.external has ${external.malformed} malformed entr${external.malformed === 1 ? "y" : "ies"}.`,
-          "Write `alchemy.external` as a list of `{ binding, owner, reason? }` with non-empty strings.",
+          "Write `alchemy.external` as a list of `{ binding, owner, reason? }` with non-empty strings; owner is the stack name the ref names.",
         ),
       );
     }
@@ -145,8 +147,8 @@ const resourcesDeclared: StaticRule = {
           "BL-602",
           "error",
           stack.path,
-          `${resource.kind} "${resource.name ?? resource.binding ?? "?"}" is bound by hand but the stack does not construct it and service.yaml does not list it.`,
-          "Construct it in the Alchemy stack (infra/app.ts is the place for your own resources), or, if another stack owns it, list its binding in service.yaml `alchemy.external` with the owner.",
+          `${resource.kind} ${resource.binding ?? "?"} is a ref to a resource that stack "${resource.owner ?? "(none)"}" owns, but service.yaml alchemy.external does not list that binding with that owner.`,
+          "Construct it in the Alchemy stack (infra/app.ts is the place for your own resources), or, if another stack owns it, list its binding in service.yaml `alchemy.external` with the stack the ref names as owner.",
           lineOfMatch(stack.text ?? "", new RegExp(`\\b${resource.binding ?? "?"}\\b`)),
         ),
       );

@@ -48,3 +48,6 @@ opencode.json
 # Build output the Cloudflare Vite plugin still writes (deploy redirect config)
 .wrangler/
 .factory/
+
+# Scratch folders the stack tests make in the repository root and remove again.
+.stack-*/

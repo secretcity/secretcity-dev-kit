@@ -18,9 +18,9 @@ cloudflare:
 alchemy:
   external:
     - binding: CATALOG_DB
-      owner: Pond (infra/pond)
+      owner: pond
       reason: The Pond owns the catalog and lake; this Worker only reads and writes them.
     - binding: LAKE
-      owner: Pond (infra/pond)
+      owner: pond
     - binding: INGEST_QUEUE
-      owner: Pond (infra/pond)
+      owner: pond

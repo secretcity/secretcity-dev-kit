@@ -4,6 +4,11 @@
 // replaced. `effect` resolves to one copy for the stack and the recorders. The app's own
 // `@secretcity/app-worker/sign-in-settings` is wrapped so an app that has not listed anyone in
 // service.yaml yet still evaluates (the stack itself refuses to deploy in that case).
+//
+// This is a guardrail against honest mistakes, not a security boundary: a stack written to deceive
+// the checker can detect that it is being evaluated (the recorders, BASELINE_CHECK_STACK_FILE) and
+// behave differently. The boundaries that hold are the separate Preview account, the Preview-only
+// CI token, and the Preview guard and guarded apply (decisions/0003-alchemy-owns-the-app.md).
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 

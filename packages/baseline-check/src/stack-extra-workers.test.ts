@@ -156,7 +156,7 @@ describe("an extra Worker's bindings are judged under BL-707 and BL-709 too", ()
     fixture.replaceInFile(
       "alchemy.run.ts",
       "    return {\n      name: preview",
-      jobs('ROOM: { type: "durable-object", worker: "demo-app", exportName: "RoomDO" }'),
+      jobs('ROOM: Cloudflare.DurableObject("RoomDO", { scriptName: "demo-app" })'),
     );
     expect(errorsOf(fixture, "BL-707").join("\n")).toContain("ROOM");
   });

@@ -40,7 +40,7 @@ export const web = Cloudflare.Website.Vite(
         APP_ROLES: JSON.stringify({ adminGroups: ["admins"], memberGroups: ["members"] }),
         DB: users,
         // A same-Worker Durable Object class: declared here, so a Preview gets its own namespace.
-        ROOM: { type: "durable-object-class", exportName: "RoomDO" },
+        ROOM: Cloudflare.DurableObject("RoomDO"),
       },
     };
   }),

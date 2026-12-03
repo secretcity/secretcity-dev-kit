@@ -206,57 +206,60 @@ export function normaliseStackWorker(
   for (const [binding, value] of Object.entries(env)) {
     const entry = recordOf(value);
     if (entry === undefined) {
-      vars[binding] = binding === "APP_ROLES" ? withoutPlaceholder(value) : value;
+      // Only a text value a test or an older evaluation wrote straight into env.
+      vars[binding] = value;
+      continue;
+    }
+    if (Object.hasOwn(entry, "data")) {
+      // Plain data: text, numbers, booleans, null, arrays and plain objects of these. Never a resource.
+      vars[binding] = binding === "APP_ROLES" ? withoutPlaceholder(entry.data) : entry.data;
       continue;
     }
     const name = typeof entry.name === "string" ? entry.name : undefined;
-    if (entry.external === true) {
-      // Written by hand for a resource another stack owns (service.yaml alchemy.external).
-      switch (entry.type) {
-        case "d1":
-          databases.push({
-            binding,
-            database_name: name,
-            database_id: entry.id,
+    // A ref to a resource another stack owns (`Resource.ref(id, { stack, stage })`): judged against
+    // service.yaml `alchemy.external` (BL-602). It has no name of its own here.
+    const external =
+      entry.ref === true
+        ? {
             external: true,
-          });
-          break;
-        case "r2":
-          buckets.push({ binding, bucket_name: name, external: true });
-          break;
-        case "kv":
-          namespaces.push({ binding, id: entry.id, external: true });
-          break;
-        case "queue":
-          producers.push({ binding, queue: name, external: true });
-          break;
-        case "durable-object":
-          durableObjects.push({ binding, worker: entry.worker, class_name: entry.exportName });
-          break;
-        case "durable-object-class":
-          // A class of this Worker, declared here: the stage creates its own namespace.
-          break;
-        default:
-          throw new Error(
-            `binding ${binding} has a hand-written type of "${String(entry.type)}" that the checker does not know`,
-          );
-      }
-      continue;
-    }
+            owner: typeof entry.stack === "string" ? entry.stack : undefined,
+            stage: typeof entry.stage === "string" ? entry.stage : undefined,
+          }
+        : {};
+    const refId = `ref:${String(entry.stack)}/${String(entry.stage)}/${String(entry.id)}`;
     switch (entry.resource) {
       case "Database":
-        databases.push({ binding, database_name: name, database_id: `database:${name ?? ""}` });
+        databases.push({
+          binding,
+          database_name: name,
+          database_id: entry.ref === true ? refId : `database:${name ?? ""}`,
+          ...external,
+        });
         break;
       case "Bucket":
-        buckets.push({ binding, bucket_name: name });
+        buckets.push({ binding, bucket_name: name, ...external });
         break;
       case "Namespace":
         // Named by title, so a namespace titled for each stage differs between stages and a fixed
         // title is the same namespace in both.
-        namespaces.push({ binding, id: `namespace:${name ?? String(entry.id)}`, title: name });
+        namespaces.push({
+          binding,
+          id: entry.ref === true ? refId : `namespace:${name ?? String(entry.id)}`,
+          title: name,
+          ...external,
+        });
         break;
       case "Queue":
-        producers.push({ binding, queue: name });
+        producers.push({ binding, queue: name, ...external });
+        break;
+      case "DurableObject":
+        // `worker` is the script the class lives in; none means this Worker's own class, which the
+        // stage creates for itself.
+        durableObjects.push({
+          binding,
+          worker: typeof entry.scriptName === "string" ? entry.scriptName : undefined,
+          class_name: typeof entry.className === "string" ? entry.className : undefined,
+        });
         break;
       case "Index":
       case "Connection":
