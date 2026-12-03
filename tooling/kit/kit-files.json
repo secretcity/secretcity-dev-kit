@@ -455,7 +455,7 @@
     "tooling/design-system/package.json": {"sha256":"d4edfa213fd2af27d752a8378b84c61978884713076a34de26109682e3088703"},
     "tooling/design-system/theme.mjs": {"sha256":"9c7843489f09e665d468b9eb803cb26904e5269ab12254c4ce493f3b82a55cf5"},
     "tooling/design-system/theme.test.mjs": {"sha256":"76168894f31836ca3cd192089ca213379fa53305f2ee8b905ced6b02a734fdc5"},
-    "tooling/kit/agents-index-attacks.test.mjs": {"sha256":"e94de7ef74ae5bad577e53fe3751def59ea2beb3c9fb139c0a68b853faac3498"},
+    "tooling/kit/agents-index-attacks.test.mjs": {"sha256":"5efbc8df959496825e38eb241d0475405c869c4f552f084a58a67a86c44417ec"},
     "tooling/kit/agents-index.mjs": {"sha256":"e88534618cd91da7c479e8fa226acce9cf26c43b04727e19c9c6b6a23ccd67be"},
     "tooling/kit/agents-index.test.mjs": {"sha256":"f12a756bdd42afdc860c8f3742916c88aca0c89a04b1657798fcd4ceaae9c6a9"},
     "tooling/kit/check-overlay.mjs": {"sha256":"cc8a9c83057f557433ad9ab8139be77382a337f03a8cdeb6579a4007787ddcad"},

@@ -168,7 +168,7 @@ describe.skipIf(!inKit)("the upstream check still holds the rule block exactly",
   });
 });
 
-describe("the generator never breaks AGENTS.md", () => {
+describe.skipIf(!inKit)("the generator never breaks AGENTS.md", () => {
   const appTree = () => {
     const app = makeApp();
     return app;
