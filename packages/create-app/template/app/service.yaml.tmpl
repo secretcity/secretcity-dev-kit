@@ -41,7 +41,8 @@ access:
 # shared store, the Worker `alchemy-state-store` on workers.dev. `workerName` and `domain` give the
 # app its own store Worker on a hostname of your own. `backend: local` keeps the state in the
 # ignored `.alchemy/` folder on the machine that deploys, for an account where Access sits in front
-# of every hostname and no store can be reached; every deploy still exports it to R2.
+# of every hostname and no store can be reached; every deploy still exports it to R2. For production
+# only: a Preview (pr-<n>) stage is refused when this is set.
 # alchemy:
 #   stateStore:
 #     backend: local

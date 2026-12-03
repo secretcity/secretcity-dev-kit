@@ -43,6 +43,7 @@ import { makeEngine } from "./infra-engine.mjs";
 import { deriveS3Credentials, makeBucket } from "./r2-s3.mjs";
 import { readRepositoryRecord } from "./repository-record.mjs";
 import {
+  ALCHEMY_PASSED_THROUGH,
   checkStateStore,
   confirmStoreCurrent,
   exportBucketName,
@@ -61,6 +62,8 @@ const readTextFile = (path) => {
     return undefined;
   }
 };
+
+const KEPT_ALCHEMY_VARIABLES = new Set(ALCHEMY_PASSED_THROUGH);
 
 /** Builds the real context for one command. `overrides` is for the tests of this file. */
 export function makeContext({
@@ -139,7 +142,12 @@ export function makeContext({
   // Credentials and the stack's inputs reach Alchemy in this process's environment only.
   const prepareEnvironment = () => {
     process.env.CI = "true";
-    delete process.env.ALCHEMY_STAGE;
+    // Alchemy reads these in this process, so any left in the shell could move the plan to another
+    // mode, profile or store. The same three survive here as in `alchemyInvocation`.
+    for (const name of Object.keys(process.env)) {
+      if (name.startsWith("ALCHEMY_") && !KEPT_ALCHEMY_VARIABLES.has(name))
+        delete process.env[name];
+    }
     process.env.CLOUDFLARE_API_TOKEN = loaded.token;
     process.env.CLOUDFLARE_ACCOUNT_ID = loaded.accountId;
     // Alchemy and the site build read paths from the folder the stack file is in.

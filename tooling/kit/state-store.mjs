@@ -380,6 +380,13 @@ const STAGE_PATTERN = /^(prod|pr-[1-9][0-9]*)$/;
 const STATE_PATH_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*\/(prod|pr-[1-9][0-9]*)(?:\/output)?$/;
 const LOG_LEVELS = ["error", "warn", "info", "debug"];
 
+/** The only ALCHEMY_* variables a person's shell may hand to an Alchemy child: output and telemetry. */
+export const ALCHEMY_PASSED_THROUGH = Object.freeze([
+  "ALCHEMY_TELEMETRY_DISABLED",
+  "ALCHEMY_NO_TUI",
+  "ALCHEMY_PLAIN",
+]);
+
 const refuse = (message) => new Error(`refusing: ${message}`);
 
 /**
@@ -449,7 +456,7 @@ function requireToken(token, { env, stateStore, stage, now }, why) {
  * - `deploy`: `alchemy deploy --yes`. `--yes` makes Alchemy create or upgrade a store even in CI, so
  *   this needs `storeChecked`, `stateStore` and the account id in `env`.
  * - `dev`: always refused. `alchemy dev` upgrades an outdated store and creates a missing one, CI or
- *   not (alchemy/src/Cli/exec.ts:78), and the kit's local dev is `cf dev` with local state.
+ *   not (alchemy/src/Cli/exec.ts:78), and local dev goes through `localDevInvocation` (local-dev.mjs), which cannot reach the store.
  * - `bootstrap`: `alchemy state bootstrap`, the one command that creates or upgrades the store. It
  *   takes no arguments and refuses when the caller's environment sets `CI`; the child's has none.
  *
@@ -463,9 +470,16 @@ export function alchemyInvocation(
   kind,
   { env = {}, args = [], storeChecked, stateStore, statePath, recursive = false, logLevel } = {},
 ) {
-  const base = { ...env };
-  // ALCHEMY_STAGE is removed from the child's environment: the stage is always passed as --stage.
-  delete base.ALCHEMY_STAGE;
+  // Every ALCHEMY_* variable is removed from the child's environment except the few that only
+  // change how it prints or reports. ALCHEMY_STAGE: the stage is always passed as --stage.
+  // ALCHEMY_DEV: dev mode would give a prod run local state and a local-looking stack
+  // (alchemy.run.ts). ALCHEMY_PROFILE, ALCHEMY_STATE_STORE* and the rest: other credentials, stores
+  // and entrypoints than the ones this invocation names.
+  const base = Object.fromEntries(
+    Object.entries(env).filter(
+      ([name]) => !name.startsWith("ALCHEMY_") || ALCHEMY_PASSED_THROUGH.includes(name),
+    ),
+  );
   const alchemy = (...rest) => ["exec", "alchemy", ...rest];
 
   if (kind === "bootstrap") {
@@ -478,7 +492,7 @@ export function alchemyInvocation(
   }
   if (kind === "dev") {
     throw refuse(
-      "Alchemy dev mode is not supported; `vp run dev` uses `cf dev` with local state. `alchemy dev` would create or upgrade the state store even with CI set.",
+      "Alchemy dev mode is not built here; `vp run dev` builds its own command with `localDevInvocation` (local-dev.mjs). `alchemy dev` through this function would create or upgrade the state store even with CI set.",
     );
   }
   if (!["plan", "read", "deploy"].includes(kind)) {

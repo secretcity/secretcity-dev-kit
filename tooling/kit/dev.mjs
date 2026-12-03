@@ -12,7 +12,14 @@ import { localDevInvocation } from "./local-dev.mjs";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const invocation = localDevInvocation({ env: process.env });
+  let invocation;
+  try {
+    // Arguments are passed so that any are refused, not silently dropped.
+    invocation = localDevInvocation({ env: process.env, args: process.argv.slice(2) });
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exit(2);
+  }
   const result = spawnSync(invocation.command, invocation.args, {
     cwd: root,
     env: invocation.env,

@@ -444,11 +444,11 @@ describe("how Alchemy is started", () => {
     expect(
       deployWith(token, { args: ["--yes"] }).args.filter((arg) => arg === "--yes"),
     ).toHaveLength(1);
-    // dev mode is refused even with a real token: the kit's dev is `cf dev` with local state.
+    // dev mode is refused even with a real token: local dev has its own invocation (local-dev.mjs).
     expect(() =>
       alchemyInvocation("dev", { env: base, stateStore: STORE, storeChecked: token }),
-    ).toThrow(/Alchemy dev mode is not supported; `vp run dev` uses `cf dev` with local state/);
-    expect(() => alchemyInvocation("dev", { env: base })).toThrow(/dev mode is not supported/);
+    ).toThrow(/Alchemy dev mode is not built here; `vp run dev` builds its own command/);
+    expect(() => alchemyInvocation("dev", { env: base })).toThrow(/dev mode is not built here/);
     expect(
       alchemyInvocation("plan", {
         env: base,
@@ -615,5 +615,39 @@ describe("no path other than state:bootstrap can create the store", () => {
     expect(source).not.toMatch(/state-bootstrap/);
     expect(source).toMatch(/process\.env\.CI = "true"/);
     expect(source).not.toMatch(/method:\s*["'](?:POST|PUT|PATCH|DELETE)/i);
+  });
+});
+
+describe("the environment an Alchemy child gets", () => {
+  const shell = {
+    PATH: "/usr/bin",
+    ALCHEMY_DEV: "true",
+    ALCHEMY_STAGE: "local",
+    ALCHEMY_PROFILE: "work",
+    ALCHEMY_STATE_STORE_URL: "https://example.invalid",
+    ALCHEMY_TELEMETRY_DISABLED: "1",
+    ALCHEMY_NO_TUI: "1",
+    ALCHEMY_PLAIN: "1",
+    CLOUDFLARE_ACCOUNT_ID: ACCOUNT,
+  };
+
+  test("plan and state read keep only the output and telemetry ALCHEMY_ variables", () => {
+    const plan = alchemyInvocation("plan", { env: shell });
+    const read = alchemyInvocation("read", { env: shell, statePath: "my-app/prod" });
+    for (const { env } of [plan, read]) {
+      expect(Object.keys(env).filter((name) => name.startsWith("ALCHEMY_"))).toEqual([
+        "ALCHEMY_TELEMETRY_DISABLED",
+        "ALCHEMY_NO_TUI",
+        "ALCHEMY_PLAIN",
+      ]);
+      expect(env.CLOUDFLARE_ACCOUNT_ID).toBe(ACCOUNT);
+    }
+  });
+
+  test("bootstrap gets the same environment", () => {
+    const { env } = alchemyInvocation("bootstrap", { env: shell });
+    expect(env.ALCHEMY_DEV).toBeUndefined();
+    expect(env.ALCHEMY_PROFILE).toBeUndefined();
+    expect(env.ALCHEMY_PLAIN).toBe("1");
   });
 });

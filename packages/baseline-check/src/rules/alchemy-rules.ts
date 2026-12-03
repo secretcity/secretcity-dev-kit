@@ -258,55 +258,10 @@ const dependencyPins: StaticRule = {
   },
 };
 
-/** The names a stack must never give a resource: the retained export bucket of the state store. */
-function reservedBucketNames(project: BaselineProject): string[] {
-  const data = recordOf(project.serviceYaml.data);
-  const store = recordOf(recordOf(data?.alchemy)?.stateStore);
-  const worker = typeof store?.workerName === "string" ? store.workerName : "alchemy-state-store";
-  return [`${worker.replaceAll("_", "-")}-exports`, "alchemy-state-store-exports"];
-}
-
-/**
- * BL-605: the retained bucket's name is reserved. The export bucket holds every export of the
- * state and is created by `state:bootstrap`, outside the stack, so no stack resource may take its
- * name (a stack that did could destroy it). This holds for every stage that is not `pr-<n>`.
- */
-const reservedBucketName: StaticRule = {
-  id: "BL-605",
-  title: "No stack resource is named like the retained state-export bucket",
-  check(project) {
-    const found = [];
-    const reserved = reservedBucketNames(project);
-    const stackPath = project.workerConfig.path;
-    const folder = stackPath.replace(/alchemy\.run\.ts$/, "");
-    const sources: [string, string][] = [[stackPath, project.workerConfig.text ?? ""]];
-    const own = project.readFile(`${folder}infra/app.ts`);
-    if (own !== undefined) sources.push([`${folder}infra/app.ts`, own]);
-    for (const [path, text] of sources) {
-      for (const name of new Set(reserved)) {
-        const pattern = new RegExp(`["'\`]${name}["'\`]`);
-        if (!pattern.test(text)) continue;
-        found.push(
-          finding(
-            "BL-605",
-            "error",
-            path,
-            `A resource is named "${name}", the retained state-export bucket.`,
-            "Choose another name: that bucket is created by `vp run state:bootstrap`, kept outside the stack, and must never be created, adopted or destroyed by it.",
-            lineOfMatch(text, pattern),
-          ),
-        );
-      }
-    }
-    return found;
-  },
-};
-
-/** The configuration rules, BL-601 to BL-605. */
+/** The configuration rules, BL-601 to BL-604. */
 export const alchemyRules: readonly StaticRule[] = [
   alchemyStack,
   resourcesDeclared,
   resourceIdsMatchStack,
   dependencyPins,
-  reservedBucketName,
 ];

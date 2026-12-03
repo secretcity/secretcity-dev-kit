@@ -12,6 +12,8 @@ import {
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import { parseDocument } from "yaml";
+// The mode and stage Alchemy was started with, read before infra/app.ts (the next import) runs.
+import { loadedMode, requireUnchangedMode } from "@secretcity/app-worker/stack-mode";
 import appInfra from "./infra/app.ts";
 import {
   appEnvironmentFor,
@@ -83,9 +85,18 @@ function readStackSettings(): {
 /**
  * True under `alchemy dev` (`vp run dev`), which sets ALCHEMY_DEV for the process that loads this
  * stack. Dev uses Alchemy's local state under `.alchemy/` and local emulation of every resource,
- * so it never reads or creates the account's state store (docs/state.md).
+ * so it never reads or creates the account's state store (docs/state.md). Read from the snapshot
+ * taken before infra/app.ts ran; the program refuses to run if the environment or the command line
+ * has changed since, and `stageKind` refuses dev mode with any stage but `local`. So neither a
+ * shell variable nor app code can give a `prod` or `pr-<n>` run local state.
  */
-const isLocalDev = process.env.ALCHEMY_DEV === "true";
+const isLocalDev = loadedMode.isLocalDev;
+
+/** Throws (as a defect) when something changed the mode or the command line during load. */
+const requireSameMode = Effect.try({
+  try: () => requireUnchangedMode(),
+  catch: (error) => new Error(`alchemy.run.ts: ${(error as Error).message}`),
+}).pipe(Effect.orDie);
 
 /** `github:<repository id>#<n>` or `gitlab:<project id>!<iid>`: who owns a Preview stage. */
 const PREVIEW_OWNER_MARKER =
@@ -128,6 +139,7 @@ const KIT_BINDINGS = [
 export const web = Cloudflare.Website.Vite(
   "Web",
   Effect.gen(function* () {
+    yield* requireSameMode;
     const stack = yield* Alchemy.Stack;
     const stage = stack.stage;
     const kind = yield* Effect.try({
@@ -264,9 +276,11 @@ export const web = Cloudflare.Website.Vite(
         LOCAL_USER_EMAIL: "",
         LOCAL_USER_GROUPS: "",
         // Preview stages only: the verifier's Access service token client id (docs/delivery.md);
-        // empty keeps the Preview agent off. Never bound in production (BL-704).
-        PREVIEW_AGENT_CLIENT_ID: agentClientId,
-        PREVIEW_AGENT_ROLE: "member",
+        // empty keeps the Preview agent off. Production and local runs bind no PREVIEW_* value at
+        // all (BL-708).
+        ...(preview
+          ? { PREVIEW_AGENT_CLIENT_ID: agentClientId, PREVIEW_AGENT_ROLE: "member" }
+          : {}),
         DB: users,
       },
     };
@@ -287,8 +301,9 @@ export default Alchemy.Stack(
     providers: Cloudflare.providers(),
     // Under `alchemy dev` state is local, so dev never reaches the account's state store. Elsewhere
     // `backend: local` keeps state in `.alchemy/state` on the machine that deploys, for an account
-    // where no store hostname can be reached without an Access sign-in (docs/state.md). A Preview
-    // stage always uses the account's default store, whatever service.yaml says for production.
+    // where no store hostname can be reached without an Access sign-in (docs/state.md). That is for
+    // production only: a Preview stage runs on a CI runner whose local state is thrown away, so the
+    // program below refuses a Preview when service.yaml says `backend: local`.
     state:
       isLocalDev || stateStore.backend === "local"
         ? Alchemy.localState()
@@ -298,8 +313,16 @@ export default Alchemy.Stack(
           }),
   },
   Effect.gen(function* () {
+    yield* requireSameMode;
     const stack = yield* Alchemy.Stack;
     const preview = isPreviewStage(stack.stage);
+    if (preview && !isLocalDev && stateStore.backend === "local") {
+      return yield* Effect.die(
+        new Error(
+          "alchemy.run.ts: a Preview stage (pr-<n>) needs the account's state store; service.yaml alchemy.stateStore.backend is local, which a CI runner throws away after the job.",
+        ),
+      );
+    }
     const owner = yield* plainEnvironment("KIT_PREVIEW_OWNER");
     if (owner !== "" && (!preview || !PREVIEW_OWNER_MARKER.test(owner))) {
       return yield* Effect.die(
