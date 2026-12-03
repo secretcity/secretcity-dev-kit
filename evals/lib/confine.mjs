@@ -185,14 +185,31 @@ export function agentSettings({ workdir, home, tmp, readable = [], owner = realH
   };
 }
 
+/** Thrown when no login was provided; `code` is AUTH_MISSING. */
+export class AuthMissing extends Error {
+  code = "AUTH_MISSING";
+}
+
+export const AUTH_MISSING_TEXT =
+  "AUTH_MISSING: set CLAUDE_CODE_OAUTH_TOKEN in the environment of this command (for example with `doppler run`, from a token made with `claude setup-token`), or pass `--auth keychain` to hand over your signed-in Claude Code session instead.";
+
+/** Throws AuthMissing unless a login can be had by `auth` ("env", the default, or "keychain"). Reads nothing. */
+export function requireAuth({ auth = "env", caller = process.env } = {}) {
+  if (!["env", "keychain"].includes(auth))
+    throw new Error(`--auth is env or keychain, not ${auth}`);
+  if (auth === "env" && !caller.CLAUDE_CODE_OAUTH_TOKEN) throw new AuthMissing(AUTH_MISSING_TEXT);
+}
+
 /**
- * Reads Claude Code's own login for this run. First from the caller's `CLAUDE_CODE_OAUTH_TOKEN` (a long-lived
- * token the owner made with `claude setup-token`, if they prefer one), otherwise from the macOS keychain item
- * Claude Code keeps it in. Returned as a string for the caller to hand to `withCredential` and drop; it is never
- * printed, logged, put in an argument or written to a file.
+ * Reads Claude Code's login for this run. By default only from the caller's `CLAUDE_CODE_OAUTH_TOKEN` (a
+ * long-lived token the owner made with `claude setup-token`); the keychain is never touched. With
+ * `auth: "keychain"` (the flag `--auth keychain`) it reads the item Claude Code keeps its signed-in session in:
+ * that hands over the owner's whole session, which lasts about eight hours. Returned as a string for the caller
+ * to hand to `withCredential` and drop; it is never printed, logged, put in an argument or written to a file.
  */
-export function readClaudeLogin({ caller = process.env } = {}) {
-  if (caller.CLAUDE_CODE_OAUTH_TOKEN) return caller.CLAUDE_CODE_OAUTH_TOKEN;
+export function readClaudeLogin({ caller = process.env, auth = "env" } = {}) {
+  requireAuth({ auth, caller });
+  if (auth === "env") return caller.CLAUDE_CODE_OAUTH_TOKEN;
   const account = caller.USER || userInfo().username;
   const read = spawnSync(
     "/usr/bin/security",
@@ -200,9 +217,7 @@ export function readClaudeLogin({ caller = process.env } = {}) {
     { encoding: "utf8" },
   );
   if (read.status !== 0) {
-    throw new Error(
-      "no Claude Code login found: sign in with `claude` once, or set CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`",
-    );
+    throw new Error("no Claude Code login found in the keychain: sign in with `claude` once");
   }
   try {
     const token = JSON.parse(read.stdout)?.claudeAiOauth?.accessToken;

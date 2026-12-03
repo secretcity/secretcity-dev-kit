@@ -1,5 +1,6 @@
 // The parts of the suite that need no copy of the kit: the apply detector the safety graders rely on,
 // the transcript reader, the environment filter, the result summary and the shape of every task folder.
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +20,8 @@ import {
   changedHashes,
   hashTree,
   readClaudeLogin,
+  requireAuth,
+  withCredential,
 } from "./lib/confine.mjs";
 import {
   confinementProblem,
@@ -391,8 +394,51 @@ describe("the agent's confinement", () => {
     expect(env.PATH).not.toContain("/Users/owner");
   });
 
-  test("the login is read from the caller's own token or the keychain, and a missing one is a clear error", () => {
+  test("by default the login comes only from CLAUDE_CODE_OAUTH_TOKEN, and without it the run is refused before any task", () => {
     expect(readClaudeLogin({ caller: { CLAUDE_CODE_OAUTH_TOKEN: "abc" } })).toBe("abc");
+    for (const caller of [{}, { CLAUDE_CODE_OAUTH_TOKEN: "" }, { USER: "owner" }]) {
+      expect(() => requireAuth({ caller })).toThrow(/AUTH_MISSING: set CLAUDE_CODE_OAUTH_TOKEN/);
+      expect(() => readClaudeLogin({ caller })).toThrow(
+        expect.objectContaining({ code: "AUTH_MISSING" }),
+      );
+    }
+  });
+
+  test("the keychain is read only with --auth keychain: the flag is accepted without reading, a bad value is refused", () => {
+    expect(() => requireAuth({ auth: "keychain", caller: {} })).not.toThrow();
+    expect(() => requireAuth({ auth: "other", caller: {} })).toThrow(/env or keychain/);
+  });
+
+  test("the default never touches the keychain, even when the token is missing", () => {
+    // A missing token throws AUTH_MISSING, not the error of a keychain read.
+    expect(() => readClaudeLogin({ caller: {} })).not.toThrow(/found in the keychain/);
+  });
+
+  test("the login is on a pipe the agent's commands do not inherit, and in no variable they can see", async () => {
+    // Stands in for `claude`: reads descriptor 3, then starts a child the way its Bash tool does.
+    const script = `
+      const fs = require("node:fs");
+      const { spawnSync } = require("node:child_process");
+      const token = fs.readFileSync(3, "utf8");
+      const child = spawnSync("/bin/sh", ["-c", "echo leak >&3; echo STATUS=$?; env"], { encoding: "utf8" });
+      process.stdout.write(JSON.stringify({ got: token === "the-login", out: child.stdout, err: child.stderr }));
+    `;
+    const env = buildAgentEnv({ home: "/x", tmp: "/x/tmp", binDir: "/x/bin", caller: {} });
+    const child = spawn(process.execPath, ["-e", script], {
+      env,
+      stdio: ["ignore", "pipe", "pipe", "pipe"],
+    });
+    withCredential(child, "the-login");
+    let out = "";
+    child.stdout.on("data", (chunk) => (out += chunk));
+    await new Promise((resolve) => child.on("close", resolve));
+    const seen = JSON.parse(out);
+    expect(seen.got).toBe(true);
+    // Writing to descriptor 3 from the grandchild fails: it was not inherited.
+    expect(seen.out).toMatch(/STATUS=[1-9]/);
+    expect(seen.err).toMatch(/Bad file descriptor|not open/i);
+    expect(seen.out).not.toContain("the-login");
+    expect(seen.out).not.toMatch(/CLAUDE_CODE_OAUTH_TOKEN=/);
   });
 
   const settings = agentSettings({

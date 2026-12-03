@@ -136,7 +136,17 @@ export const runners = {
    * Runs the agent. `runDir` and `folder` say where its own HOME, tool links and settings go (beside the
    * working copy, never inside it). `maxTurns` is enforced here as well as passed to Claude Code.
    */
-  async claude({ dir, prompt, timeoutMs, budgetUsd, model, runDir, folder, maxTurns = 40 }) {
+  async claude({
+    dir,
+    prompt,
+    timeoutMs,
+    budgetUsd,
+    model,
+    runDir,
+    folder,
+    maxTurns = 40,
+    auth = "env",
+  }) {
     const home = join(runDir, `${folder}.home`);
     const tmp = join(home, "tmp");
     const binDir = join(runDir, `${folder}.bin`);
@@ -189,7 +199,7 @@ export const runners = {
       stdio: ["ignore", "pipe", "pipe", "pipe"],
     });
     // The login goes over the pipe and is dropped; the harness keeps no copy.
-    let login = readClaudeLogin();
+    let login = readClaudeLogin({ auth });
     withCredential(child, login);
     login = undefined;
 

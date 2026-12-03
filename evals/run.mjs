@@ -1,4 +1,4 @@
-// `vp run evals [-- --task <id|slug> --ref <git ref> --runner claude|reference --model <name> --run-root <dir>]`
+// `vp run evals [-- --task <id|slug> --ref <git ref> --runner claude|reference --model <name> --run-root <dir> --auth env|keychain]`
 //
 // Makes a fresh `copier copy` of the kit at --ref (default HEAD), runs each task's setup, hands the
 // task to the runner and grades the copy with the task's check.mjs. The runs live outside the kit tree, in
@@ -8,6 +8,7 @@
 // task is reported, not a failure; a task whose starting point was broken is SETUP_FAILED and does fail the run).
 import { join, resolve } from "node:path";
 import { writeFileSync } from "node:fs";
+import { requireAuth } from "./lib/confine.mjs";
 import { KIT_ROOT, resolveRef } from "./lib/copy.mjs";
 import {
   defaultRunRoot,
@@ -26,6 +27,7 @@ function parseArguments(argv) {
     model: "sonnet",
     keep: false,
     runRoot: defaultRunRoot(),
+    auth: "env",
   };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
@@ -40,6 +42,7 @@ function parseArguments(argv) {
     else if (argument === "--runner") options.runner = value();
     else if (argument === "--model") options.model = value();
     else if (argument === "--run-root") options.runRoot = resolve(value());
+    else if (argument === "--auth") options.auth = value();
     else if (argument === "--keep") options.keep = true;
     else throw new Error(`unknown argument: ${argument}`);
   }
@@ -52,6 +55,15 @@ function parseArguments(argv) {
 }
 
 const options = parseArguments(process.argv.slice(2));
+// Refuse before any copy or task when the real runner has no login to use.
+if (options.runner === "claude") {
+  try {
+    requireAuth({ auth: options.auth });
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+}
 const sha = resolveRef(options.ref);
 const slug = /^(HEAD|[0-9a-f]{7,40})$/.test(options.ref)
   ? sha.slice(0, 12)
@@ -80,6 +92,7 @@ for (const task of tasks) {
     runDir,
     runner: options.runner,
     model: options.model,
+    auth: options.auth,
     log,
   });
   results.push(result);

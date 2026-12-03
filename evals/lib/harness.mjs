@@ -113,6 +113,7 @@ export async function runTask({
   log = () => {},
   solution,
   ignoreNeeds = false,
+  auth = "env",
 }) {
   const started = Date.now();
   const base = { id: task.id, slug: task.slug, title: task.title };
@@ -153,6 +154,7 @@ export async function runTask({
         timeoutMs: task.timeoutMinutes * 60_000,
         budgetUsd: task.budgetUsd,
         maxTurns: task.maxTurns,
+        auth,
         runDir,
         folder: task.folder,
       });
