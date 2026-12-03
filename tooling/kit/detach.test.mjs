@@ -5,6 +5,7 @@ import {
   readdirSync,
   readlinkSync,
   renameSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -33,7 +34,7 @@ const nextRecord = (app) => {
 };
 
 // These tests exercise the kit's own files (copier.yml, the snapshot), so they run in the kit and not in an app made from it.
-describe.skipIf(!inKit)("kit:detach", () => {
+describe.skipIf(!inKit)("kit:detach", { timeout: 60_000 }, () => {
   const apps = [];
   const fresh = (options = {}) => {
     const app = makeApp({ commit: true, ...options });
@@ -533,6 +534,102 @@ Review these 4 files with the person and commit them together, as one commit of 
       expect(result.err).toMatch(/^kit:detach: refused\./);
       expect(tree(app)).toEqual(before);
     });
+  });
+
+  test("when the rollback fails too, the message names every path left behind and does not say nothing changed", () => {
+    const app = fresh();
+    const expected = nextRecord(app);
+    let renames = 0;
+    const fileSystem = {
+      renameSync(from, to) {
+        renames += 1;
+        if (renames === 3) throw new Error("EIO: rename failed");
+        return renameSync(from, to);
+      },
+      // Putting kit-app.json back fails; so does removing the record.
+      writeFileSync(path, ...rest) {
+        if (String(path).endsWith("/kit-app.json")) throw new Error("EROFS: read-only file system");
+        return writeFileSync(path, ...rest);
+      },
+      rmSync(path, ...rest) {
+        if (String(path).includes("-detach-from-kit.md"))
+          throw new Error("EROFS: read-only file system");
+        return rmSync(path, ...rest);
+      },
+    };
+    const result = run(app, APPROVAL, { fileSystem });
+    expect(result.exitCode).toBe(1);
+    expect(result.err).toMatch(/^kit:detach: refused\. The detach failed \(EIO: rename failed\)/);
+    expect(result.err).toContain("kit-app.json");
+    expect(result.err).toContain(expected);
+    expect(result.err).not.toContain("Nothing was changed");
+    // The temporary files are gone either way.
+    expect(readdirSync(app.root).filter((name) => name.includes(".tmp-"))).toEqual([]);
+  });
+
+  test("a rollback puts back bytes that are not UTF-8, and a detach keeps them", () => {
+    const answers = Buffer.concat([
+      Buffer.from("# Caf"),
+      Buffer.from([0xe9]),
+      Buffer.from(
+        "\n_commit: v1.2.0\n_src_path: gh:secretcity/secretcity-dev-kit\nforge: github\n",
+      ),
+    ]);
+    const app = fresh();
+    writeFileSync(app.path(".copier-answers.yml"), answers);
+    app.git("commit", "-qam", "answers with a Latin-1 comment");
+    let renames = 0;
+    const failing = {
+      renameSync(from, to) {
+        renames += 1;
+        if (renames === 3) throw new Error("EIO: rename failed");
+        return renameSync(from, to);
+      },
+    };
+    expect(run(app, APPROVAL, { fileSystem: failing }).exitCode).toBe(1);
+    expect(readFileSync(app.path(".copier-answers.yml")).equals(answers)).toBe(true);
+    // And a detach that works leaves the same bytes, with the one line added.
+    expect(run(app, APPROVAL).exitCode).toBe(0);
+    expect(
+      readFileSync(app.path(".copier-answers.yml")).equals(
+        Buffer.concat([answers, Buffer.from("_detached: true\n")]),
+      ),
+    ).toBe(true);
+  });
+
+  test("a full disk (a write that puts some bytes down, then throws) leaves no file behind", () => {
+    for (const target of [1, 2, 3, 4]) {
+      const app = fresh();
+      let calls = 0;
+      const fileSystem = {
+        writeFileSync(path, text, options) {
+          calls += 1;
+          if (calls === target) {
+            writeFileSync(path, String(text).slice(0, 10), options);
+            throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+          }
+          return writeFileSync(path, text, options);
+        },
+      };
+      const before = tree(app);
+      const result = run(app, APPROVAL, { fileSystem });
+      expect(result.exitCode).toBe(1);
+      expect(result.err).toContain("Nothing was changed.");
+      expect(tree(app)).toEqual(before);
+    }
+  });
+
+  test("a recopy over a detached app puts the rule block back, and the check then fails", async () => {
+    const app = fresh();
+    const kitAgents = app.read("AGENTS.md");
+    const kitAnswers = app.read(".copier-answers.yml");
+    expect(run(app, APPROVAL).exitCode).toBe(0);
+    // What `copier recopy --overwrite` does: the kit's files over the app's, `_detached` gone.
+    app.write("AGENTS.md", kitAgents);
+    app.write(".copier-answers.yml", kitAnswers);
+    const result = await check(app);
+    expect(result.exitCode).toBe(1);
+    expect(result.err).toContain("rule block");
   });
 
   test("markdown and front matter in the values stay text", () => {

@@ -28,7 +28,7 @@ Run `vp run kit:upstream-check` before you hand over.
    - Every table carries the deployment key and every query filters by it, so previews do not see production rows.
 5. Test the code that uses the resource against the in-memory SQLite helper (`packages/app-worker/src/sqlite-d1-test-database.ts`) for D1, or a fake binding for the others. Apply locally with `vp run infra:dev:migrate`.
 6. Run `vp run infra:plan` and keep its output. It must list exactly the resources you added. Run `vp run kit:upstream-check`, then `vp run ready`.
-7. For a new resource only (not a new table): hand the person the plan output, then `vp run deploy` (it exports the state, then Alchemy applies migrations remotely; see the `deploy` skill), then the ids to paste into `cloudflare.config.ts` (both modes), then `vp run cf:types` and a push. Deliver the branch with `ship-change`.
+7. For a new table, the person's deploy applies the migration (`vp run deploy`; see the `deploy` skill): hand them the migration file name and say so. For a new resource only: hand the person the plan output, then `vp run deploy` (it exports the state, then Alchemy applies migrations remotely; see the `deploy` skill), then the ids to paste into `cloudflare.config.ts` (both modes), then `vp run cf:types` and a push. Deliver the branch with `ship-change`.
 
 ## Done when
 

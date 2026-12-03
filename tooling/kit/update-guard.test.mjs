@@ -25,7 +25,7 @@ describe.skipIf(!inKit)("copier update guard", () => {
   });
 
   const migrations = parse(readFileSync(join(kitRoot, "copier.yml"), "utf8"))._migrations;
-  const guard = migrations.find((entry) => entry.version === "v2.0.0");
+  const guard = migrations[0];
   const run = (folder) => {
     const [program, ...args] = guard.command;
     try {
@@ -54,24 +54,38 @@ describe.skipIf(!inKit)("copier update guard", () => {
     ]);
   });
 
-  test("it refuses on _detached: true alone, and on a manifest it cannot parse", () => {
-    expect(run(app({ ".copier-answers.yml": "_commit: v1.2.0\n_detached: true\n" })).exitCode).toBe(
-      1,
-    );
-    expect(run(app({ "kit-app.json": '{ "upstream": "standalone", ' })).exitCode).toBe(1);
+  test.each([
+    ["_detached: True\n"],
+    ["_detached: TRUE\n"],
+    ['_detached: "true"\n'],
+    ["_detached: 'yes'\n"],
+    ["_detached: on   # kept\n"],
+    ["_commit: v2.0.0\n{ _detached: true }\n"],
+    ["_commit: v2.0.0\n_detached: true\n"],
+  ])("it refuses an answers file that says %j", (answers) => {
+    expect(run(app({ ".copier-answers.yml": answers })).exitCode).toBe(1);
+  });
+
+  test.each([
+    ['{ "upstream": "standalone" }'],
+    ['{ "upstream": "stand\\u0061lone" }'],
+    ['{ "upstream":\n "Standalone" }'],
+    ['{ "upstream": "standalone", '],
+  ])("it refuses a manifest that says standalone in any spelling: %j", (manifest) => {
+    expect(run(app({ "kit-app.json": manifest })).exitCode).toBe(1);
   });
 
   test("it lets a tracked app, a copy with no manifest and `_detached: false` through", () => {
     expect(run(app({ "kit-app.json": '{ "upstream": "tracked" }' })).exitCode).toBe(0);
     expect(run(app({ "README.md": "x" })).exitCode).toBe(0);
     expect(run(app({ ".copier-answers.yml": "_detached: false\n" })).exitCode).toBe(0);
+    expect(
+      run(app({ ".copier-answers.yml": "_detached: no\nnote: _detached is a flag\n" })).exitCode,
+    ).toBe(0);
   });
 
-  test("a release adds its own entry, so an update to it stops a detached app", () => {
-    const { version } = JSON.parse(readFileSync(join(kitRoot, "package.json"), "utf8"));
-    if (Number(version.split(".")[0]) >= 2) {
-      expect(migrations.map((entry) => entry.version)).toContain(`v${version}`);
-    }
-    for (const entry of migrations) expect(entry.command).toEqual(guard.command);
+  test("it has no version, so Copier runs it on every update, whatever the target", () => {
+    expect(migrations).toHaveLength(1);
+    expect("version" in guard).toBe(false);
   });
 });

@@ -22,7 +22,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   checkFreeText,
@@ -189,8 +189,9 @@ export function runDetach({
   now = new Date(),
   write = console.log,
   warn = console.error,
-  fileSystem = { mkdirSync, writeFileSync, renameSync },
+  fileSystem: injected = {},
 }) {
+  const fileSystem = { mkdirSync, writeFileSync, renameSync, rmSync, ...injected };
   const parsed = parseDetachArgs(argv);
   if (parsed.error) {
     warn(parsed.error);
@@ -259,10 +260,12 @@ export function runDetach({
   let answersText;
   let commit = "";
   if (hadAnswers) {
-    const original = readFileSync(answersPath, "utf8");
+    // The bytes are kept as they are: edits are made on a byte-for-byte text (latin1) and the patterns
+    // are plain ASCII, so a comment that is not UTF-8 survives.
+    const original = readFileSync(answersPath).toString("latin1");
     let answers;
     try {
-      answers = parseYaml(original, { uniqueKeys: true });
+      answers = parseYaml(readFileSync(answersPath, "utf8"), { uniqueKeys: true });
     } catch {
       return refuse(".copier-answers.yml is not valid YAML. Fix it before detaching.");
     }
@@ -306,7 +309,13 @@ export function runDetach({
   const changes = [
     ["kit-app.json", kitAppText(nextManifest), 'Changed kit-app.json ("upstream": "standalone")'],
     ...(hadAnswers
-      ? [[".copier-answers.yml", answersText, "Changed .copier-answers.yml (_detached: true)"]]
+      ? [
+          [
+            ".copier-answers.yml",
+            Buffer.from(answersText, "latin1"),
+            "Changed .copier-answers.yml (_detached: true)",
+          ],
+        ]
       : []),
     [
       "AGENTS.md",
@@ -330,51 +339,73 @@ export function runDetach({
 
   // Every text is built. Writing is all or nothing: each file goes to a temporary name beside its
   // target, the record is created exclusively, then the temporaries are renamed into place. Any
-  // failure removes what was written and puts back what was renamed, so a failed run leaves the tree
-  // as it found it.
-  const originals = new Map([
-    ["kit-app.json", readFileSync(join(root, "kit-app.json"), "utf8")],
-    ...(hadAnswers ? [[".copier-answers.yml", readFileSync(answersPath, "utf8")]] : []),
-    ["AGENTS.md", agents],
-  ]);
+  // failure removes what was written (a write that failed part-way included) and puts back what was
+  // renamed, from the original bytes, so a failed run leaves the tree as it found it. When the
+  // rollback itself fails, the message names every path left behind.
+  const originals = new Map(
+    ["kit-app.json", ...(hadAnswers ? [".copier-answers.yml"] : []), "AGENTS.md"].map((path) => [
+      path,
+      readFileSync(join(root, path)),
+    ]),
+  );
   const recordPath = join(root, record);
-  const temporaries = [];
+  const created = [];
   const renamed = [];
-  let wroteRecord = false;
   let madeFolder = false;
+  let recordExists = false;
   try {
     if (!existsSync(folder)) {
       fileSystem.mkdirSync(folder, { recursive: true });
       madeFolder = true;
     }
     // Exclusive create: an existing record is never overwritten, and a second run at once refuses.
-    fileSystem.writeFileSync(recordPath, recordText, { flag: "wx" });
-    wroteRecord = true;
-    for (const [path, text] of changes) {
-      const temporary = `${join(root, path)}.tmp-${process.pid}`;
-      fileSystem.writeFileSync(temporary, text);
-      temporaries.push(temporary);
+    try {
+      fileSystem.writeFileSync(recordPath, recordText, { flag: "wx" });
+    } catch (error) {
+      if (error?.code === "EEXIST") recordExists = true;
+      else created.push(recordPath);
+      throw error;
+    }
+    created.push(recordPath);
+    const temporaries = changes.map(([path]) => `${join(root, path)}.tmp-${process.pid}`);
+    for (const [at, [, text]] of changes.entries()) {
+      created.push(temporaries[at]);
+      fileSystem.writeFileSync(temporaries[at], text);
     }
     for (const [at, [path]] of changes.entries()) {
       fileSystem.renameSync(temporaries[at], join(root, path));
+      created.splice(created.indexOf(temporaries[at]), 1);
       renamed.push(path);
     }
   } catch (error) {
-    const stuck = [];
+    const left = [];
     for (const path of renamed) {
       try {
-        writeFileSync(join(root, path), originals.get(path));
+        fileSystem.writeFileSync(join(root, path), originals.get(path));
       } catch {
-        stuck.push(path);
+        left.push(path);
       }
     }
-    for (const temporary of temporaries) rmSync(temporary, { force: true });
-    if (wroteRecord) rmSync(recordPath, { force: true });
-    if (madeFolder) rmSync(folder, { recursive: true, force: true });
-    if (error?.code === "EEXIST" && !wroteRecord) return refuse(`${record} already exists.`);
+    for (const path of created) {
+      try {
+        // A folder where a temporary file should go was there before: it is not ours to remove.
+        if (!existsSync(path) || lstatSync(path).isDirectory()) continue;
+        fileSystem.rmSync(path, { force: true });
+      } catch {
+        left.push(relative(root, path));
+      }
+    }
+    if (madeFolder && left.length === 0) {
+      try {
+        fileSystem.rmSync(folder, { recursive: true, force: true });
+      } catch {
+        left.push("decisions");
+      }
+    }
+    if (recordExists && left.length === 0) return refuse(`${record} already exists.`);
     return refuse(
-      stuck.length > 0
-        ? `The detach failed (${error?.message}) and could not put back ${stuck.join(", ")}. Restore them with git restore ${stuck.join(" ")} before anything else.`
+      left.length > 0
+        ? `The detach failed (${error?.message}) and could not be rolled back. Left behind or not restored: ${left.join(", ")}. Put the tracked files back with git restore, and delete any other file listed, before you do anything else.`
         : `The detach failed (${error?.message}). Nothing was changed.`,
     );
   }
