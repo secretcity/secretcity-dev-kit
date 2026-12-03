@@ -1,8 +1,8 @@
 // Where the guarded commands' fresh clone lives. Node finds a module a program asks for by walking up
 // the parent folders looking for `node_modules`, so a clone under a shared `/tmp` could load a
 // `node_modules` that anyone on the machine planted above it. The clone therefore goes in a folder
-// only this user can enter, under the user's cache folder, and is refused when any folder above it
-// holds a `node_modules`.
+// only this user can enter, under the user's cache folder, and is refused when that cache folder or
+// any folder above it (found from its real path) holds a `node_modules`.
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";

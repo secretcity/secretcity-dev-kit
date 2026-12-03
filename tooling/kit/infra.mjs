@@ -435,6 +435,7 @@ export function makeContext({
               prompt.question(question, (answer) => end(answer.trim()));
             })),
     channel,
+    applying: () => channel?.notify?.("applying"),
     runEngine:
       overrides.runEngine ??
       (({ folder, engineCommand, stackKey, start }) =>

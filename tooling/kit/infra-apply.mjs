@@ -6,7 +6,7 @@
 //     bucket, not a file the branch could change: `runApply` (the person's side) reads the record,
 //     makes a fresh clone of it at the branch tip and runs `runApplyEngine` from that clone, in its
 //     own process (infra-clone.mjs, infra-child.mjs). Only the engine side loads the stack and Alchemy;
-//     the person's checkout is never run;
+//     the checkout's own guard half, `vp` and `node_modules` are trusted, and its state is not used;
 //   - the person types the stage name before anything changes;
 //   - `confirmStoreCurrent` runs right before the apply, and the engine refuses to apply without
 //     its token;
@@ -158,12 +158,15 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
   ctx.out(`commit      ${commit}  (origin/${settings.branch})`);
   ctx.out(`account     ${settings.accountId}`);
 
-  // Signals: the first releases the lock and stops; the second leaves at once.
+  // Signals: the first SIGINT, SIGTERM or SIGHUP starts an orderly stop (the lock is released in the
+  // `finally` below). A repeat of SIGTERM or SIGHUP while that runs is ignored, because a closing
+  // terminal or a shutdown sends one to every process and the parent passes it on again. Only a
+  // second SIGINT (Ctrl-C twice) leaves at once. The handlers stay until the release is done.
   const controller = new AbortController();
-  let signals = 0;
+  let interrupts = 0;
   const onSignal = (name) => () => {
-    signals += 1;
-    if (signals > 1) ctx.exitNow(name === "SIGINT" ? 130 : name === "SIGHUP" ? 129 : 143);
+    if (name === "SIGINT") interrupts += 1;
+    if (interrupts > 1) ctx.exitNow(130);
     else controller.abort();
   };
   const handlers = [
@@ -317,6 +320,8 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
     checkpoint();
 
     phase = "apply";
+    // Tells the parent that changes may now be made, so it can word an unexpected end honestly.
+    ctx.applying?.();
     try {
       await ctx.engine.apply(handle, { signal: controller.signal, storeChecked });
     } catch (error) {
@@ -389,7 +394,6 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
     ctx.err(`STOP: ${error.message}`);
     return phase === "before" ? error.exit : EXIT.incomplete;
   } finally {
-    for (const [name, handler] of handlers) ctx.signals.off(name, handler);
     await handle?.close?.();
     await replanHandle?.close?.();
     if (lock !== undefined) {
@@ -408,6 +412,8 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
         }
       }
     }
+    // Only now, after the release, do the signals go back to their defaults.
+    for (const [name, handler] of handlers) ctx.signals.off(name, handler);
   }
 }
 

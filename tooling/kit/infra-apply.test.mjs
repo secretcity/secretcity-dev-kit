@@ -493,6 +493,26 @@ describe("interrupts", () => {
     });
   }
 
+  test("a repeat of SIGTERM or SIGHUP while the stop runs is ignored; only a second SIGINT leaves", async () => {
+    cover("signal: repeats");
+    const { exit, ctx, signals } = await interruptedAtPrompt((s) => {
+      s.emit("SIGHUP");
+      s.emit("SIGTERM");
+      s.emit("SIGHUP");
+      s.emit("SIGTERM");
+    });
+    expect(exit).toBe(3);
+    expect(ctx.log.some((entry) => entry.startsWith("exit:"))).toBe(false);
+    expect(lockObject(ctx)).toBeUndefined();
+    expect(signals.count()).toBe(0);
+    const second = await interruptedAtPrompt((s) => {
+      s.emit("SIGTERM");
+      s.emit("SIGINT");
+      s.emit("SIGINT");
+    });
+    expect(second.ctx.log.some((entry) => entry.startsWith("exit:"))).toBe(true);
+  });
+
   test("a second signal leaves at once", async () => {
     cover("signal: second");
     const { ctx } = await interruptedAtPrompt((s) => {

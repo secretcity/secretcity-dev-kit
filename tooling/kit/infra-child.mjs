@@ -48,6 +48,7 @@ export function runEngineInChild({
     });
     const prompts = new Map();
     let finished = false;
+    let applying = false;
     const finish = (code) => {
       if (finished) return;
       finished = true;
@@ -77,6 +78,10 @@ export function runEngineInChild({
         child.send({ type: "start", ...start });
         return;
       }
+      if (message.type === "applying") {
+        applying = true;
+        return;
+      }
       if (message.type === "cancel" && prompts.has(message.id)) {
         prompts.get(message.id).abort();
         return;
@@ -96,18 +101,24 @@ export function runEngineInChild({
           });
       }
     });
-    child.on("error", () => {
+    // Before the engine says it is applying nothing was changed, so an unexpected end is a stop, and
+    // only after it is an incomplete apply that needs a drift check.
+    const unexpectedEnd = (what) => {
+      if (applying) {
+        err(
+          `INCOMPLETE: the apply process ${what}. Check with vp run infra:drift before anything else`,
+        );
+        return EXIT.incomplete;
+      }
       err(
-        "INCOMPLETE: the apply process could not be run or stopped unexpectedly. Check with vp run infra:drift before anything else",
+        `STOPPED before anything was applied: the apply process ${what}. Nothing was changed. The apply lock is released by the engine on its way out; if it was cut short, the next vp run infra:apply names a stale lock and how to clear it`,
       );
-      finish(EXIT.incomplete);
-    });
+      return EXIT.stopped;
+    };
+    child.on("error", () => finish(unexpectedEnd("could not be run or stopped unexpectedly")));
     child.on("exit", (code, signal) => {
       if (typeof code === "number") return finish(code);
-      err(
-        `INCOMPLETE: the apply process was ended by ${signal ?? "a signal"}. Check with vp run infra:drift before anything else`,
-      );
-      return finish(EXIT.incomplete);
+      return finish(unexpectedEnd(`was ended by ${signal ?? "a signal"}`));
     });
   });
 }
@@ -155,6 +166,15 @@ export function childChannel(proc = process) {
         });
         started.then(resolve, reject);
       });
+    },
+    /** Tells the parent something happened (no answer). A closed channel is ignored. */
+    notify(type) {
+      if (!proc.connected) return;
+      try {
+        proc.send({ type }, () => {});
+      } catch {
+        // The parent has gone.
+      }
     },
     ask(question, { signal } = {}) {
       return new Promise((resolve, reject) => {

@@ -58,13 +58,23 @@ test("a question carrying terminal escapes is shown with them replaced", async (
   expect(asked[0].startsWith("\n")).toBe(true);
 });
 
-test("a child that is killed is reported as an incomplete apply", async () => {
+test("a child that is killed before it says it is applying is reported as stopped, with nothing changed", async () => {
   const { exit, errors } = await run(
     { code: "die", allowDestroy: false, stage: "prod" },
     async () => "",
   );
+  expect(exit).toBe(3);
+  expect(errors.join("\n")).toMatch(/^STOPPED before anything was applied: /);
+  expect(errors.join("\n")).not.toMatch(/INCOMPLETE/);
+});
+
+test("a child that is killed after it says it is applying is reported as an incomplete apply", async () => {
+  const { exit, errors } = await run(
+    { code: "die-applying", allowDestroy: false, stage: "prod" },
+    async () => "",
+  );
   expect(exit).toBe(5);
-  expect(errors.join("\n")).toMatch(/^INCOMPLETE: /);
+  expect(errors.join("\n")).toMatch(/^INCOMPLETE: .*vp run infra:drift/);
 });
 
 test("apply-engine refuses without the channel only a parent can open", async () => {
