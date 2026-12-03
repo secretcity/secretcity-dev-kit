@@ -94,18 +94,27 @@ export async function main({
     );
   }
   const reader = makeReader({ token: settings.token, fetchImpl });
-  const checkNow = () =>
-    checkStateStore({
-      reader,
-      accountId: settings.accountId,
-      stateStore: settings.stateStore,
-      expectedVersion,
-    });
+  // A failed or timed-out request ends as a STOP line, never a stack trace: `undefined` here.
+  const checkNow = async () => {
+    try {
+      return await checkStateStore({
+        reader,
+        accountId: settings.accountId,
+        stateStore: settings.stateStore,
+        expectedVersion,
+      });
+    } catch {
+      return undefined;
+    }
+  };
+  const unreadable =
+    "the account could not be read (a request failed or timed out), so nothing is created or changed. Check the network and run this again.";
 
   out("== Reading the account (nothing is changed yet)");
   const before = await checkNow();
+  if (before === undefined) return stop(unreadable);
   for (const line of checkReport(before)) out(line);
-  if (before.store === "unknown" || before.bucket === "unknown") {
+  if (before.store === "unknown" || before.bucket === "unknown" || before.bucket === "public") {
     return stop(
       "the state could not be told, so nothing is created or changed. Fix what the line above says, then run this again.",
     );
@@ -145,14 +154,22 @@ export async function main({
 
   if (before.bucket === "missing") {
     out(`\n== Creating the export bucket ${before.bucketName}`);
-    const response = await fetchImpl(`${API}/accounts/${settings.accountId}/r2/buckets`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${settings.token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ name: before.bucketName }),
-    });
+    let response;
+    try {
+      response = await fetchImpl(`${API}/accounts/${settings.accountId}/r2/buckets`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${settings.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ name: before.bucketName }),
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch {
+      return stop(
+        "the request to create the export bucket failed or timed out; run `vp run state:check`, then this again.",
+      );
+    }
     const body = await response.json().catch(() => ({}));
     // 409 means it exists now (made by another run between the read and this call): that is the goal.
     if (!(response.ok && body.success !== false) && response.status !== 409) {
@@ -164,6 +181,11 @@ export async function main({
 
   out("\n== Reading the account again");
   const after = await checkNow();
+  if (after === undefined) {
+    return stop(
+      "the changes were made but the account could not be read again (a request failed or timed out); run `vp run state:check`.",
+    );
+  }
   for (const line of checkReport(after)) out(line);
   if (checkExitCode(after) !== 0) {
     return stop(

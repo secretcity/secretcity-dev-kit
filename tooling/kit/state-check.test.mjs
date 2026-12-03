@@ -14,8 +14,15 @@ function stubApi({ worker, bucket }) {
   const requests = [];
   const fetchImpl = async (url, init = {}) => {
     requests.push({ url: String(url), method: init.method ?? "GET" });
-    if (String(url).includes("/workers/scripts/")) return worker;
-    if (String(url).includes("/r2/buckets/")) return bucket;
+    if (String(url).includes("/workers/scripts/")) return worker.clone();
+    if (String(url).includes("/r2/buckets/")) {
+      // A present bucket also answers the two public-access reads, as a private one.
+      if (bucket.status === 200 && String(url).includes("/domains/managed"))
+        return json(200, { success: true, result: { enabled: false } });
+      if (bucket.status === 200 && String(url).includes("/domains/custom"))
+        return json(200, { success: true, result: { domains: [] } });
+      return bucket.clone();
+    }
     throw new Error(`unexpected request: ${url}`);
   };
   return { requests, fetchImpl };
@@ -100,6 +107,35 @@ describe("vp run state:check", () => {
       expect(api.requests.length).toBeGreaterThan(0);
       for (const request of api.requests) expect(request.method).toBe("GET");
     }
+  });
+
+  test("a public export bucket is a STOP and exits 20", async () => {
+    for (const publicOn of ["managed", "custom"]) {
+      const base = stubApi({ worker: storeAt(8), bucket: present() });
+      const fetchImpl = async (url, init) => {
+        if (String(url).includes("/domains/managed") && publicOn === "managed")
+          return json(200, { success: true, result: { enabled: true } });
+        if (String(url).includes("/domains/custom") && publicOn === "custom")
+          return json(200, { success: true, result: { domains: [{ domain: "x.example.com" }] } });
+        return base.fetchImpl(url, init);
+      };
+      const { code, lines } = await run({ requests: base.requests, fetchImpl });
+      expect(code).toBe(20);
+      expect(lines[1]).toMatch(/^export-bucket: public/);
+      expect(lines.join("\n")).toMatch(/STOP: .*reachable from the internet/);
+      for (const request of base.requests) expect(request.method).toBe("GET");
+    }
+  });
+
+  test("a bucket whose public-access answer has an unexpected shape is cannot tell, not private", async () => {
+    const base = stubApi({ worker: storeAt(8), bucket: present() });
+    const fetchImpl = async (url, init) =>
+      String(url).includes("/domains/managed")
+        ? json(200, { success: true, result: {} })
+        : base.fetchImpl(url, init);
+    const { code, lines } = await run({ requests: base.requests, fetchImpl });
+    expect(code).toBe(20);
+    expect(lines[1]).toMatch(/^export-bucket: unknown/);
   });
 
   test("takes no arguments", async () => {

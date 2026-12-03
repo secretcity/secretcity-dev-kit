@@ -384,12 +384,26 @@ if (storeCheck.store !== "current") {
       : `the state store is ${storeCheck.store}. A person runs \`vp run state:bootstrap\` to create or upgrade it; \`vp run deploy\` and \`vp run infra:plan\` never do.`,
   );
 }
+if (storeCheck.bucket === "public") {
+  stop(
+    `the export bucket ${storeCheck.bucketName} is reachable from the internet and holds decrypted state; turn public access off (docs/state.md) before anything else.`,
+  );
+}
 if (mode !== "plan" && storeCheck.bucket !== "present") {
   stop(
     `the export bucket ${storeCheck.bucketName} is ${storeCheck.bucket}. Run \`vp run state:bootstrap\` first: every deploy exports the state to it before changing anything.`,
   );
 }
 storeState = storeCheck.store;
+// An app deployed with a 1.x kit has its own `<id>-infra-state` bucket in the stack's state. The
+// stack no longer declares it, so the next apply tries to delete it and stops with BucketNotEmpty
+// while it holds exports. Say so now, while nothing has changed.
+const legacyBucket = await cloudflare(`/accounts/${accountId}/r2/buckets/${stack}-infra-state`);
+if (legacyBucket.ok) {
+  console.log(
+    `\nWARNING: this account has the 1.x export bucket ${stack}-infra-state. This kit no longer declares it, so the plan will list it for deletion and the apply stops with BucketNotEmpty while it holds objects. Copy its exports to ${storeCheck.bucketName} first (docs/state.md, "An app deployed with a 1.x kit").`,
+  );
+}
 if (mode === "state-export") {
   await exportState(stack);
   process.exit(0);

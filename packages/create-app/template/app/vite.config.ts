@@ -1,8 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
-import { cloudflare } from "@cloudflare/vite-plugin";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig, type Plugin } from "vite-plus";
+import { defineConfig } from "vite-plus";
 
 /**
  * Pre-bundled for tests: importing a page through Kumo and the icon set read about 4,800 module
@@ -20,37 +19,11 @@ const UI_TEST_DEPENDENCIES = [
 ];
 
 /**
- * Lets the Worker load the source files that `cloudflare.config.ts` also imports.
- *
- * The Cloudflare Vite plugin adds the config file and everything it imports to `server.fs.deny`,
- * so the dev server never serves configuration. Vite applies that list to the Worker's own module
- * loads too. `cloudflare.config.ts` imports `app-roles-binding.ts`, which imports `app-roles.ts`,
- * which imports `access.ts`: all three are also Worker code, so `vp run dev` died with "Failed to
- * load url .../access.ts ... Does the file exist?". This keeps the config file itself denied and
- * drops only the files it imports. Remove it when the plugin stops denying a config's imports.
+ * No Cloudflare plugin is listed here on purpose. The Worker is declared in alchemy.run.ts, and
+ * Alchemy adds its own Cloudflare plugin to every build and dev server it starts (`alchemy dev`,
+ * `alchemy plan`, `alchemy deploy`), so the Worker's bindings come from the stack. A plain
+ * `vite build` (vp run build) therefore builds the browser assets only.
  */
-function workerMayLoadConfigImports(): Plugin {
-  return {
-    name: "secretcity:worker-may-load-config-imports",
-    config(config) {
-      const fs = config.server?.fs;
-      if (!fs?.deny) return;
-      // Edited in place: Vite merges plugin results by concatenating arrays, which cannot remove.
-      const kept = fs.deny.filter((entry) => !isConfigImport(entry));
-      fs.deny.splice(0, fs.deny.length, ...kept);
-    },
-  };
-}
-
-/** True for an absolute source path the plugin added, other than the config file itself. */
-function isConfigImport(entry: string): boolean {
-  return (
-    entry.startsWith("/") &&
-    /\.[cm]?[jt]sx?$/.test(entry) &&
-    !entry.endsWith("/cloudflare.config.ts")
-  );
-}
-
 export default defineConfig(({ mode }) => ({
   test: {
     server: { deps: { inline: UI_TEST_DEPENDENCIES } },
@@ -64,7 +37,5 @@ export default defineConfig(({ mode }) => ({
           tanstackRouter({ target: "react", autoCodeSplitting: true }),
           react(),
           tailwindcss(),
-          cloudflare(),
-          workerMayLoadConfigImports(),
         ],
 }));

@@ -24,7 +24,7 @@ import {
   saveAppSettings,
   saveAssistantSwitch,
 } from "./app-settings-store.ts";
-import type { AppWorkerEnvironment } from "./types.ts";
+import type { AppWorkerEnvironment, Env } from "./types.ts";
 import { APP_NAME } from "../src/brand.ts";
 import { ASSISTANT_ENABLED_IN_CODE } from "../src/assistant-setting.ts";
 import {

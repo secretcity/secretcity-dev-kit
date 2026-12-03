@@ -35,6 +35,10 @@ function stubAccount({ store, bucket }) {
         ? json(404, { success: false, errors: [{ code: 10007 }] })
         : storeAt(state.store);
     }
+    if (method === "GET" && path.includes("/domains/managed"))
+      return json(200, { success: true, result: { enabled: false } });
+    if (method === "GET" && path.includes("/domains/custom"))
+      return json(200, { success: true, result: { domains: [] } });
     if (method === "GET" && path.includes("/r2/buckets/")) {
       return state.bucket
         ? json(200, { success: true, result: {} })
@@ -129,6 +133,38 @@ describe("vp run state:bootstrap refuses", () => {
     expect(code).toBe(1);
     expect(err.join("\n")).toMatch(/CLOUDFLARE_API_TOKEN is not set/);
     expect(account.requests).toEqual([]);
+  });
+
+  test("when the export bucket is public, before it asks", async () => {
+    const account = stubAccount({ store: 8, bucket: true });
+    const publicBucket = async (url, init) =>
+      String(url).includes("/domains/managed")
+        ? json(200, { success: true, result: { enabled: true } })
+        : account.fetchImpl(url, init);
+    const { code, questions, err } = await run(account, { fetchImpl: publicBucket });
+    expect(code).toBe(1);
+    expect(questions).toEqual([]);
+    expect(err.join("\n")).toMatch(/STOP/);
+  });
+
+  test("on a network failure: a STOP line and exit 1, never an exception, and nothing is created", async () => {
+    for (const failAt of ["first-read", "settings", "bucket-post"]) {
+      const account = stubAccount({
+        store: failAt === "bucket-post" ? 8 : undefined,
+        bucket: false,
+      });
+      const failing = async (url, init = {}) => {
+        const timeout = () => Object.assign(new Error("timed out"), { name: "TimeoutError" });
+        if (failAt === "first-read" && String(url).includes("/r2/buckets/")) throw timeout();
+        if (failAt === "settings" && String(url).includes("/workers/scripts/")) throw timeout();
+        if (failAt === "bucket-post" && init.method === "POST") throw timeout();
+        return account.fetchImpl(url, init);
+      };
+      const { code, err } = await run(account, { fetchImpl: failing });
+      expect(code, failAt).toBe(1);
+      expect(err.join("\n"), failAt).toMatch(/STOP/);
+      if (failAt !== "bucket-post") expect(account.alchemyRuns, failAt).toEqual([]);
+    }
   });
 
   test("when given arguments", async () => {
