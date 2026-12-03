@@ -9,6 +9,7 @@ import {
 
 const overlay = parseOverlay(
   JSON.stringify({
+    repository: "acme/kit-overlay",
     core: { tag: "v1.1.0" },
     paths: ["packages/ui/themes/acme/", "AGENTS.overlay.md"],
     values: { "service.yaml": ["brand.theme", "forge"] },
@@ -21,9 +22,11 @@ const files = (core, copy) => (path, side) => (side === "core" ? core[path] : co
 test("the manifest needs the release tag and the copy's paths", () => {
   expect(overlay.core).toEqual({ remote: "upstream", tag: "v1.1.0" });
   expect(() => parseOverlay("{}")).toThrow(/core\.tag/);
-  expect(() => parseOverlay(JSON.stringify({ core: { tag: "v1" }, paths: ["../x"] }))).toThrow(
-    /relative/,
-  );
+  expect(() =>
+    parseOverlay(
+      JSON.stringify({ repository: "acme/kit-overlay", core: { tag: "v1" }, paths: ["../x"] }),
+    ),
+  ).toThrow(/relative/);
 });
 
 test("the copy's own files, generated outputs and the manifest pass", () => {
@@ -112,7 +115,12 @@ test("index.html may differ in the title and default description brand:generate 
 });
 
 test("an overlay builds on a release tag only, never HEAD or a branch", () => {
-  const base = { paths: ["AGENTS.overlay.md"], values: {}, forbidden: [] };
+  const base = {
+    repository: "acme/kit-overlay",
+    paths: ["AGENTS.overlay.md"],
+    values: {},
+    forbidden: [],
+  };
   for (const tag of ["HEAD", "main", "v1", "v1.2", "v1.2.0-rc.1", "1.2.0", ""]) {
     expect(() => parseOverlay(JSON.stringify({ ...base, core: { tag } })), tag).toThrow(
       /core\.tag/,
@@ -123,7 +131,15 @@ test("an overlay builds on a release tag only, never HEAD or a branch", () => {
 
 test("an overlay's paths follow the limits of an app's, and never name the manifests or the snapshot", () => {
   const parse = (...paths) =>
-    parseOverlay(JSON.stringify({ core: { tag: "v1.2.0" }, paths, values: {}, forbidden: [] }));
+    parseOverlay(
+      JSON.stringify({
+        repository: "acme/kit-overlay",
+        core: { tag: "v1.2.0" },
+        paths,
+        values: {},
+        forbidden: [],
+      }),
+    );
   for (const entry of [
     "kit-app.json",
     "kit-overlay.json",

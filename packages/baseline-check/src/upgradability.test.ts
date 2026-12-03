@@ -283,6 +283,7 @@ describe("detectKitMode", () => {
   const evidence = {
     serviceRepository: "secretcity/secretcity-dev-kit",
     snapshotRepository: "https://github.com/secretcity/secretcity-dev-kit.git",
+    overlayRepository: "acme/kit-overlay",
   };
   const mode = (...files: string[]) => detectKitMode((path) => files.includes(path), evidence);
   test("picks conflict, overlay, app, kit, missing and none", () => {
@@ -318,6 +319,16 @@ describe("detectKitMode", () => {
     expect(
       detectKitMode(files("copier.yml"), { ...evidence, githubRepository: "example/their-app" }),
     ).toBe("app-missing-manifest");
+    // An overlay declares its own repository; in GitHub Actions that is the repository running the check.
+    const overlay = (changes: object) =>
+      detectKitMode((path) => path === "kit-overlay.json", { ...evidence, ...changes });
+    expect(overlay({ githubRepository: "acme/kit-overlay" })).toBe("overlay");
+    expect(overlay({ githubRepository: "example/their-app" })).toBe("app-missing-manifest");
+    expect(overlay({ overlayRepository: undefined })).toBe("app-missing-manifest");
+    expect(overlay({ serviceRepository: "example/their-app" })).toBe("app-missing-manifest");
+    expect(overlay({ githubRepository: "secretcity/secretcity-dev-kit" })).toBe(
+      "app-missing-manifest",
+    );
     expect(
       isKitRepository({ ...evidence, serviceRepository: "SecretCity/Secretcity-Dev-Kit" }),
     ).toBe(true);
@@ -427,6 +438,11 @@ describe("free text and the detach record", () => {
     ["approved-by", "Copilot"],
     ["approved-by", "the assistant"],
     ["approved-by", "AGENT"],
+    // Lunate sigma (U+03F2) and script g (U+0261), by code point so an editor cannot change them
+    ["approved-by", "\u03f2laude"],
+    ["approved-by", "\u03f2lAUDE"],
+    ["approved-by", "\u0261emini"],
+    ["approved-by", "\u0261pt"],
     // Lookalikes, widths, run-together names and model names (a speed bump; the named record is the control)
     ["approved-by", "\u0421laude"],
     ["approved-by", "\uff23\uff4c\uff41\uff55\uff44\uff45"],
@@ -439,10 +455,36 @@ describe("free text and the detach record", () => {
     ["approved-by", "Grok"],
     ["approved-by", "Llama 3"],
     ["approved-by", "Mistral"],
-    ["approved-by", "Sam Claude"],
+    ["approved-by", "Gemini 2.5"],
+    ["approved-by", "claude-3-5-sonnet"],
+    ["approved-by", "ϲlaude"],
+    ["approved-by", "clɑude"],
+    ["approved-by", "Cl\u00e1ude"],
+    ["approved-by", "Cla\u0301ude"],
+    ["approved-by", "Ꮯlaude"],
+    ["approved-by", "\u1d04laude"],
+    ["approved-by", "ɡemini"],
+    ["approved-by", "C1aude"],
+    ["approved-by", "Cl4ude"],
+    ["approved-by", "Copil\u0585t"],
+    ["approved-by", "\u0261pt"],
   ] as const)("%s %j is refused", (field, value) => {
     expect(checkFreeText(value, field).length).toBeGreaterThan(0);
   });
+
+  test.each([
+    "Claude Monet",
+    "Claudette Smith",
+    "Ada Grokowski",
+    "Agnes Agentova",
+    "Sam Claude",
+    "Sam ClaudeCode",
+  ])(
+    "the person %j is accepted: a name that merely starts with, or holds, an agent's name",
+    (name) => {
+      expect(checkFreeText(name, "approved-by")).toEqual([]);
+    },
+  );
 
   test("a name and a reason pass", () => {
     expect(checkFreeText("Samantha Cloud", "approved-by")).toEqual([]);

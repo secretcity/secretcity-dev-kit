@@ -253,6 +253,7 @@ describe.skipIf(!inKit)("kit tooling", () => {
       writeFileSync(
         join(root, "kit-overlay.json"),
         JSON.stringify({
+          repository: "acme/kit-overlay",
           core: { tag: "v1.0.0" },
           paths: ["AGENTS.overlay.md"],
           values: {},
@@ -307,12 +308,22 @@ describe.skipIf(!inKit)("kit tooling", () => {
       const { root } = overlayRepo();
       writeFileSync(
         join(root, "kit-overlay.json"),
-        JSON.stringify({ core: { tag: "v9.9.9" }, paths: [], values: {} }),
+        JSON.stringify({
+          repository: "acme/kit-overlay",
+          core: { tag: "v9.9.9" },
+          paths: [],
+          values: {},
+        }),
       );
       expect((await check({ root })).exitCode).toBe(2);
       writeFileSync(
         join(root, "kit-overlay.json"),
-        JSON.stringify({ core: { tag: "v1.0.0" }, paths: ["AGENTS.overlay.md"], values: {} }),
+        JSON.stringify({
+          repository: "acme/kit-overlay",
+          core: { tag: "v1.0.0" },
+          paths: ["AGENTS.overlay.md"],
+          values: {},
+        }),
       );
       writeFileSync(join(root, "AGENTS.overlay.md"), "mine\n");
       expect((await check({ root })).exitCode).toBe(1);

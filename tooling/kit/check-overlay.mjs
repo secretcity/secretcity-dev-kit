@@ -11,6 +11,7 @@
 // is the kit itself, and the check passes with nothing to do.
 //
 //   {
+//     "repository": "acme/kit-overlay",                      the overlay's own repository
 //     "core": { "remote": "upstream", "tag": "v1.1.0" },     the kit release the copy is built on
 //     "paths": ["packages/ui/themes/acme/", "AGENTS.overlay.md"],   files and folders it owns
 //     "values": { "service.yaml": ["brand.theme", "forge"] },       kit files where it may set keys
@@ -91,6 +92,14 @@ export function parseOverlay(text, { kitFiles = [] } = {}) {
       "core.tag must be the kit release tag the copy is built on, such as v1.2.0 (never HEAD or a branch)",
     );
   }
+  if (
+    typeof overlay?.repository !== "string" ||
+    !/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(overlay.repository)
+  ) {
+    problems.push(
+      'repository must be the overlay\'s own repository as owner/name, such as "acme/kit-overlay"',
+    );
+  }
   if (!Array.isArray(overlay?.paths) || !overlay.paths.every((path) => typeof path === "string")) {
     problems.push("paths must be a list of the files and folders the copy owns");
   } else {
@@ -106,6 +115,7 @@ export function parseOverlay(text, { kitFiles = [] } = {}) {
   }
   if (problems.length > 0) throw new Error(`kit-overlay.json: ${problems.join("; ")}.`);
   return {
+    repository: overlay.repository,
     core: { remote: overlay.core.remote ?? "upstream", tag: overlay.core.tag },
     paths: overlay.paths,
     values,

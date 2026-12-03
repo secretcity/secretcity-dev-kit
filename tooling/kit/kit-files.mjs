@@ -24,7 +24,7 @@ import { IDENTITY_FILES } from "./kit-app.mjs";
 
 export const SNAPSHOT_PATH = "tooling/kit/kit-files.json";
 export const NOT_THE_KIT =
-  "A folder is the kit (or an overlay of it) only when service.yaml's repository equals the committed snapshot's kit.repository and, when GITHUB_REPOSITORY is set, that too; an app has its own repository.";
+  "A folder is the kit only when service.yaml's repository equals the committed snapshot's kit.repository and, when GITHUB_REPOSITORY is set, that too; an overlay only when service.yaml's repository equals the snapshot's and GITHUB_REPOSITORY, when set, equals the repository kit-overlay.json declares; an app has its own repository.";
 const SNAPSHOT_LIMIT_BYTES = 8 * 1024 * 1024;
 const PATH_GRAMMAR = /^[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*$/;
 
@@ -127,6 +127,7 @@ export function readKitEvidence(root, env = process.env) {
     }
   };
   return {
+    overlayRepository: attempt(() => JSON.parse(read("kit-overlay.json") ?? "")?.repository),
     serviceRepository: attempt(() => parseYaml(read("service.yaml") ?? "")?.repository),
     snapshotRepository: attempt(() => JSON.parse(read(SNAPSHOT_PATH) ?? "")?.kit?.repository),
     githubRepository: env.GITHUB_REPOSITORY,
