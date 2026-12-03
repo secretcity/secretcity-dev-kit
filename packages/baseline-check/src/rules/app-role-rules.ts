@@ -126,6 +126,8 @@ const rolesFromAppRolePolicy: StaticRule = {
     "Web apps take roles from APP_ROLES (addresses, optionally groups): declared with appRolesBinding, authorizeAppRole on every request, no invitations or first-user admin",
   check(project) {
     if (project.kind !== "web") return [];
+    // A stack that could not be evaluated is BL-701's finding; this one would only follow from it.
+    if (project.workerConfig.loadError !== undefined) return [];
     const severity = claimsBaselineAtLeast(project, 6) ? "error" : "warn";
     const found = [];
     const config = project.workerConfig;
@@ -173,7 +175,7 @@ const rolesFromAppRolePolicy: StaticRule = {
             "warn",
             config.path,
             "APP_ROLES names no admin address or group: nobody can administer the app yet.",
-            "Add your address to service.yaml access.adminEmails (vp run deploy asks for it).",
+            "Add your address to service.yaml access.adminEmails and merge it into main through a pull request; then a person runs vp run infra:plan and vp run infra:apply <code>.",
             lineOfMatch(text, /APP_ROLES/),
           ),
         );

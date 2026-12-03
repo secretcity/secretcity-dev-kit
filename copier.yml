@@ -63,6 +63,10 @@ _exclude:
   # stays in the kit, so an app starts with one starter page and takes patterns from the site.
   - apps/reference
   - apps/reference/**
+  # The reference site's own tooling, tests and release workflow go with it (docs/reference-site.md).
+  - tooling/kit/reference-*
+  - .github/workflows/reference-release.yml
+  - docs/reference-site.md
   - "~*"
   - "*.py[co]"
   - __pycache__

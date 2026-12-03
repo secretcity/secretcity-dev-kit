@@ -20,5 +20,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "build", "vite.config.ts"]
+  "include": ["src", "build", "vite.config.ts", "alchemy.run.ts", "stack-settings.ts"]
 }

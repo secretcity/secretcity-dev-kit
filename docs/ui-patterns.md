@@ -1,5 +1,7 @@
 # UI patterns
 
+<!-- summary: Eight copy-ready recipes for screens -->
+
 Eight recipes for the screens an app most often needs. Each is short enough to paste into a route of your own app, then change. An app made from the kit does not carry the reference site, so the full pages live on https://kit.secretcity.dev, which always shows the latest release. The sample data there (Service A to M, regions by compass point) is for looking at, never for copying into an app.
 
 Release tag: `v2.0.0`. Every source link below is pinned to this tag. The release change bumps it here and in the three skills that link the site (`add-page`, `use-pattern-pages`, `ui-guidelines`); a test checks that the tag is the same everywhere.

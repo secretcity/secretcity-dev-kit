@@ -89,8 +89,9 @@ export function findReferenceInstructions(text) {
 test("no doc or skill tells an app to open or copy an apps/reference file", () => {
   const files = [
     "AGENTS.md",
+    // docs/reference-site.md is the maintainers' page about the site, not an instruction to an app.
     ...readdirSync(join(root, "docs"))
-      .filter((n) => n.endsWith(".md"))
+      .filter((n) => n.endsWith(".md") && n !== "reference-site.md")
       .map((n) => `docs/${n}`),
     ...readdirSync(join(root, "skills")).map((n) => `skills/${n}/SKILL.md`),
   ];

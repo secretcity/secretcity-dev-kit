@@ -2,12 +2,17 @@
   "name": "demo-ingest",
   "private": true,
   "scripts": {
-    "dev": "vp -C apps/ingest exec cf dev",
-    "build": "vp -C apps/ingest exec cf build",
-    "deploy": "vp -C apps/ingest exec cf deploy",
-    "preview:deploy": "vp -C apps/ingest exec cf previews deploy",
+    "dev": "node tooling/kit/dev.mjs",
+    "build": "echo build",
+    "deploy": "vp run infra:apply",
     "test": "vp run -r test",
-    "typecheck": "vp run worker:typecheck"
+    "typecheck": "vp run worker:typecheck",
+    "infra:plan": "node tooling/kit/infra.mjs plan",
+    "infra:apply": "node tooling/kit/infra.mjs apply"
   },
-  "devDependencies": { "cf": "catalog:" }
+  "devDependencies": {
+    "alchemy": "catalog:",
+    "@alchemy.run/cloudflare": "catalog:",
+    "effect": "catalog:"
+  }
 }

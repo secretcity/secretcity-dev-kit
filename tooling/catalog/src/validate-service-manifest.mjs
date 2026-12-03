@@ -109,8 +109,8 @@ function validateRepositoryAndConfig(manifest, projectRoot, errors) {
     ) {
       errors.push("service.cloudflare.domain must be a hostname, or empty.");
     }
-    if (manifest.cloudflare.deploymentOwner !== "workers-builds") {
-      errors.push("service.cloudflare.deploymentOwner must be workers-builds for this template.");
+    if (manifest.cloudflare.deploymentOwner !== "alchemy") {
+      errors.push("service.cloudflare.deploymentOwner must be alchemy for this template.");
     }
   }
 }
@@ -170,7 +170,7 @@ export function validateServiceManifestV3(manifest, projectRoot = process.cwd())
   }
   if (Object.hasOwn(manifest, "brand")) validateBrand(manifest, errors, projectRoot);
   if (Object.hasOwn(manifest, "template")) validateTemplate(manifest, errors);
-  if (Object.hasOwn(manifest, "alchemy")) validateAlchemy(manifest.alchemy, errors);
+  if (Object.hasOwn(manifest, "alchemy")) validateAlchemy(manifest.alchemy, errors, manifest.id);
   if (Object.hasOwn(manifest, "frame")) validateFrame(manifest.frame, errors);
   if (Object.hasOwn(manifest, "access")) validateAccess(manifest.access, errors);
   if (Object.hasOwn(manifest, "addons")) validateAddons(manifest.addons, errors);
@@ -292,7 +292,7 @@ const accessDomainPattern =
 
 /**
  * Validates `access`: the Zero Trust team domain (empty while sign-in is not set up) and the role
- * lists that `cloudflare.config.ts` and `alchemy.run.ts` both read (BL-205, BL-502).
+ * lists that the Alchemy stack (`alchemy.run.ts`) reads (BL-205, BL-502).
  */
 function validateAccess(access, errors) {
   const keys = ["teamDomain", "adminEmails", "memberEmails", "adminGroups", "memberGroups"];
@@ -545,17 +545,22 @@ function validateStateStore(stateStore, errors) {
 }
 
 /** Validates `alchemy.external`: bindings whose resource another stack declares (BL-602). */
-function validateAlchemy(alchemy, errors) {
+function validateAlchemy(alchemy, errors, id) {
   if (alchemy === null || typeof alchemy !== "object" || Array.isArray(alchemy)) {
     errors.push("service.alchemy must be an object.");
     return;
   }
   for (const key of Object.keys(alchemy)) {
-    if (!["external", "stateStore"].includes(key)) {
+    if (!["external", "stateStore", "adoptWorker"].includes(key)) {
       errors.push(`service.alchemy.${key} is not a recognized field.`);
     }
   }
   if (Object.hasOwn(alchemy, "stateStore")) validateStateStore(alchemy.stateStore, errors);
+  // The one explicit choice that lets the first 2.0 plan of a 1.x app take over its Worker
+  // (docs/state.md): it must be the service id, because only the production Worker is named that.
+  if (Object.hasOwn(alchemy, "adoptWorker") && alchemy.adoptWorker !== id) {
+    errors.push("service.alchemy.adoptWorker must equal service.id, the production Worker's name.");
+  }
   if (!Object.hasOwn(alchemy, "external")) return;
   if (!Array.isArray(alchemy.external)) {
     errors.push("service.alchemy.external must be a list.");
@@ -690,8 +695,8 @@ function validateServiceManifestV2(manifest, projectRoot) {
         errors.push("service.cloudflare.configPath must stay inside the repository.");
       }
     }
-    if (manifest.cloudflare.deploymentOwner !== "workers-builds") {
-      errors.push("service.cloudflare.deploymentOwner must be workers-builds for this template.");
+    if (manifest.cloudflare.deploymentOwner !== "alchemy") {
+      errors.push("service.cloudflare.deploymentOwner must be alchemy for this template.");
     }
   }
 
@@ -877,7 +882,7 @@ async function main() {
         await readFile(configPath);
       } catch {
         issues.push(
-          `${relativePath}: Cloudflare config ${manifest.cloudflare.configPath} does not exist.`,
+          `${relativePath}: the Alchemy stack file ${manifest.cloudflare.configPath} does not exist.`,
         );
       }
     }

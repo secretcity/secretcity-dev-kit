@@ -3,7 +3,7 @@
     "target": "ES2023",
     "module": "ESNext",
     "lib": ["ES2023"],
-    "types": [],
+    "types": ["node", "@cloudflare/workers-types"],
     "skipLibCheck": true,
     "moduleResolution": "Bundler",
     "allowImportingTsExtensions": true,
@@ -19,6 +19,11 @@
     "noFallthroughCasesInSwitch": true,
     "resolveJsonModule": true
   },
-  "include": ["./**/*.ts", "../.cloudflare/types/index.d.ts"],
+  "include": [
+    "./**/*.ts",
+    "../../../alchemy.run.ts",
+    "../../../infra/**/*.ts",
+    "../../../tooling/kit/*.d.mts"
+  ],
   "exclude": ["./**/*.test.ts"]
 }

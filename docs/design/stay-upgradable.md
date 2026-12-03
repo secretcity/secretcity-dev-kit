@@ -171,7 +171,7 @@ packages/ui/themes/<every theme folder the snapshot holds>/
 - `apps/web/public/_headers` is held by structure in an app: the kit's text (the snapshot keeps it) with the app's frame source applied (`applyFrameSource`, the function `frame:generate` uses) must equal the app's file, and any other difference fails (`generated-headers-edited`). `frame:check` alone holds only `frame-src`, and BL-505 four directives of the first policy. An app that needs more origins needs a future kit option; the failing text says so. The overlay keeps `_headers` in its `GENERATED` list.
 - `packages/create-app/template/` is generated only below `app/`, the folder `create-app:sync-template` writes and `create-app:check-template` holds file by file. `template/service/` is the kit's, held by hash.
 
-`IDENTITY_FILES`: `apps/web/cloudflare.config.ts`. Before comparing, the checker replaces, in the kit's text, the kit's `service.yaml` `id` with the app's (as `kit:init` does). The list empties when the Alchemy stack takes over the Worker and that file goes; that change also deletes the constant's entry.
+`IDENTITY_FILES`: empty since the Alchemy stack owns the Worker and `apps/web/cloudflare.config.ts` is gone (it held `apps/web/cloudflare.config.ts` until then). Before comparing, the checker replaces, in the kit's text, the kit's `service.yaml` `id` with the app's (as `kit:init` does). The list empties when the Alchemy stack takes over the Worker and that file goes; that change also deletes the constant's entry.
 
 ### 1.4 Where the kit's version of a file comes from: the snapshot
 

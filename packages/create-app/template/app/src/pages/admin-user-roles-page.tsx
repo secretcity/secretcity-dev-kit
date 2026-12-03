@@ -134,9 +134,11 @@ export function AdminUserRolesPage({ roleGroups }: { readonly roleGroups: RoleGr
         <h3 className="font-semibold text-ink">Managed in service.yaml</h3>
         <p className="text-sm leading-6 text-ink-muted">
           This app has no invitations and no first-user administrator. To give someone access, or
-          change their role, edit the lists in <code>service.yaml</code> <code>access</code> and run{" "}
-          <code>vp run deploy</code>; Access and the app both pick it up. Group lists apply only
-          when people sign in through an identity provider that sends groups.
+          change their role, edit the lists in <code>service.yaml</code> <code>access</code> and
+          merge the change into <code>main</code> through a pull request. Then a person runs{" "}
+          <code>vp run infra:plan</code> and <code>vp run infra:apply &lt;code&gt;</code>, which
+          plan from a fresh clone of <code>main</code>; Access and the app both pick it up. Group
+          lists apply only when people sign in through an identity provider that sends groups.
         </p>
       </LayerCard>
     </div>

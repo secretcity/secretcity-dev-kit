@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "effect": "catalog:",
     "yaml": "catalog:"
   },
   "devDependencies": {

@@ -16,19 +16,10 @@ brand:
   name: "Agent dev kit"
   tile: a
 cloudflare:
-  configPath: apps/web/cloudflare.config.ts
-  deploymentOwner: workers-builds
+  configPath: alchemy.run.ts
+  deploymentOwner: alchemy
 `,
   "package.json": `${JSON.stringify({ name: "secretcity-dev-kit", private: true }, null, 2)}\n`,
-  "apps/web/cloudflare.config.ts": `export default defineConfig(() => ({
-  worker: {
-    name: "secretcity-dev-kit",
-    env: {
-      DB: bindings.d1({ name: "secretcity-dev-kit-users-production" }),
-    },
-  },
-}));
-`,
   "apps/web/index.html": `<!doctype html>
 <html lang="en">
   <head>
@@ -39,7 +30,7 @@ cloudflare:
 `,
 };
 
-test("kit:init renames the service, Worker, D1 databases, title and brand together", () => {
+test("kit:init renames the service, package, title and brand together", () => {
   const identity = parseIdentity([
     "--id",
     "chores",
@@ -58,9 +49,9 @@ test("kit:init renames the service, Worker, D1 databases, title and brand togeth
   expect(out["service.yaml"]).toContain("repository: you/chores\n");
   expect(out["service.yaml"]).toContain('brand:\n  name: "Chores"\n  tile: c\ncloudflare:');
   expect(JSON.parse(out["package.json"]).name).toBe("chores");
-  expect(out["apps/web/cloudflare.config.ts"]).toContain('name: "chores"');
-  expect(out["apps/web/cloudflare.config.ts"]).toContain("chores-users-production");
-  expect(out["apps/web/cloudflare.config.ts"]).not.toContain("secretcity-dev-kit");
+  // The stack takes the Worker and database names from service.yaml `id`, so no other file holds them.
+  expect(out["service.yaml"]).not.toContain("secretcity-dev-kit");
+  expect(Object.keys(out)).not.toContain("alchemy.run.ts");
   expect(out["apps/web/index.html"]).toContain("<title>Chores</title>");
 });
 
@@ -70,7 +61,7 @@ test("kit:init rejects a tile that is not one lowercase letter", () => {
   ).toThrow(/--tile/);
 });
 
-test("kit:init keeps the stack id on resources and gives the app its own app id", () => {
+test("kit:init keeps the stack id and gives the app its own app id", () => {
   const identity = parseIdentity([
     "--id",
     "agentic-inbox",
@@ -86,7 +77,6 @@ test("kit:init keeps the stack id on resources and gives the app its own app id"
   const out = Object.fromEntries(rewriteFiles(identity, files));
 
   expect(out["service.yaml"]).toContain("id: agentic-inbox\napp: inbox\n");
-  expect(out["apps/web/cloudflare.config.ts"]).toContain("agentic-inbox-users-production");
 });
 
 test("kit:init rejects an app id that is not kebab-case", () => {

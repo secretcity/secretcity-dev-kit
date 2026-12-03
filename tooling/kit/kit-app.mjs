@@ -10,10 +10,11 @@ import {
 
 /**
  * Files an app may change only by `kit:init`'s identity rewrite: the kit's text, with the kit's
- * stack id replaced by the app's, must equal the app's text. The list empties when the Alchemy
- * stack takes over the Worker and `apps/web/cloudflare.config.ts` goes.
+ * stack id replaced by the app's, must equal the app's text. The list is empty now that the Alchemy
+ * stack owns the Worker and `apps/web/cloudflare.config.ts` is gone: the stack reads the id from
+ * service.yaml, so there is nothing to rewrite.
  */
-export const IDENTITY_FILES = ["apps/web/cloudflare.config.ts"];
+export const IDENTITY_FILES = [];
 
 /** Outputs a generator writes in an app that an overlay's list does not hold. Each is held by a `ready` step. */
 export const APP_GENERATED_EXTRA = ["apps/web/src/routeTree.gen.ts", "pnpm-lock.yaml"];

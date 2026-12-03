@@ -2,10 +2,14 @@
   "name": "web",
   "private": true,
   "scripts": {
-    "dev": "cf dev",
+    "dev": "node ../../tooling/kit/dev.mjs",
     "test": "vp test run",
     "preview:verify": "preview-verify --app-dir . --url \"$PREVIEW_URL\""
   },
-  "dependencies": { "@tanstack/react-router": "catalog:" },
-  "devDependencies": { "@tanstack/router-plugin": "catalog:", "cf": "catalog:" }
+  "dependencies": {
+    "@tanstack/react-router": "catalog:"
+  },
+  "devDependencies": {
+    "@tanstack/router-plugin": "catalog:"
+  }
 }

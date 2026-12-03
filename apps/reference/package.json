@@ -5,9 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vp dev",
-    "test": "vp test run",
+    "test": "vp test run && vp run typecheck",
     "build": "vp build",
-    "preview": "vp preview"
+    "preview": "vp preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "plan": "node ../../tooling/kit/reference-site.mjs plan",
+    "release-check": "node ../../tooling/kit/reference-site.mjs release-check"
   },
   "dependencies": {
     "@cloudflare/kumo": "catalog:",
@@ -19,6 +22,7 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
     "@secretcity/preview-verify": "workspace:*",
     "@tailwindcss/vite": "catalog:",
     "@tanstack/router-plugin": "catalog:",
@@ -26,9 +30,12 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
+    "alchemy": "catalog:",
+    "effect": "catalog:",
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
-    "vite-plus": "catalog:"
+    "vite-plus": "catalog:",
+    "yaml": "catalog:"
   }
 }

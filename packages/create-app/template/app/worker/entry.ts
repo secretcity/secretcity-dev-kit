@@ -24,7 +24,7 @@ import {
   saveAppSettings,
   saveAssistantSwitch,
 } from "./app-settings-store.ts";
-import type { AppWorkerEnvironment } from "./types.ts";
+import type { AppWorkerEnvironment, Env } from "./types.ts";
 import { APP_NAME } from "../src/brand.ts";
 import { ASSISTANT_ENABLED_IN_CODE } from "../src/assistant-setting.ts";
 import {
@@ -79,7 +79,7 @@ async function handleApplicationRequest(
     if (!deploymentKey) {
       return Response.json({ error: "app-environment-not-configured" }, { status: 503 });
     }
-    // The role comes from the access lists on every request (APP_ROLES in cloudflare.config.ts,
+    // The role comes from the access lists on every request (APP_ROLES in alchemy.run.ts,
     // from service.yaml). Not listed, no access: there is no first-user admin and no invitation.
     const role = await authorizeAppRole(
       request,

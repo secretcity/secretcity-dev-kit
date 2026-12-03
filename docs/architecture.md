@@ -10,7 +10,7 @@ Each app is one Cloudflare Worker in one Git repository:
 
 ```text
 apps/web/src/        React app (Kumo components, design-system styles); routes/ holds the file-based routes
-apps/reference/      The kit's reference site (published at https://kit.secretcity.dev): a static React site with every pattern and sample data. It is not part of an app and is not copied into one
+apps/reference/      The kit's reference site (published at https://kit.secretcity.dev): a static React site with every pattern and sample data. It stays in the kit and is not copied into an app; it has its own public stack ([the kit's reference site page](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/reference-site.md))
 apps/web/worker/     Worker: serves the built app and the /api routes
 packages/ui/         Design-system tokens, Kumo theme, shared wrappers, chart palette
 packages/app-worker/ Worker baseline: Access sign-in, roles from the `service.yaml` sign-in lists, user directory, D1 migrations
@@ -19,8 +19,8 @@ packages/preview-verify/ Headless-Chrome verification of a Preview (`vp run prev
 packages/create-app/ `vp create app`: writes a new app into a monorepo that vendors the baseline
 migrations/          D1 schema, numbered SQL files (baseline copies plus the app's own)
 tooling/             Generators and checks: tokens, brand, kit:init, service manifest
-alchemy.run.ts       The app's supporting resources
-apps/web/cloudflare.config.ts  Worker configuration: the production mode and the Preview mode (ctx.isPreview)
+alchemy.run.ts       The app's Alchemy stack: the Worker, its D1 database and, in production, the Access application (kit file)
+infra/app.ts         Your own resources and Worker bindings; empty in the kit, never overwritten by a kit release
 service.yaml         The app's identity: id, repository, brand, deployment owner
 ```
 
@@ -34,18 +34,30 @@ The app is a single-page app on [TanStack Router](https://tanstack.com/router) (
 - **Links.** The shell takes a `renderLink`; `src/lib/router-link.tsx` renders anchors that navigate through the router's history without a page load. Modified clicks and absolute URLs keep the browser's behaviour.
 - **404.** The root route's `notFoundComponent` renders inside the shell for an address no route matches.
 
-Cloudflare serves the built app as static assets with `notFoundHandling: "single-page-application"`: any address with no file falls back to `index.html`, and the router takes over in the browser. `/api/*`, `/admin` and `/admin/*` run the Worker first (`assets.runWorkerFirst` in `cloudflare.config.ts`), so the Access and role checks cover them: a non-admin gets 403 for an admin page as well as for its API.
+Cloudflare serves the built app as static assets with `notFoundHandling: "single-page-application"`: any address with no file falls back to `index.html`, and the router takes over in the browser. `/api/*`, `/admin` and `/admin/*` run the Worker first (`assets.runWorkerFirst` in `alchemy.run.ts`), so the Access and role checks cover them: a non-admin gets 403 for an admin page as well as for its API.
 
 ## Who owns what
 
-| Part                                        | Owner                                         | How it changes                                                                    |
-| ------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------- |
-| Worker code, production and Previews        | Workers Builds                                | Push to `main`, or to any other branch for a Preview                              |
-| D1 databases and other supporting resources | The app's Alchemy stack, stage `prod`         | `vp run infra:plan`, then a person runs `vp run infra:deploy`                     |
-| The state store                             | Alchemy, once per account ([state](state.md)) | `vp run deploy` creates it after you confirm                                      |
-| Checks                                      | GitHub Actions                                | `vp run ready` and a gitleaks scan on every push; holds no Cloudflare credentials |
+| Part                                                                    | Owner                                                      | How it changes                                                                     |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| The Worker, its D1 database, other resources and the Access application | The app's Alchemy stack (`alchemy.run.ts`, `infra/app.ts`) | `vp run infra:plan`, then a person runs `vp run infra:apply <code>`                |
+| Local development                                                       | `alchemy dev`                                              | `vp run dev`: local state, local emulation, no account                             |
+| The state store and its export bucket                                   | Alchemy, once per account ([state](state.md))              | A person runs `vp run state:bootstrap` and confirms; `vp run state:check` reads it |
+| Checks                                                                  | GitHub Actions                                             | `vp run ready` and a gitleaks scan on every push; holds no Cloudflare credentials  |
 
-Each resource has exactly one owner, so no two tools fight over it. Alchemy never uploads the Worker, and Workers Builds never creates a database. [ADR 0001](../decisions/0001-alchemy-app-resource-lifecycle.md) records why.
+Each resource has exactly one owner, so no two tools fight over it. The Alchemy stack declares the Worker and everything it binds, so one plan shows the whole change and the Worker's `Env` type is inferred from it (`Cloudflare.InferEnv`); there is no generated type file and no separate Worker configuration file. A person approves every deploy. [ADR 0001](../decisions/0001-alchemy-app-resource-lifecycle.md) records the earlier arrangement, in which another service uploaded the Worker.
+
+### Stages
+
+The stack runs in three kinds of stage, and `alchemy.run.ts` refuses any other name:
+
+- `prod` is production. The stack declares the Cloudflare Access application first, from `service.yaml` `access`, for the Worker's hostnames (its custom domain when `cloudflare.domain` is set, and its workers.dev name), and the Worker binds the application's audience, so the Worker never exists without Access in front of it.
+- `pr-<n>` is the Preview of pull request `n`. It declares no Access application. Its `ACCESS_AUD` and `ACCESS_TEAM_DOMAIN` bindings come from `PREVIEW_ACCESS_AUD` and `PREVIEW_ACCESS_TEAM_DOMAIN` in the environment of the run; when they are empty the Worker refuses every request (fail closed). Every physical resource name carries the stage, so a Preview never shares a database with production.
+- The local stage is what `vp run dev` uses. It declares no Access application and keeps its state under `.alchemy/` on your machine.
+
+### Adding your own resources
+
+`infra/app.ts` is yours. Declare a bucket, namespace or queue there and return it in `env`; the same plan creates it and it appears in `Env` under the same name. The file lists the binding names the kit uses itself, which you may not reuse. The `add-resource` skill walks through it.
 
 ## Identity and access
 
@@ -56,14 +68,15 @@ Two checks, in order:
 
 The Worker does not trust Access alone, so a misconfigured route or policy cannot open the app. Roles are decided on every request by `authorizeAppRole` in `packages/app-worker/src/app-roles.ts`, from the lists in `service.yaml` `access`: an address in `adminEmails` is an admin, one in `memberEmails` a member, and anyone else is refused with a "not on the list" page. Groups from your identity provider are an optional second source (`adminGroups`, `memberGroups`). There is no first-user admin and no invitation; `/admin/users` lists who has signed in and their role, read-only. [Sign-in and roles](baseline.md#sign-in-and-roles) has the full rules.
 
-In local development (`vp run dev`, which runs `cf dev`), the Worker skips Access and signs you in as `admin@example.test`, or `LOCAL_USER_EMAIL` from `.dev.vars`, in the app's first admin group, or the groups in `LOCAL_USER_GROUPS`. That path exists only in development builds.
+In local development (`vp run dev`, which runs `alchemy dev` on the Vite dev server), the Worker skips Access and signs you in as `admin@example.test`, or `LOCAL_USER_EMAIL` from `.dev.vars`, in the app's first admin group, or the groups in `LOCAL_USER_GROUPS`. That path exists only in development builds.
 
 ## Data and Previews
 
 - D1 holds users, app settings (title, logo path, theme) and each user's colour-mode preference.
-- Every row carries a deployment key. Production uses one key; each Preview uses its hostname, so Previews sharing the Preview database do not see each other's rows. This is logical separation in one database, not physical isolation.
-- Schema changes are new numbered files in `migrations/`. Alchemy applies them remotely; `vp run infra:dev:migrate` applies them to the local simulation `cf dev` uses.
-- The baseline migrations (`0001`–`0004` and `9003` onward) live in `packages/app-worker/migrations/` and are copied byte for byte into the app's `migrations/`, because Alchemy and `cf d1 migrations apply` read one folder. After taking a kit update run `vp run baseline:sync-migrations`; baseline-check rule BL-201 fails when a copy drifts. App migrations are numbered below 9000 (BL-202).
+- Production keeps an unused, retained `<id>-users-preview` only so 1.x apps keep their data (docs/state.md); it takes one database slot, and each Preview has its own database.
+- Every row carries a deployment key. Production uses one key; each Preview uses its hostname. Every Preview has its own database, so a Preview never sees production's rows or another Preview's; the key is a second guard inside each database.
+- Schema changes are new numbered files in `migrations/`. Alchemy's D1 resource applies them: to the local database under `vp run dev`, and to the account's database on a person's `vp run infra:apply <code>`. There is one migration applier, so no separate local migration command exists.
+- The baseline migrations (`0001`–`0004` and `9003` onward) live in `packages/app-worker/migrations/` and are copied byte for byte into the app's `migrations/`, because Alchemy's D1 resource reads one folder. After taking a kit update run `vp run baseline:sync-migrations`; baseline-check rule BL-201 fails when a copy drifts. App migrations are numbered below 9000 (BL-202).
 
 ## Browser security
 

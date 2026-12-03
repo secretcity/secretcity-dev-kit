@@ -11,8 +11,8 @@ import {
 } from "../../../../packages/baseline-check/src/fixture-project.ts";
 import { runBaselineCheck } from "../../../../packages/baseline-check/src/run-baseline-check.ts";
 import {
-  evaluateCloudflareConfig,
-  type CloudflareConfigEvaluation,
+  evaluateStack,
+  type StackEvaluation,
 } from "../../../../packages/baseline-check/src/worker-config.ts";
 import { PATTERNS, type PatternEntry } from "./registry.ts";
 import { REPOSITORY_ROOT } from "./repository-root.ts";
@@ -30,10 +30,10 @@ afterEach(() => {
   project = undefined;
 });
 
-// The passing fixture's Worker configuration is the same text in every copy: evaluate it once.
-let evaluation: CloudflareConfigEvaluation | undefined;
-function evaluateOnce(configFile: string): CloudflareConfigEvaluation {
-  evaluation ??= evaluateCloudflareConfig(configFile);
+// The passing fixture's stack is the same text in every copy: evaluate it once.
+let evaluation: StackEvaluation | undefined;
+function evaluateOnce(stackFile: string): StackEvaluation {
+  evaluation ??= evaluateStack(stackFile);
   return evaluation;
 }
 
@@ -55,7 +55,7 @@ function checkWith(pattern: PatternEntry, file: string) {
     appDirectory: project.appDirectory,
     repoRoot: project.root,
     now: new Date("2026-11-08T00:00:00Z"),
-    evaluateCloudflareConfig: evaluateOnce,
+    evaluateStack: evaluateOnce,
   });
 }
 
@@ -66,7 +66,7 @@ describe("the pattern examples against baseline-check", () => {
       appDirectory: project.appDirectory,
       repoRoot: project.root,
       now: new Date("2026-11-08T00:00:00Z"),
-      evaluateCloudflareConfig: evaluateOnce,
+      evaluateStack: evaluateOnce,
     });
     expect(report.findings.filter((finding) => finding.severity === "error")).toEqual([]);
   });

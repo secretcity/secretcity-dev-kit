@@ -1,5 +1,5 @@
 import { authenticateAccessRequest } from "@secretcity/app-worker/access";
-import type { AppWorkerEnvironment } from "./types.ts";
+import type { AppWorkerEnvironment, Env } from "./types.ts";
 
 /**
  * The service's routes. Every request is authenticated with Access (baseline BL-501); a service

@@ -13,7 +13,7 @@ brand:
   tile: d
   family: secretcity.dev
 # Sign-in (docs/baseline.md, Sign-in). Cloudflare Access signs people in; the Worker checks the
-# Access token and then these lists. `vp run deploy` declares the Access application from the same
+# Access token and then these lists. `vp run infra:apply <code>` declares the Access application from the same
 # lists, so the Access gate and the app's own check agree.
 access:
   # Your Zero Trust team domain: https://<team>.cloudflareaccess.com (Zero Trust, Settings, Custom
@@ -33,22 +33,33 @@ access:
   memberGroups: []
   # Optional: the name of an existing login method on the account (Zero Trust, Settings,
   # Authentication, Login methods), such as your company's identity provider. Empty: sign-in by a
-  # one-time PIN emailed to a listed address; `vp run deploy` finds that method or offers to turn
-  # it on. Set: the Access application allows only the named method, which the deploy looks up and
-  # never creates or changes.
+  # one-time PIN emailed to a listed address; `vp run infra:plan` looks for that method and, when it is
+  # not turned on, stops and tells the person to turn on One-time PIN in the dashboard; it never
+  # offers to turn it on. Set: the Access application allows only the named method, which the plan
+  # looks up and never creates or changes.
   loginMethod: ""
 # Optional: where Alchemy keeps this app's state (docs/state.md). Leave it out to use the account's
 # shared store, the Worker `alchemy-state-store` on workers.dev. `workerName` and `domain` give the
 # app its own store Worker on a hostname of your own. `backend: local` keeps the state in the
-# ignored `.alchemy/` folder on the machine that deploys, for an account where Access sits in front
-# of every hostname and no store can be reached; every deploy still exports it to R2.
+# ignored `.alchemy/` folder on one machine, for `vp run dev`. A stack that keeps local state cannot
+# be applied to production through the kit: the guarded `infra:plan`, `infra:apply` and `infra:drift`
+# refuse it, because they run in a temporary clone. A Preview (pr-<n>) stage is refused as well.
+# Optional, for an app first deployed with kit 1.x only: `adoptWorker: <id>` (the id above) lets the first
+# 2.0 `infra:plan` take over the production Worker that `cf deploy` uploaded, which has no Alchemy tags.
+# Add it by pull request, check the plan's ADOPTS line, apply, then remove it by pull request. Any other
+# value is refused; a Preview or local run ignores it (docs/state.md, "An app deployed with a 1.x kit").
 # alchemy:
 #   stateStore:
 #     backend: local
+#   adoptWorker: my-app
 cloudflare:
-  configPath: apps/web/cloudflare.config.ts
-  deploymentOwner: workers-builds
-  # Optional: the app's own hostname, in one of the account's zones. `vp run deploy` adds it to the
+  # The production account's 32-character id (it names the account and is not a secret). `infra:plan`
+  # and `infra:apply` refuse unless it equals the account the token reads. Commit it through a pull request.
+  # accountId: ""
+  # The Alchemy stack that owns the Worker, its database and the Access application.
+  configPath: alchemy.run.ts
+  deploymentOwner: alchemy
+  # Optional: the app's own hostname, in one of the account's zones. `vp run infra:apply <code>` adds it to the
   # Access application first, then attaches it to the Worker as a custom domain. The workers.dev
   # address stays on, behind the same Access application; Previews use it.
   # domain: app.example.com

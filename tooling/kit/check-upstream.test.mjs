@@ -173,15 +173,6 @@ describe.skipIf(!inKit)("kit tooling", () => {
         },
         [["AGENTS.md", "kit-file-changed"]],
       ],
-      [
-        "identity file beyond the identity",
-        (a) =>
-          a.write(
-            "apps/web/cloudflare.config.ts",
-            `${a.read("apps/web/cloudflare.config.ts")}// binding\n`,
-          ),
-        [["apps/web/cloudflare.config.ts", "kit-file-changed"]],
-      ],
     ];
     test.each(edits)("fails on each kind of kit-file change: %s", async (_name, edit, expected) => {
       const app = fresh();

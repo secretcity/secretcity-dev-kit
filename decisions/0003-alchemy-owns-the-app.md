@@ -29,12 +29,14 @@ The app's Alchemy stack (`alchemy.run.ts`) owns, in each stage:
 
 - **The Worker**, declared with `Cloudflare.Website.Vite`, built and uploaded by Alchemy. The Worker's environment type is `Cloudflare.InferEnv` of that declaration. `apps/web/cloudflare.config.ts`, `apps/web/deployment.json` and the generated `cf:types` output go away.
 - **Its bindings**: every D1 database, bucket, namespace, queue and plain-text value the Worker reads is declared in the stack and bound there.
-- **Its D1 migrations**, with exactly one applier per place: Alchemy applies `migrations/` to the remote databases as part of an apply; the kit's local script (`vp run infra:dev:migrate`) applies them to the local simulation for development. Nothing else applies migrations to a remote database (no `cf d1 migrations apply --remote`, no hand-run SQL).
+- **Its D1 migrations**, with exactly one applier: Alchemy applies `migrations/` to the remote databases as part of an apply, and to the local database under `alchemy dev` (`vp run dev`). The kit has no migration script of its own (`vp run infra:dev:migrate` is gone). Nothing else applies migrations anywhere (no `cf d1 migrations apply`, remote or local, no hand-run SQL).
 - **Its Access application or applications**, declared from `service.yaml` `access` (who may sign in, the login method, the app's own hostname), in the production account only. Previews get sign-in another way (section 6).
 
 `cf deploy` and Workers Builds no longer deploy the Worker. A repository connected to Workers Builds under 1.x is disconnected as part of moving to 2.0; the migration notes say how.
 
 The Worker keeps failing closed: with no verified Access identity, or with `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` empty, every API request is refused. Where the Access application needs the Worker's id and the Worker needs the application's audience, the first apply may leave the Worker closed (503) until the audience is bound; it never leaves it open. A development build of the Worker signs every request in as a local admin, so Alchemy uploads only production builds, to every stage, and a test checks that the built Worker has no local identity.
+
+_Amended 3 Dec 2026: migrations have one applier, Alchemy, locally under `alchemy dev` as well as remotely. The decision first named a local script for the local database; `alchemy dev` applies the migrations itself, so the script went, and the plan's author accepted the change on 3 Dec 2026. Only the migrations bullet above changed._
 
 ### 2. The state store is created only on purpose
 
@@ -55,12 +57,11 @@ Only `vp run state:bootstrap`, which a person runs, creates or upgrades a state 
 
 ### 4. The production path
 
-1. `vp run infra:plan` runs Alchemy with `CI=true`, prints the plan, and prints a **plan code**: 12 characters derived from a hash over the plan, the commit, the stage, the Cloudflare account id and the stack name. The same plan, commit, stage, account and stack give the same code; a change to any of them gives a different one. The hash and how the plan is normalised before hashing are the apply work's to choose and document.
+1. `vp run infra:plan` runs, from the same kind of fresh clone, Alchemy with `CI=true`, prints the plan, and prints a **plan code**: 12 characters derived from a hash over the plan, the commit, the stage, the Cloudflare account id and the stack name. The same plan, commit, stage, account and stack give the same code; a change to any of them gives a different one. The hash and how the plan is normalised before hashing are the apply work's to choose and document.
 2. `vp run infra:apply <code>` is run by a person, never by an agent or CI. In this order, it:
    - refuses when the `CI` variable is set, or when standard input is not a terminal;
-   - fetches `main` from the repository's expected remote URL (or reads it with `git ls-remote`), never trusting a local `origin/main`, and refuses unless `HEAD` equals it. The expected URL comes from `service.yaml` `repository`, which is committed and reviewed on `main`, never from the working tree's git configuration;
-   - refuses unless the working tree is clean, counting untracked files as unclean;
-   - installs dependencies with the frozen lockfile;
+   - makes a fresh clone of the repository the retained bucket recorded for the stack, at the fetched tip of its branch (`main`; `release` for the reference stack), in a new temporary folder that is removed afterwards, and refuses unless the fetch and `git ls-remote` agree. The remote comes from the record in the retained bucket, which `service.yaml` `repository` must match, never from the working tree's git configuration; every git command runs without the person's or the system's git configuration. The person's own working tree is not required to be clean and its state (git configuration, index, refs, files) is not used (amended 3 Dec 2026: rounds 1 and 2 of the review showed that a working copy we do not control cannot be proved clean; `docs/design/guarded-apply.md`, "A fresh clone"). The checkout's own guard half, its `vp` and its `node_modules` stay trusted, like the person's ssh setup and `gh` sign-in, because whoever can write the checkout already runs code at `vp run`; the clone lives in a mode 700 folder under the user's cache, with no `node_modules` above it;
+   - installs dependencies in the clone with the frozen lockfile and without running install scripts, and runs the rest of the apply from the clone;
    - checks the state store (section 2);
    - takes the lock (item 3);
    - plans again and refuses if the new code differs from the one given;
@@ -93,6 +94,10 @@ There is no flag that answers yes for the person. The terminal, `CI` and typed-s
 - **CI never touches production.** CI never plans or applies production, never holds a production credential, and never runs `state:bootstrap`.
 - **Guards and the boundary.** A Preview deploy runs the pull request's own stack and workflow files, so anyone who can push a branch to the repository can change what the job does with the token. The stage, name and account guards stop mistakes; the account is what stops abuse. That is why the token is valid only in the preview account, which holds no production data, no production state and no credential for anything else.
 - **Residual risk: the state store's script.** Workers Scripts Edit can overwrite any Worker in the preview account, including `alchemy-state-store`. Because that Worker has an Access bypass (section 6), someone who can push a branch could change the workflow to upload their own code under that name and serve it to anyone, without sign-in, on the preview account's `workers.dev` hostname, or delete the preview store. The name guard stops this happening by mistake, not on purpose. The kit accepts this risk because it is confined to the preview account, which holds nothing of value, and records it here. A service token in place of the bypass would remove it, but Alchemy 2.0.0-beta.85's store client sends only a bearer token, so that is not available; the kit revisits this when Alchemy can send an Access service token.
+- **What `baseline-check` is, and is not.** The checker evaluates the stack with recorders in place of Alchemy and judges what the stack would create (BL-701 to BL-710). It is a guardrail against honest mistakes and against shapes it does not model; it fails closed on anything it cannot classify. It is not a security boundary against an author who sets out to fool it: a stack written to deceive it can detect the evaluator (the recorders, `BASELINE_CHECK_STACK_FILE`, the global mark `Symbol.for("secretcity.baseline-check.evaluating")`, the module hooks) and behave differently under it. The boundaries that hold are the three above: the separate preview account, where production's D1, Durable Object, R2 and queue ids do not exist; the CI token, which works only in that account; and the Preview guard and the guarded apply.
+
+  A finding is ranked by that boundary. One that needs deliberately obfuscated app code, and is contained by the account boundary, is a note. These still block: honest code that goes wrong, crossing the account boundary, reaching the state store, a real run seeing `isEvaluation`, and a placeholder upload.
+
 - **Disposable.** Preview stages declare no Access application (the token cannot create one) and are not exported (the token cannot write R2). A destroyed stage is recreated by the next push.
 
 ### 6. Sign-in on Previews
