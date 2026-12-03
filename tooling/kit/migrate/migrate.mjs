@@ -637,7 +637,7 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
         .map((file) => `${file} to ${ownPath(file)}`)
         .join(
           ", ",
-        )}. The originals stay (the migration never deletes your files). \`vp run kit:upstream-check\` fails on them until you remove them, after the update: \`git rm ${outside.join(" ")}\`.`,
+        )}. The originals stay (the migration never deletes your files). \`vp run kit:upstream-check\` fails on them until you remove them, after the update: \`git rm -f ${outside.join(" ")}\`.`,
     );
     removals.push(...outside);
   }
