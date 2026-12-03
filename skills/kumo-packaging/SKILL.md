@@ -22,13 +22,13 @@ App code never touches these files: no `!important`, no `.kumo-*` selector, no `
 1. Check the element sits under `data-theme="secretcity"`. Portals inherit it from `<html>`.
 2. Find which Kumo variable it reads. If the theme does not map it, add a `var()` to `secretcity-theme.css` and a row to the map.
 3. If the look comes from a utility class (a pill radius, a gradient), add one scoped rule to `secretcity-overrides.css` with the reason in a comment, and a row to the overrides table.
-4. Check light and dark on the `/kumo` page for that component.
+4. Check light and dark on the reference site's `/kumo` page for that component (`vp run dev` in `apps/reference`).
 
 ## Add a Kumo component
 
 1. Look at the `/kumo` pages and `docs/kumo.md` Per-component rules first; the theme may already cover it.
 2. Import it per component (`@cloudflare/kumo/components/button`) to keep bundles small.
-3. Put it on a `/kumo` page in `apps/web/src/pages/` with the others, so the next upgrade checks it.
+3. Put it on a `/kumo` page in `apps/reference/src/pages/` with the others, so the next upgrade checks it.
 
 ## Upgrade Kumo
 

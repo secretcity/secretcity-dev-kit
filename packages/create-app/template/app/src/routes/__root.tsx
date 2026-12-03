@@ -1,28 +1,15 @@
 import { useEffect } from "react";
 import { Outlet, createRootRoute, useRouterState } from "@tanstack/react-router";
-import {
-  AppFrame,
-  CurrentUserMenu,
-  DataTipLayer,
-  SectionSubnav,
-  SiteFrame,
-  nameToShow,
-} from "@secretcity/ui";
+import { AppFrame, CurrentUserMenu, DataTipLayer, SectionSubnav, nameToShow } from "@secretcity/ui";
 import { APP_FAMILY, KIT_CREDIT } from "../brand.ts";
 import { FRAME_SETTINGS } from "../frame-settings.ts";
 import { resolveAppAppearance } from "../lib/app-appearance.ts";
 import { AppStateProvider, useAppState } from "../lib/app-state.tsx";
 import { AppRefusalPage } from "../pages/app-refusal-page.tsx";
 import type { AppProfile } from "../lib/app-profile.ts";
-import {
-  primaryNavigation,
-  siteFooterColumns,
-  siteNavigation,
-  siteSectionHref,
-  subnavFor,
-} from "../lib/navigation.ts";
+import { primaryNavigation, subnavFor } from "../lib/navigation.ts";
 import { NOT_FOUND_PAGE, type PageMeta } from "../lib/page-meta.ts";
-import { AppLinkButton, renderRouterLink } from "../lib/router-link.tsx";
+import { renderRouterLink } from "../lib/router-link.tsx";
 
 export const Route = createRootRoute({
   component: RootLayout,
@@ -64,9 +51,8 @@ const KIT_LINK = KIT_CREDIT ? (
 ) : undefined;
 
 /**
- * Renders the frame around the matched page. App pages get `AppFrame`: the left rail's grouped
- * navigation, the header and footer rows, the section sub-navigation and the assistant panel. Site pages
- * (`frame: "site"`) get `SiteFrame`: the top bar, the page and the footer.
+ * Renders the frame around the matched page: `AppFrame` with the left rail's grouped navigation,
+ * the header and footer rows, the section sub-navigation and the assistant panel.
  */
 function Layout() {
   const { settings, assistant, profile, refusal, colorMode, setColorMode } = useAppState();
@@ -112,37 +98,6 @@ function Layout() {
   const body = refusal ? (
     <AppRefusalPage refusal={refusal} appName={settings.applicationTitle} />
   ) : null;
-
-  if (page.frame === "site") {
-    return (
-      <SiteFrame
-        actions={
-          <span className="flex items-center gap-3">
-            <span className="hidden sm:inline-flex">
-              <AppLinkButton href="/patterns" size="sm" variant="primary">
-                Open the patterns
-              </AppLinkButton>
-            </span>
-            {userMenu}
-          </span>
-        }
-        brand={{
-          applicationTitle: settings.applicationTitle,
-          family: APP_FAMILY,
-          logoUrl: settings.applicationLogoUrl,
-        }}
-        currentHref={siteSectionHref(pathname)}
-        footerBar={KIT_LINK}
-        footerColumns={siteFooterColumns}
-        footerNote="Patterns for clear, calm data surfaces. Black and white chrome, colour only where it means something."
-        nav={siteNavigation}
-        renderLink={renderRouterLink}
-      >
-        {body ?? <Outlet />}
-        <DataTipLayer />
-      </SiteFrame>
-    );
-  }
 
   return (
     <AppFrame

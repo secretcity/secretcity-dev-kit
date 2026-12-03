@@ -27,6 +27,8 @@ export default defineConfig({
       "packages/ui/src/color-tokens.ts",
       "packages/ui/src/theme-extension.css",
       "apps/web/public/**",
+      "apps/reference/src/routeTree.gen.ts",
+      "apps/reference/public/**",
       // A byte copy of apps/web, kept by `vp run create-app:sync-template`.
       "packages/create-app/template/**",
       "packages/baseline-check/fixtures/**",
@@ -36,6 +38,7 @@ export default defineConfig({
     ignorePatterns: [
       ".cloudflare/**",
       "apps/web/src/routeTree.gen.ts",
+      "apps/reference/src/routeTree.gen.ts",
       "packages/create-app/template/**",
       "packages/ui/src/color-tokens.ts",
       "packages/baseline-check/fixtures/**",

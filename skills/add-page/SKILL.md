@@ -5,7 +5,7 @@ description: Adds a UI page or component to a web app using the AppFrame, Kumo a
 
 # Add a page
 
-Pages are Kumo components in the `@secretcity/ui` frame, styled by tokens. This skill is the procedure. The rules for colour, badges, icons, voice and accessibility are in [`ui-guidelines`](../ui-guidelines/SKILL.md); the pages to copy are listed in [`use-pattern-pages`](../use-pattern-pages/SKILL.md). The baseline rules are BL-401 to BL-407 (BL-407: routing is TanStack Router).
+Pages are Kumo components in the `@secretcity/ui` frame, styled by tokens. This skill is the procedure. The rules for colour, badges, icons, voice and accessibility are in [`ui-guidelines`](../ui-guidelines/SKILL.md); the pages to copy, which live in `apps/reference`, are listed in [`use-pattern-pages`](../use-pattern-pages/SKILL.md). The baseline rules are BL-401 to BL-407 (BL-407: routing is TanStack Router).
 
 ## Procedure
 
