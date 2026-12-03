@@ -80,6 +80,9 @@ export const Website = {
           compatibilityDate: resolved.compatibility?.date,
           observability: resolved.observability,
           assets: resolved.assets,
+          workersDev: resolved.workersDev,
+          domain: resolved.domain,
+          routes: resolved.routes,
           env,
         });
         return { url: "https://evaluated.invalid" };

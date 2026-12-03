@@ -50,7 +50,7 @@ describe("sign-in stays closed in every kind of stage", () => {
 
 describe("the stack and the kit's scripts never take over or force", () => {
   test("nothing adopts resources", () => {
-    for (const path of ["alchemy.run.ts", "infra/app.ts"]) {
+    for (const path of ["alchemy.run.ts", "infra/app.ts", "apps/reference/alchemy.run.ts"]) {
       expect(withoutComments(read(path)), path).not.toMatch(/\badopt\b|--adopt/);
     }
     const kit = readdirSync(join(root, "tooling/kit"))

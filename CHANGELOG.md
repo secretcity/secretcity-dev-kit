@@ -12,6 +12,8 @@ Releases are Git tags (`copier copy --vcs-ref <tag>`). The baseline contract the
 - **`infra/app.ts`, the app's extension point.** It ships empty and a kit release never overwrites it. A resource declared there and returned in `env` is created by the same plan and appears in `Env` under the same name. The names the kit binds itself are listed in the file, and the stack refuses a duplicate.
 - **Stages.** `prod` is production, `pr-<n>` is a Preview and the local stage is what `vp run dev` uses; any other name is refused. Production declares the Access application in the stack from `service.yaml` `access`. A Preview declares none: its `ACCESS_AUD` and `ACCESS_TEAM_DOMAIN` come from `PREVIEW_ACCESS_AUD` and `PREVIEW_ACCESS_TEAM_DOMAIN`, and while they are empty the Worker refuses every request.
 
+- **The reference site's own stack.** `apps/reference/alchemy.run.ts` is a separate Alchemy stack for the public site: one Worker that serves static assets, no sign-in, no database, secret or binding, the `prod` stage only, and fixed names that differ from the app's. Its custom domain is declared and off until `KIT_REFERENCE_DOMAIN` is set. `vp run reference:plan` prints the stack's plan offline, `vp run reference:release-check` checks that the checkout is the `release` branch at its tag, and a workflow runs both when `release` moves. See [`docs/reference-site.md`](docs/reference-site.md).
+
 ### Changed
 
 - **A lean starter.** `apps/web` starts with one starter page instead of the demo pages. The pattern, guide, colour, Kumo and shell pages moved to the kit's reference site in `apps/reference`: a static React site built from `packages/ui`, with no Worker and no sign-in. Copier leaves it out of an app, and `echarts` is no longer an app dependency.

@@ -20,6 +20,8 @@ const read = (path) =>
 const stackFiles = {
   "alchemy.run.ts": read("alchemy.run.ts"),
   "infra/app.ts": read("infra/app.ts"),
+  // The reference site's own stack (docs/reference-site.md) is a stack too.
+  "apps/reference/alchemy.run.ts": read("apps/reference/alchemy.run.ts"),
 };
 
 /** True when a stack source declares an R2 bucket resource. */

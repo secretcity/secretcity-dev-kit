@@ -1,0 +1,47 @@
+name: Reference site release
+
+# Verification only, like ci.yml: no Cloudflare credential, nothing is deployed. It runs when the
+# owner moves the `release` branch to a release tag (docs/reference-site.md), and checks that the
+# branch is at the tag, that the site builds, and what the site's stack would declare. The owner
+# applies the site from a checkout of this branch.
+on:
+  push:
+    branches: [release]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reference-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the release with its tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check the branch is at its release tag
+        run: pnpm exec vp run reference:release-check
+
+      - name: Build the site
+        run: pnpm exec vp -C apps/reference build
+
+      - name: Show the site's offline plan
+        run: pnpm exec vp run reference:plan
