@@ -18,7 +18,8 @@ This record sets safety policy for release 2.0. Code that deploys, applies, dest
 - Alchemy 2.0 can declare a Vite-built Worker with its bindings (`Cloudflare.Website.Vite`) and infer the Worker's environment type from the stack (`Cloudflare.InferEnv`). One tool can now own the whole app.
 - The maintainer decided on 3 Dec 2026, approving the 2.0 plan ([roadmap](../docs/roadmap/2.0.md)), that Alchemy owns and uploads the Worker in 2.0, that CI holds a Cloudflare credential so each pull request gets a Preview, that production applies stay a person's step, and that Previews run in a separate Cloudflare account.
 - Alchemy's Cloudflare state store is a Worker in the account with its access token and encryption key in Secrets Store ([state](../docs/state.md)). A token that can upload Workers in an account can upload a Worker that binds those secrets and reads them. So any credential that can deploy a Preview in the production account can, in effect, read and rewrite production state. That is why Previews cannot share the production account.
-- Alchemy creates its state store as a side effect of the first command that needs it, plans included, unless it runs non-interactively (`CI=true`) and the kit's scripts check for the store first.
+- Alchemy (2.0.0-beta.85) creates a missing state store, or upgrades an outdated one, whenever a command runs with `--yes`, whether or not `CI` is set; a deploy or destroy that cannot prompt needs `--yes`. `CI=true` only stops Alchemy from asking. The one thing that stops it creating or upgrading the store is a check the kit makes before it calls Alchemy.
+- The Cloudflare state store in that release has no lease: it writes one key per request, and its Durable Object serialises each request, not a whole run.
 
 ## Decision
 
@@ -33,50 +34,74 @@ The app's Alchemy stack (`alchemy.run.ts`) owns, in each stage:
 
 `cf deploy` and Workers Builds no longer deploy the Worker. A repository connected to Workers Builds under 1.x is disconnected as part of moving to 2.0; the migration notes say how.
 
-The Worker keeps failing closed: with no verified Access identity, or with `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` empty, every API request is refused. Where the Access application needs the Worker's id and the Worker needs the application's audience, the first apply may leave the Worker closed (503) until the audience is bound; it never leaves it open.
+The Worker keeps failing closed: with no verified Access identity, or with `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` empty, every API request is refused. Where the Access application needs the Worker's id and the Worker needs the application's audience, the first apply may leave the Worker closed (503) until the audience is bound; it never leaves it open. A development build of the Worker signs every request in as a local admin, so Alchemy uploads only production builds, to every stage, and a test checks that the built Worker has no local identity.
 
 ### 2. The state store is created only on purpose
 
-The state store is created or upgraded only by `vp run state:bootstrap`, and a person runs it. `vp run infra:plan`, `vp run dev`, `vp run ready`, `vp run infra:drift` and every CI job run Alchemy with `CI=true` and check for the store before calling Alchemy; on an account without a current store they stop and say so. None of them ever creates or upgrades the store. `vp run state:check` (read-only) says whether the store is missing, current or outdated.
+Only `vp run state:bootstrap`, which a person runs, creates or upgrades a state store.
+
+`vp run state:check`, `vp run infra:plan`, `vp run infra:drift`, `vp run infra:apply` and the CI Preview deploy and destroy jobs each check, immediately before they call Alchemy, that the store is present and serves the version the pinned Alchemy expects (`STATE_STORE_VERSION`). If the store is missing or at another version, they refuse, say so and name `vp run state:bootstrap`; they never call Alchemy in that case. `state:check` is read-only and reports missing, current or outdated. All of them run Alchemy with `CI=true`, but that is not the guard; the version check is. Without it, a pull request that bumps Alchemy would upgrade the production store at the next apply.
+
+`vp run dev` and `vp run ready` use local state and never call a Cloudflare account, so a fresh copy runs both with no account at all.
 
 ### 3. A retained backup outside every stack
 
-`state:bootstrap` also creates one private R2 bucket per account, at account level, that belongs to no app stack. Because no stack declares it, no stack destroy can remove it. Before every production apply, the apply writes the stack's whole state to it as one dated JSON document, keyed by stack, stage and time; if that write fails, nothing is applied. The bucket holds decrypted state, so it stays private: no public access, no custom domain, no token that CI holds can write or delete it. Each app's own `<id>-infra-state` bucket from 1.x leaves the stack; the migration notes say how to keep its old exports.
+`state:bootstrap` also creates one private R2 bucket per account, at account level, that belongs to no app stack. Because no stack declares it, no stack destroy can remove it.
+
+- **A reserved name.** The bucket has one fixed name, chosen and documented by the state work, and the kit reserves it: a baseline rule refuses any stack resource with that name, because Alchemy adopts a resource of the same name that it finds and a later destroy would then delete it. The state work also considers an R2 bucket lock on the production account's bucket.
+- **Exports.** Before every production apply, the apply writes the stack's whole state to it as one dated JSON document, keyed by stack, stage and time; if that write fails, nothing is applied.
+- **Private.** The bucket holds decrypted state, so it stays private: no public access, no custom domain. No CI credential exists for the production account, so nothing CI holds can reach the production bucket. In the preview account, the CI token could upload a Worker that binds that account's bucket; that bucket holds nothing, because Preview stages are never exported.
+- Each app's own `<id>-infra-state` bucket from 1.x leaves the stack; the migration notes say how to keep its old exports.
 
 ### 4. The production path
 
-1. `vp run infra:plan` runs Alchemy with `CI=true`, prints the plan, and prints a **plan code**: 12 characters derived from a hash over the plan, the commit and the stage. The same plan at the same commit for the same stage gives the same code; a change to any of the three gives a different one. The hash and how the plan is normalised before hashing are the apply work's to choose and document.
-2. `vp run infra:apply <code>` is run by a person, never by an agent or CI. It:
-   - refuses unless the working tree is clean and `HEAD` is `origin/main`;
+1. `vp run infra:plan` runs Alchemy with `CI=true`, prints the plan, and prints a **plan code**: 12 characters derived from a hash over the plan, the commit, the stage, the Cloudflare account id and the stack name. The same plan, commit, stage, account and stack give the same code; a change to any of them gives a different one. The hash and how the plan is normalised before hashing are the apply work's to choose and document.
+2. `vp run infra:apply <code>` is run by a person, never by an agent or CI. In this order, it:
+   - refuses when the `CI` variable is set, or when standard input is not a terminal;
+   - fetches `main` from the repository's expected remote URL (or reads it with `git ls-remote`), never trusting a local `origin/main`, and refuses unless `HEAD` equals it;
+   - refuses unless the working tree is clean, counting untracked files as unclean;
+   - installs dependencies with the frozen lockfile;
+   - checks the state store (section 2);
+   - takes the lock (item 3);
    - plans again and refuses if the new code differs from the one given;
    - refuses a plan that destroys or replaces anything unless the person adds `--allow-destroy`;
+   - asks the person to type the stage name, and stops on anything else;
    - exports the state to the retained bucket (section 3) and stops if that fails;
    - applies;
-   - plans once more and fails loudly unless that plan is empty.
-3. **Two applies at once.** The apply takes a lock for the stack and stage for its whole run, unless the state store already serialises writes so that a second apply cannot interleave with the first. The work that builds the apply finds out which is true for the pinned Alchemy release, writes the answer in [`docs/state.md`](../docs/state.md) with how it was checked, and adds the lock if the store does not serialise. The kit never relies on two people not pressing the button at the same time.
+   - plans once more and fails loudly unless that plan is empty;
+   - releases the lock.
+3. **Two applies at once.** The apply holds a lock on the stack and stage from the re-plan to the end of the final plan: an object in the account's retained bucket, keyed by stack and stage, written with `If-None-Match: *` so that only one writer can create it. While it exists, a second apply refuses and says who holds it and since when. A lock left by a run that crashed is removed by a person after checking that no apply is running. A store that serialises single requests does not count as a lock; only a lease that spans a whole run would, and the Cloudflare store has none. The kit never relies on two people not pressing the button at the same time.
 4. `vp run infra:drift` is a read-only plan that exits non-zero when the account differs from the stack.
 
-There is no flag that answers yes for the person, and no unattended path to production.
+There is no flag that answers yes for the person. The terminal, `CI` and typed-stage checks stop scripted and CI use of the apply; they cannot prove that a person is at the keyboard, so the rule that agents never run it stands beside them.
 
 ### 5. Previews run in a separate account
 
 - **A preview account.** Previews run in their own Cloudflare account, separate from production. A person creates it, turns on Zero Trust in it and runs `vp run state:bootstrap` there.
-- **One CI credential, only there.** CI holds one Cloudflare API token, scoped to the preview account alone, valid for 90 days, with exactly these account permissions: Workers Scripts Edit, D1 Edit, Account Settings Read and Secrets Store Read. Nothing more: it cannot change Access, DNS, R2 or anything in the production account. A person creates it, stores it in their secret store and in the repository's CI secret, and replaces it before it expires. When it expires, Previews stop deploying; nothing else breaks.
-- **Forks never receive it.** The Preview workflow deploys only for pull requests from branches of the repository itself. A pull request from a fork gets no Preview and never sees the secret: the workflow never uses `pull_request_target` (or any trigger that runs a fork's code with the repository's secrets) to deploy.
-- **Only `pr-<n>` stages.** CI may deploy and destroy only stages whose name matches `^pr-\d+$`, and only in the preview account. On a pull request it deploys stage `pr-<n>` for that pull request's number; when the pull request closes, it destroys `pr-<n>` for that number and no other. The guard checks the stage name against the pattern and the account against the configured preview account before it calls Alchemy, and refuses otherwise. One job per stage runs at a time.
+- **Two CI secrets, both only for the preview account.**
+  - A Cloudflare API token, scoped to the preview account alone, valid for 90 days, with exactly these account permissions: Workers Scripts Edit, D1 Edit, Account Settings Read and Secrets Store Read. It cannot change Access, DNS, R2 or anything in the production account.
+  - An Access service token in the preview account, used only by `preview-verify` to pass the preview account's Access application (section 6). Its client secret is the secret; its client id is not, and the stages bind it as a plain value.
+  - A person creates both, stores them in their secret store and in the repository's CI secrets, and replaces each before it expires. When either expires, Previews stop deploying or verifying; nothing else breaks.
+- **Forks never receive them.** The Preview workflow deploys only for pull requests from branches of the repository itself. A pull request from a fork gets no Preview and never sees either secret: the workflow never uses `pull_request_target` (or any trigger that runs a fork's code with the repository's secrets) to deploy.
+- **Only `pr-<n>` stages.** CI may deploy and destroy only the stage whose name is exactly `pr-${number}`, where `number` is the pull request's own positive integer, and only in the preview account. The guard checks the string in JavaScript with `/^pr-[1-9][0-9]*$/` (no `m` flag) and that it equals `pr-${number}`, checks the account against the configured preview account, and then passes the checked string to Alchemy as `--stage`. It never lets Alchemy take the stage from `ALCHEMY_STAGE`, an env file or its default. On a pull request it deploys that stage; when the pull request closes, it destroys that stage and no other. One job per stage runs at a time.
+- **Only what the stage names.** Alchemy destroys what its state holds, and a resource with a fixed name is shared between stages. So every physical name in a `pr-<n>` stage (Worker, database and any other resource) contains the stage name, CI never passes `--adopt`, and the guard refuses a Preview plan that touches any Worker or resource whose physical name does not contain the stage. That covers `alchemy-state-store` and every production name.
+- **The store check applies.** A Preview deploy or destroy runs Alchemy with `--yes`, so it checks the store first (section 2).
+- **What Previews cannot hold.** With these four permissions, an app that declares a KV namespace, an R2 bucket or a Queue gets no Preview; the Preview job fails with a message that says why. Widening the token is a new decision record, as for the preview zone in section 6.
 - **CI never touches production.** CI never plans or applies production, never holds a production credential, and never runs `state:bootstrap`.
-- **Guards and the boundary.** A Preview deploy runs the pull request's own stack and workflow files, so anyone who can push a branch to the repository can change what the job does with the token. The stage and account guards stop mistakes; the account is what stops abuse. That is why the token is valid only in the preview account, which holds no production data, no production state and no credential for anything else.
-- Preview stages declare no Access application (the token cannot create one) and are not exported to the retained bucket (the token cannot write R2). They are disposable: a destroyed stage is recreated by the next push.
+- **Guards and the boundary.** A Preview deploy runs the pull request's own stack and workflow files, so anyone who can push a branch to the repository can change what the job does with the token. The stage, name and account guards stop mistakes; the account is what stops abuse. That is why the token is valid only in the preview account, which holds no production data, no production state and no credential for anything else.
+- **Residual risk: the state store's script.** Workers Scripts Edit can overwrite any Worker in the preview account, including `alchemy-state-store`. Because that Worker has an Access bypass (section 6), someone who can push a branch could change the workflow to upload their own code under that name and serve it to anyone, without sign-in, on the preview account's `workers.dev` hostname, or delete the preview store. The name guard stops this happening by mistake, not on purpose. The kit accepts this risk because it is confined to the preview account, which holds nothing of value, and records it here. A service token in place of the bypass would remove it, but Alchemy 2.0.0-beta.85's store client sends only a bearer token, so that is not available; the kit revisits this when Alchemy can send an Access service token.
+- **Disposable.** Preview stages declare no Access application (the token cannot create one) and are not exported (the token cannot write R2). A destroyed stage is recreated by the next push.
 
 ### 6. Sign-in on Previews
 
 A Preview must ask for sign-in like production, and the Worker must keep refusing requests without a verified Access identity. The CI token cannot create Access applications, so the sign-in in front of Previews is made once, by a person, in the preview account:
 
 - **One Access application for every Worker in the preview account.** The person creates one self-hosted Access application with the destination `all_workers`, which Cloudflare documents as protecting the production and preview deployments of every Worker in the account, on `workers.dev`, routes and custom domains, including Workers created later ([Cloudflare Access for Workers](https://developers.cloudflare.com/workers/configuration/cloudflare-access/), "Protect all Workers"). Each `pr-<n>` stage is its own Worker, so every Preview is behind Access from its first request, with nothing for CI to create. The destination `all_preview_workers` is not enough: it covers only Cloudflare's own preview deployments, which the kit does not use for `pr-<n>` stages.
-- **Its policy** lets in the people who review Previews, using the account's login method. The Worker then applies the app's own lists from `service.yaml` `access` on top, as in production.
-- **The state store stays reachable.** In the same step the person adds a Worker-level bypass for the preview account's state store Worker (`alchemy-state-store`), as Cloudflare documents under "Make a Worker public when all Workers are protected". The store authenticates every call with its own token; without the bypass Alchemy cannot reach it.
+- **Its policies.** An allow policy lets in the people who review Previews, using the account's login method. A Service Auth policy lets in the one Access service token CI holds (section 5), so `preview-verify` can reach the Preview. The Worker then applies the app's own lists from `service.yaml` `access` on top, as in production.
+- **The Preview identity.** Every `pr-<n>` stage binds `APP_ENV=preview` and the service token's client id as `PREVIEW_AGENT_CLIENT_ID`. Only then does the Worker map that service token to the seeded Preview agent; under any other `APP_ENV` it rejects service tokens. Production never binds `APP_ENV=preview` or a Preview agent client id.
+- **The state store stays reachable.** In the same step the person adds a Worker-level bypass for the preview account's state store Worker (`alchemy-state-store`), as Cloudflare documents under "Make a Worker public when all Workers are protected". The store checks its own bearer token on every state request; without the bypass Alchemy cannot reach it. Section 5 records the risk this leaves.
 - **The audience is a plain value.** The application's audience tag and the preview account's team domain are not secrets. They are kept as plain CI variables (not secrets) and the `pr-<n>` stages bind them as the Worker's `ACCESS_AUD` and `ACCESS_TEAM_DOMAIN`. If either is missing, the Preview deploys but refuses every API request, and `preview-verify` fails.
-- **What CI cannot do.** A Worker-level Access application overrides the account-level one, but the CI token cannot create, change or bypass Access, so CI cannot open a Preview.
+- **What CI cannot do.** A Worker-level Access application overrides the account-level one, but the CI token cannot create, change or remove Access applications or policies, so CI cannot take Access off a `pr-<n>` Preview. It can overwrite the state store's script behind the existing bypass (section 5).
 - **Limits.** Cloudflare documents that Worker-level Access does not support WebSocket upgrades today; the kit treats the account-level application the same until shown otherwise. An app whose Previews need WebSockets uses the alternative below.
 - **The alternative, if `all_workers` is unavailable or unsuitable:** a preview zone the person owns, such as `preview.example.com`, with one self-hosted Access application over `*.preview.example.com`, and each `pr-<n>` stage served on `pr-<n>.preview.example.com`. That needs the CI token to attach custom domains in that zone (Zone Read, Workers Routes Edit), which is outside the four permissions above, so choosing it means a new decision record that widens the token for that one zone.
 
@@ -85,16 +110,17 @@ A Preview must ask for sign-in like production, and the Worker must keep refusin
 ### What gets better
 
 - One tool owns each app end to end: no hand-off file, no generated binding types, no second tool to drift from the first. A plan shows every change the apply will make, the Worker included.
-- Every pull request gets a working Preview with its own databases, behind sign-in, without anyone deploying by hand.
-- A production apply is pinned to the plan the person read: a different commit, stage or plan produces a different code, and the apply refuses it.
-- State has a copy no stack can delete, written before each production apply.
-- A leaked CI token reaches only disposable Previews in an account that holds no production data or state.
+- Every pull request gets a working, verified Preview with its own databases, behind sign-in, without anyone deploying by hand.
+- A production apply is pinned to the plan the person read: a different commit, stage, account, stack or plan produces a different code, and the apply refuses it.
+- State has a copy no stack can delete, written before each production apply, and two applies cannot run on one stage at once.
+- A leaked CI secret reaches only disposable Previews in an account that holds no production data or state.
 
 ### What it costs
 
-- Two Cloudflare accounts to run, each with its own state store, Zero Trust team and Access application.
-- A token to replace every 90 days; Previews stop until it is replaced.
-- Previews do not carry production data and are not backed up.
+- Two Cloudflare accounts to run, each with its own state store, Zero Trust team and Access setup.
+- Two CI secrets to replace before they expire; Previews stop until they are replaced.
+- Previews do not carry production data and are not backed up. Apps that use KV, R2 or Queues get no Preview until a new record widens the token.
+- The preview account's state store sits behind a bypass whose script the CI token can overwrite (section 5).
 - Moving a 1.x app is a breaking change: Workers Builds is disconnected, `cloudflare.config.ts` and `deployment.json` go, the Worker moves under the stack, and the old export bucket leaves it. The 2.0 migration does what it can and stops with exact instructions where it cannot.
 - Alchemy 2.0 is a beta. If `Cloudflare.Website.Vite` or `InferEnv` cannot express something an app needs, the kit records the gap and waits; it does not fork Alchemy.
 - Like 0001, this is easy to change before a stack owns persistent resources and needs a state migration after.
@@ -103,9 +129,9 @@ A Preview must ask for sign-in like production, and the Worker must keep refusin
 
 Agents and CI prepare these; a person runs them:
 
-- every production apply (`vp run infra:apply <code>`), with `--allow-destroy` when the plan destroys;
+- every production apply (`vp run infra:apply <code>`), with `--allow-destroy` when the plan destroys, and removing a lock left by a crashed apply;
 - creating or upgrading a state store (`vp run state:bootstrap`), in each account;
-- creating the preview account, its Zero Trust team, the `all_workers` Access application and the state store bypass;
-- creating, storing and replacing the CI token;
+- creating the preview account, its Zero Trust team, the `all_workers` Access application with its allow and Service Auth policies, and the state store bypass;
+- creating, storing and replacing the CI API token and the Access service token;
 - DNS changes and anything that makes an app public, such as a custom domain or an Access bypass for a public site;
 - merging the pull requests that change this policy.

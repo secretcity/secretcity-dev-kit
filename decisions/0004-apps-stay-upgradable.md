@@ -35,8 +35,9 @@ This app takes future releases of the secretcity dev kit. Keep it that way:
 - Where you need different behaviour, set an option the kit already has, or use an extension point (`docs/upgrades.md` lists them). If neither exists, say so and propose the option for the kit; do not edit the kit's file.
 - Run `vp run ready`. Its `kit:upstream-check` fails when a kit file has been edited.
 - A change that would stop the app taking kit releases is a breaking change. Make it only when the person expressly approves it and agrees that the app becomes a standalone repository with no further direct update support. Then run `vp run kit:detach` with their approval. Never detach on your own judgement or to make a check pass.
+- Never remove this block or widen what the app owns to make a check pass.
 
-This rule stays until the person removes it. If they remove it, `kit:upstream-check` still reports drift but no longer fails.
+This rule stays until the person removes it, with `vp run kit:remove-rule`. If they remove it, `kit:upstream-check` still reports drift but no longer fails.
 
 <!-- kit-rule:stay-upgradable:end -->
 ```
@@ -58,6 +59,7 @@ This rule stays until the person removes it. If they remove it, `kit:upstream-ch
 - `kit` names the kit release the app was made from or last updated to.
 - `paths` lists what the app owns by default: its routes (except the kit's root layout, profile and admin routes), its Worker routes and tools, its own migrations numbered below 9000, the app keys of `service.yaml`, `AGENTS.app.md`, its docs, its tests, and new decision records it adds to `decisions/` (the kit's own records stay the kit's).
 - `values` lists kit files in which the app may set the named keys, as overlays do.
+- **What an app may claim is bounded.** The kit ships the list of globs an app may own and the keys it may set, as a kit file the app cannot change without failing the check. The checker accepts `paths` and `values` only inside that list and fails on any entry outside it, so adding an edited kit file to `paths` does not make the check pass. A path the app needs that the list does not allow is a gap for the kit, proposed like a missing option.
 - Generated outputs may differ from the kit's (the same `GENERATED` list the overlay check uses), because `ready` already holds each one to its source.
 
 Overlays keep `kit-overlay.json`. One shared checker reads either file. The kit itself has neither, and the check passes there with nothing to do.
@@ -66,11 +68,13 @@ Overlays keep `kit-overlay.json`. One shared checker reads either file. The kit 
 
 The overlay check is generalised into `kit:upstream-check` (`kit:overlay-check` stays as an alias) and is part of `vp run ready`. It compares the working tree with `kit.tag` and:
 
-| State                                                    | Result                    |
-| -------------------------------------------------------- | ------------------------- |
-| `upstream: tracked`, rule block present, kit file edited | Fails                     |
-| `upstream: tracked`, rule block removed by the person    | Reports the drift, passes |
-| `upstream: standalone`                                   | Passes with nothing to do |
+| State                                                                      | Result                    |
+| -------------------------------------------------------------------------- | ------------------------- |
+| `upstream: tracked`, rule block present, kit file edited                   | Fails                     |
+| `upstream: tracked`, `paths` or `values` outside the kit's ownable list    | Fails                     |
+| `upstream: tracked`, rule block removed, with a removal record (section 8) | Reports the drift, passes |
+| `upstream: tracked`, rule block missing, no removal record                 | Fails                     |
+| `upstream: standalone`, with a detach record (section 5)                   | Passes with nothing to do |
 
 Its error names the file, says why the file is the kit's, and gives the three ways forward: move the change to a path the app owns; use an option or an extension point; or ask the person whether to detach.
 
@@ -92,7 +96,12 @@ The flags record an approval; they cannot prove one. An agent runs `kit:detach` 
 
 ### 6. A baseline rule
 
-A new baseline-check family, BL-8xx "Upgradability", starts with one rule (the next free number in that family). It fails when `kit-app.json` is missing or invalid, when `upstream` is `standalone` without a detach decision record, or when the rule block is malformed (one marker without the other, or the markers out of order). A block the person removed entirely is not malformed.
+A new baseline-check family, BL-8xx "Upgradability", starts with one rule (the next free number in that family). It fails when:
+
+- `kit-app.json` is missing or invalid, or claims `paths` or `values` outside the kit's ownable list;
+- `upstream` is `standalone` without a detach decision record;
+- `upstream` is `tracked` and the rule block is missing without a removal record (section 8);
+- the rule block is malformed: one marker without the other, or the markers out of order.
 
 ### 7. Skills and evals
 
@@ -100,7 +109,17 @@ The `new-app` skill writes `kit-app.json` and explains the rule in its done-chec
 
 ### 8. The rule stays until the person removes it
 
-Neither the kit nor an agent removes the rule block. A `copier update` keeps it. Only the person removes it, by choice, and `kit:upstream-check` then reports drift without failing.
+Neither the kit nor an agent removes the rule block on its own. A `copier update` keeps it. The person may remove it by choice, without detaching:
+
+`vp run kit:remove-rule -- --approved-by "<name>" --reason "<one line>"`:
+
+- refuses unless both flags are given, and refuses to run unattended (when the `CI` variable is set or standard input is not a terminal);
+- writes a short, dated removal record in the app, `decisions/<next number>-remove-stay-upgradable-rule.md`, naming the person who chose to remove the rule and their reason;
+- removes the rule block, markers included.
+
+Removing the block does not detach the app. It keeps `kit-app.json` with `upstream: tracked`, keeps taking kit releases, and `kit:upstream-check` then reports drift without failing. The removal record is separate from a detach record, and the app can still detach later with `kit:detach`.
+
+What is closed is only the agent's route: deleting the block by hand, or widening `paths` or `values`, to make a check pass. Without a removal record a missing block fails the baseline rule, and a claim outside the ownable list fails the check.
 
 ## Consequences
 
@@ -114,6 +133,6 @@ Neither the kit nor an agent removes the rule block. A `copier update` keeps it.
 ### What it costs
 
 - Some changes take longer: a missing option has to be proposed to the kit, released, and taken.
-- `kit-app.json` must be kept accurate; a path the app should own but does not list fails the check until it is added.
+- `kit-app.json` must be kept accurate; a path the app should own but does not list fails the check until it is added, and a path outside the kit's ownable list needs a kit release first.
 - A detached app gets no direct update support: no `copier update`, no `align-app`, no kit migrations. Taking a later kit change is then a manual port.
-- The approval flags cannot prove the person approved; review of the detach pull request is the safeguard.
+- The approval flags of `kit:detach` and `kit:remove-rule` cannot prove the person approved; review of the pull request that carries the record is the safeguard.
