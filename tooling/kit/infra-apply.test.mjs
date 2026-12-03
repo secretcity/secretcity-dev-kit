@@ -574,6 +574,25 @@ describe("interrupts", () => {
     }
   });
 
+  test("a Stop thrown by the apply handle's close after the apply is exit 5, never 3", async () => {
+    cover("signal: close throws Stop");
+    const ctx = makeApplyContext({});
+    const plan0 = ctx.engine.plan.bind(ctx.engine);
+    let calls = 0;
+    ctx.engine.plan = async (options) => {
+      const handle = await plan0(options);
+      calls += 1;
+      if (calls === 1)
+        handle.close = async () => {
+          if (ctx.log.includes("apply")) throw new Stop("a refusal from the scope close");
+        };
+      return handle;
+    };
+    expect((await run(GOOD, ctx)).exit).toBe(5);
+    expect(ctx.log).toContain("apply");
+    expect(lockObject(ctx)).toBeUndefined();
+  });
+
   test("a second signal leaves at once", async () => {
     cover("signal: second");
     const { ctx } = await interruptedAtPrompt((s) => {

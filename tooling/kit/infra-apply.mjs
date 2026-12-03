@@ -182,6 +182,16 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
     ["SIGHUP", onSignal("SIGHUP")],
   ];
   for (const [name, handler] of handlers) ctx.signals.on(name, handler);
+  // A failure while cleaning up is said and never thrown (see the `finally` below).
+  const reportCleanupFailure = (error) => {
+    try {
+      ctx.err(
+        `INCOMPLETE: cleaning up failed (${error instanceof Error ? escapeForDisplay(error.message) : "an error"})${lock !== undefined ? `; the lock ${lock.lockId} may still be held. After checking no apply is running: vp run infra:unlock -- ${lock.lockId}${stackFlagFor(settings)}` : ""}. Check with vp run infra:drift before anything else`,
+      );
+    } catch {
+      // Nothing more can be said.
+    }
+  };
 
   let lockLost = false;
   let lock;
@@ -419,36 +429,48 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
     ctx.err(`STOP: ${error.message}`);
     return phase === "before" ? error.exit : EXIT.incomplete;
   } finally {
+    // Nothing in here may throw: a throw in a `finally` replaces the outcome, and after the apply began
+    // that would let a rejection reach main() and be worded as a stop before anything was applied.
     // Each step has its own catch, so a failing close can never skip the lock release or the
-    // removal of the signal handlers.
-    const open = [handle, replanHandle];
-    handle = undefined;
-    replanHandle = undefined;
-    for (const item of open) {
-      try {
-        await item?.close?.();
-      } catch {
-        // The Alchemy scope failed to close; the lock release below still has to run.
-      }
-    }
-    if (lock !== undefined) {
-      lock.stop();
-      if (!lockLost) {
-        const released = await lock.release().catch((error) => ({
-          released: false,
-          reason: error instanceof Error ? error.message : "an error",
-        }));
-        if (!released.released) {
-          ctx.err(
-            `NOTE: the lock ${lock.lockId} was not released (${released.reason}). After checking no apply is running: vp run infra:unlock -- ${lock.lockId}${stackFlagFor(settings)}`,
-          );
-        } else {
-          ctx.out("lock        released");
+    // removal of the signal handlers, and any failure is said, naming the lock, and changes nothing else.
+    try {
+      const open = [handle, replanHandle];
+      handle = undefined;
+      replanHandle = undefined;
+      for (const item of open) {
+        try {
+          await item?.close?.();
+        } catch {
+          // The Alchemy scope failed to close; the lock release below still has to run.
         }
       }
+      if (lock !== undefined) {
+        lock.stop();
+        if (!lockLost) {
+          const released = await lock.release().catch((error) => ({
+            released: false,
+            reason: error instanceof Error ? error.message : "an error",
+          }));
+          if (!released.released) {
+            ctx.err(
+              `NOTE: the lock ${lock.lockId} was not released (${released.reason}). After checking no apply is running: vp run infra:unlock -- ${lock.lockId}${stackFlagFor(settings)}`,
+            );
+          } else {
+            ctx.out("lock        released");
+          }
+        }
+      }
+    } catch (error) {
+      reportCleanupFailure(error);
     }
     // Only now, after the release, do the signals go back to their defaults.
-    for (const [name, handler] of handlers) ctx.signals.off(name, handler);
+    for (const [name, handler] of handlers) {
+      try {
+        ctx.signals.off(name, handler);
+      } catch (error) {
+        reportCleanupFailure(error);
+      }
+    }
   }
 }
 
