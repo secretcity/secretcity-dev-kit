@@ -14,22 +14,22 @@
     ".": "./src/index.ts",
     "./access": "./src/access.ts",
     "./app-roles": "./src/app-roles.ts",
+    "./app-secret": "./src/app-secret.mjs",
     "./app-roles-binding": "./src/app-roles-binding.ts",
-    "./deployment-record": "./src/deployment-record.ts",
     "./directory": "./src/directory.ts",
     "./preview-agent": "./src/preview-agent.ts",
-    "./preview-bindings": "./src/preview-bindings.ts",
     "./sign-in-settings": "./src/sign-in-settings.ts",
     "./sqlite-d1-test-database": "./src/sqlite-d1-test-database.ts",
     "./migrations/*": "./migrations/*",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./stack-mode": "./src/stack-mode.mjs",
+    "./stack-stage": "./src/stack-stage.mjs"
   },
   "scripts": {
     "test": "vp test run",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "cf": "catalog:",
     "jose": "catalog:",
     "yaml": "catalog:"
   },

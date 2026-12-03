@@ -14,7 +14,7 @@ const validManifest = {
   lifecycle: "active",
   template: { id: "secretcity-dev-kit", version: "0.2.0" },
   brand: { name: "Agent dev kit", tile: "a" },
-  cloudflare: { configPath: "cloudflare.config.ts", deploymentOwner: "workers-builds" },
+  cloudflare: { configPath: "alchemy.run.ts", deploymentOwner: "alchemy" },
 };
 
 test("service manifest validation accepts the strict v2 shape, with or without secrets", () => {
@@ -52,13 +52,13 @@ test("service manifest validation rejects unexpected keys and credential-shaped 
   expect(errors).toContain("service.secrets.project must be a name, never a credential value.");
 });
 
-test("service manifest validation rejects an absolute Cloudflare config path", () => {
+test("service manifest validation rejects an absolute Alchemy stack path", () => {
   const errors = validateServiceManifest(
     {
       ...validManifest,
       cloudflare: {
         ...validManifest.cloudflare,
-        configPath: "/etc/cloudflare.config.ts",
+        configPath: "/etc/alchemy.run.ts",
       },
     },
     process.cwd(),
@@ -93,7 +93,7 @@ const validV3 = {
   lifecycle: "active",
   baseline: { version: "0.5.0" },
   brand: { name: "Agent dev kit", tile: "a" },
-  cloudflare: { configPath: "cloudflare.config.ts", deploymentOwner: "workers-builds" },
+  cloudflare: { configPath: "alchemy.run.ts", deploymentOwner: "alchemy" },
 };
 
 test("schema 3 accepts the baseline identity record, with or without doppler and template", () => {
@@ -331,6 +331,18 @@ test("access.emailDomains is optional and takes a list of domains", () => {
       "service.access.emailDomains must be a list of domains, such as example.com.",
     ]);
   }
+});
+
+test("alchemy.adoptWorker must be the service id", () => {
+  const check = (adoptWorker) =>
+    validateServiceManifest({ ...validV3, alchemy: { adoptWorker } }, process.cwd());
+  expect(check(validV3.id)).toEqual([]);
+  expect(check("someone-else")).toEqual([
+    "service.alchemy.adoptWorker must equal service.id, the production Worker's name.",
+  ]);
+  expect(check(true)).toEqual([
+    "service.alchemy.adoptWorker must equal service.id, the production Worker's name.",
+  ]);
 });
 
 test("alchemy.stateStore takes a Worker name and a hostname, both optional", () => {

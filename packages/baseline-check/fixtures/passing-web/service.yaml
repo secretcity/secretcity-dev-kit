@@ -16,5 +16,5 @@ brand:
   name: Demo
   tile: d
 cloudflare:
-  configPath: apps/web/cloudflare.config.ts
-  deploymentOwner: workers-builds
+  configPath: alchemy.run.ts
+  deploymentOwner: alchemy

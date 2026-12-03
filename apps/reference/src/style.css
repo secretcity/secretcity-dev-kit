@@ -1,0 +1,65 @@
+/*
+ * Reference site stylesheet. Import order matters: Kumo, Tailwind, the generated design-system tokens and
+ * Tailwind theme, the Kumo theme mapping, then the selected theme's own rules (theme-extension.css,
+ * generated from packages/ui/themes/<brand.theme>/theme.css). docs/kumo.md explains each rule below.
+ */
+@source "../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
+@source "../../../packages/ui/src/**/*.tsx";
+@import "@cloudflare/kumo/styles/tailwind";
+@import "tailwindcss";
+@import "@secretcity/ui/tokens.css";
+@import "@secretcity/ui/tailwind-theme.css";
+@import "@secretcity/ui/secretcity-theme.css";
+@import "@secretcity/ui/secretcity-overrides.css";
+@import "@secretcity/ui/secretcity-components.css";
+@import "@secretcity/ui/secretcity-viz.css";
+@import "@secretcity/ui/theme-extension.css";
+
+@custom-variant dark (&:where([data-mode="dark"], [data-mode="dark"] *));
+
+/* Inter is preloaded from /fonts in index.html; this rule points the family at that same file. */
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/Inter-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* The frame fills the viewport and scrolls its own body row; the document itself never scrolls. */
+html,
+body,
+#app {
+  min-width: 320px;
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--color-kumo-canvas);
+  color: var(--text-color-kumo-default);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+::selection {
+  background: var(--red);
+  color: var(--on-red);
+}
+
+/* Base UI's scrollbar rule, which CSPProvider stops it from inserting as an inline <style>. */
+.base-ui-disable-scrollbar {
+  scrollbar-width: none;
+}
+.base-ui-disable-scrollbar::-webkit-scrollbar {
+  display: none;
+}

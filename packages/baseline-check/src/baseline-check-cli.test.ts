@@ -23,18 +23,14 @@ test("the command line exits 0 and prints JSON for a conforming app", async () =
 
 test("the command line exits 1 and prints file:line with a fix when a rule fails", async () => {
   fixture = createFixtureProject();
-  fixture.replaceInFile(
-    "apps/web/cloudflare.config.ts",
-    /ACCESS_TEAM_DOMAIN: text\("[^"]*"\)/g,
-    'ACCESS_TEAM_DOMAIN: text("")',
-  );
+  fixture.replaceInFile("alchemy.run.ts", /ACCESS_TEAM_DOMAIN: "[^"]*"/g, 'ACCESS_TEAM_DOMAIN: ""');
   const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
   const code = await runCommandLine(["apps/web", "--repo-root", "."], fixture.root);
   expect(code).toBe(1);
   const text = String(output.mock.calls[0]?.[0]);
-  expect(text).toMatch(/error BL-502 apps\/web\/cloudflare\.config\.ts:\d+/);
+  expect(text).toMatch(/error BL-502 alchemy\.run\.ts:\d+/);
   expect(text).toContain("fix: Bind it from service.yaml");
-  expect(text).toContain("manual BL-706");
+  expect(text).not.toContain("manual BL-");
 });
 
 test("the command line rejects a missing app directory argument", async () => {

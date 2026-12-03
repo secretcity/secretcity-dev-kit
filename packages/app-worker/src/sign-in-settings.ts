@@ -1,8 +1,8 @@
 import { parseDocument } from "yaml";
 import type { AppRolePolicyInput } from "./app-roles.ts";
 
-// This module runs at config time in Node, but `cloudflare.config.ts` is also type-checked with the
-// Worker's types (no Node types). Declare the two Node facilities it uses instead of importing them.
+// This module runs when the stack loads, in Node, but it is also type-checked with the Worker's
+// types (no Node types). Declare the two Node facilities it uses instead of importing them.
 declare global {
   interface ImportMeta {
     url: string;
@@ -16,9 +16,8 @@ declare const process: {
 
 /**
  * The sign-in settings an app keeps in `service.yaml` under `access`: the Cloudflare Zero Trust
- * team domain and who may use the app. `cloudflare.config.ts` reads them for `ACCESS_TEAM_DOMAIN`
- * and `APP_ROLES`; `alchemy.run.ts` reads the same lists for the Access application's policy, so
- * the Access gate and the app's own role check never disagree. Node only (config time).
+ * team domain and who may use the app. `alchemy.run.ts` reads them for `ACCESS_TEAM_DOMAIN` and
+ * `APP_ROLES`, and the same lists for the Access application's policy, so the Access gate and the app's own role check never disagree. Node only (config time).
  */
 export interface SignInSettings {
   /** `https://<team>.cloudflareaccess.com`, or empty while sign-in is not set up (fails closed). */
@@ -109,8 +108,8 @@ export const APP_DOMAIN_PATTERN =
 
 /**
  * The app's own hostname from a service manifest's `cloudflare.domain`, or empty when the app is
- * served on workers.dev only. `cloudflare.config.ts` attaches it to the Worker as a custom domain
- * and `alchemy.run.ts` puts the Access application in front of it, so the two never disagree.
+ * served on workers.dev only. `alchemy.run.ts` attaches it to the Worker as a custom domain
+ * and puts the Access application in front of it, so the two never disagree.
  * Throws on a value that is not a hostname.
  */
 export function parseAppDomain(manifest: unknown): string {

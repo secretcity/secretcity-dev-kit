@@ -5,7 +5,7 @@
 // The template app (apps/web) is the one source: `vp create app` writes a copy of it, so the
 // generator and the app a Copier copy starts from cannot disagree. Only the files an app in a
 // monorepo needs beside `apps/web` come from the kit root (the Alchemy stack, the identity record,
-// the baseline migrations and the local D1 script).
+// the baseline migrations and the app-owned stack extension).
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
@@ -15,6 +15,15 @@ import { parseDocument } from "yaml";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 // Only template/app is generated; template/service is hand-written.
 const templateRoot = join(root, "packages/create-app/template/app");
+// The shipped default of the app-owned infra/app.ts, kept identical to it in the kit. Kit tests build
+// their fixtures from this copy, never from the app's own infra/app.ts, which an app edits. It is a
+// .txt so no tool treats it as source.
+const defaultAppRelative = "tooling/kit/fixtures/infra-app.ts.txt";
+const defaultAppPath = join(root, defaultAppRelative);
+// An app made from the kit has kit-app.json (written by kit:init) or, before that, the Copier answers
+// file; the kit itself has only `.copier-answers.yml.jinja`.
+const isApp = (folder = root) =>
+  existsSync(join(folder, "kit-app.json")) || existsSync(join(folder, ".copier-answers.yml"));
 const skipped = new Set(["node_modules", ".cloudflare", ".wrangler", "dist", ".alchemy"]);
 
 /** Every file under `directory` as a path relative to it, with forward slashes. */
@@ -38,6 +47,7 @@ export function withoutSignInSettings(source) {
   if (
     !document.hasIn(["access"]) &&
     !document.hasIn(["alchemy", "stateStore"]) &&
+    !document.hasIn(["alchemy", "adoptWorker"]) &&
     !document.hasIn(["cloudflare", "domain"])
   )
     return source;
@@ -53,9 +63,11 @@ export function withoutSignInSettings(source) {
   }
   // So is its own hostname.
   if (document.hasIn(["cloudflare", "domain"])) document.deleteIn(["cloudflare", "domain"]);
+  // So is a pending Worker adoption (alchemy.adoptWorker): it names this app's own Worker.
+  if (document.hasIn(["alchemy", "adoptWorker"])) document.deleteIn(["alchemy", "adoptWorker"]);
   // The app's own state store (alchemy.stateStore) is this app's too.
-  if (document.hasIn(["alchemy", "stateStore"])) {
-    document.deleteIn(["alchemy", "stateStore"]);
+  if (document.hasIn(["alchemy", "stateStore"])) document.deleteIn(["alchemy", "stateStore"]);
+  if (document.hasIn(["alchemy"])) {
     const rest = document.getIn(["alchemy"]);
     if (rest === null || rest === undefined || (rest.items && rest.items.length === 0)) {
       document.delete("alchemy");
@@ -64,29 +76,13 @@ export function withoutSignInSettings(source) {
   return document.toString({ lineWidth: 0 });
 }
 
-/**
- * The local D1 script reads the app folder from the kit's layout (`apps/web`, root migrations).
- * In a generated app it sits in the app folder beside its own `migrations`.
- */
-export function adaptLocalMigrateScript(source) {
-  const replacements = [
-    ['new URL("../../apps/web/", import.meta.url)', 'new URL("./", import.meta.url)'],
-    [
-      'const MIGRATIONS_FROM_APP = "../../migrations";',
-      'const MIGRATIONS_FROM_APP = "migrations";',
-    ],
-    ["//   vp run infra:dev:migrate", "//   vp run d1:migrate:local"],
-  ];
-  let adapted = source;
-  for (const [from, to] of replacements) {
-    if (!adapted.includes(from)) {
-      throw new Error(
-        `create-app sync: tooling/kit/migrate-local-d1.mjs no longer contains ${from}.`,
-      );
-    }
-    adapted = adapted.replace(from, to);
+/** The kit's dev runner reads the app folder from the kit's layout; a generated app is its own folder. */
+export function adaptDevScript(source) {
+  const from = 'new URL("../../", import.meta.url)';
+  if (!source.includes(from)) {
+    throw new Error(`create-app sync: tooling/kit/dev.mjs no longer contains ${from}.`);
   }
-  return adapted;
+  return source.replace(from, 'new URL("./", import.meta.url)');
 }
 
 /** The template as { relative path: bytes }, computed from the kit's sources. */
@@ -108,12 +104,17 @@ export function computeTemplate() {
   for (const file of listFiles(migrationsFolder)) {
     files.set(`migrations/${file}`, readFileSync(join(migrationsFolder, file)));
   }
+  // Local development: the credential-free command (local-dev.mjs) and its runner, run from the
+  // generated app's own folder.
+  files.set("local-dev.mjs", readFileSync(join(root, "tooling/kit/local-dev.mjs")));
   files.set(
-    "migrate-local-d1.mjs",
-    Buffer.from(
-      adaptLocalMigrateScript(readFileSync(join(root, "tooling/kit/migrate-local-d1.mjs"), "utf8")),
-    ),
+    "dev.mjs",
+    Buffer.from(adaptDevScript(readFileSync(join(root, "tooling/kit/dev.mjs"), "utf8"))),
   );
+  // The kit-owned contract of the extension point, and the app-owned extension point itself.
+  files.set("infra/context.ts", readFileSync(join(root, "infra/context.ts")));
+  // An app's own infra/app.ts is its own: the template always carries the kit's shipped default.
+  files.set("infra/app.ts", readFileSync(isApp() ? defaultAppPath : join(root, "infra/app.ts")));
   return files;
 }
 
@@ -140,13 +141,45 @@ export function describeDrift(wanted, actual) {
   return lines;
 }
 
+/**
+ * {@link describeDrift} for the template on disk. An app made from the kit (it has kit-app.json or .copier-answers.yml)
+ * owns infra/app.ts, so its edits there are not drift; every other template file must still match.
+ */
+export function templateDrift(wanted, actual, folder = root) {
+  if (!isApp(folder)) return describeDrift(wanted, actual);
+  const w = new Map(wanted);
+  const a = new Map(actual);
+  w.delete("infra/app.ts");
+  a.delete("infra/app.ts");
+  return describeDrift(w, a);
+}
+
+/** In the kit, the default-app fixture must equal infra/app.ts; an app's infra/app.ts is its own. */
+export function fixtureDrift(folder = root) {
+  if (isApp(folder)) return [];
+  const shipped = readFileSync(join(folder, "infra/app.ts"));
+  const fixture = existsSync(join(folder, defaultAppRelative))
+    ? readFileSync(join(folder, defaultAppRelative))
+    : undefined;
+  return fixture !== undefined && digest(fixture) === digest(shipped)
+    ? []
+    : [`changed  ${defaultAppRelative}`];
+}
+
 function run() {
+  if (!isApp()) {
+    // In the kit the fixture follows infra/app.ts; check mode only reports.
+    if (!process.argv.includes("--check")) {
+      mkdirSync(dirname(defaultAppPath), { recursive: true });
+      writeFileSync(defaultAppPath, readFileSync(join(root, "infra/app.ts")));
+    }
+  }
   const wanted = computeTemplate();
   if (process.argv.includes("--check")) {
-    const drift = describeDrift(wanted, currentTemplate());
+    const drift = [...templateDrift(wanted, currentTemplate()), ...fixtureDrift()];
     if (drift.length > 0) {
       console.error(
-        `packages/create-app/template differs from apps/web:\n${drift.join("\n")}\nRun \`vp run create-app:sync-template\`.`,
+        `packages/create-app/template or tooling/kit/fixtures/infra-app.ts.txt differs from what the kit produces:\n${drift.join("\n")}\nRun \`vp run create-app:sync-template\`.`,
       );
       process.exitCode = 1;
     }

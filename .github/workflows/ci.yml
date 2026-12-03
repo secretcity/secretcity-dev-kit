@@ -1,7 +1,7 @@
 name: CI
 
-# Verification only. Workers Builds owns Worker Previews and production deployment; this workflow
-# holds no Cloudflare credentials and never deploys.
+# Verification only. The Alchemy stack owns the Worker, and a person plans it with `vp run infra:plan` and applies it with `vp run infra:apply <code>`;
+# this workflow holds no Cloudflare credentials and never deploys.
 
 # Pushes to main, and pull requests into any branch, so a pull request stacked on another one is
 # verified too. Branch pushes do not run on their own: a PR branch used to run twice (push and
