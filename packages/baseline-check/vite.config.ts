@@ -1,9 +1,7 @@
 import { defineConfig } from "vite-plus";
 
+// Reading the stack starts a child Node process for each evaluation, so these tests are slower than
+// pure unit tests: a busy machine can take far longer than five seconds. See docs/vite-plus.md, "Test timeouts".
 export default defineConfig({
-  test: {
-    // Reading the stack starts a child Node process for each evaluation, which a busy CI runner
-    // can take longer than the default five seconds to do.
-    testTimeout: 60_000,
-  },
+  test: { testTimeout: 60_000, hookTimeout: 60_000 },
 });

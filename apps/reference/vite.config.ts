@@ -28,6 +28,9 @@ export default defineConfig(({ mode }) => ({
     __KIT_RELEASE__: JSON.stringify(readReleaseInfo(resolve(import.meta.dirname, "..", ".."))),
   },
   test: {
+    // Rendering a page through Kumo loads thousands of modules on first use. See docs/vite-plus.md, "Test timeouts".
+    testTimeout: 15_000,
+    hookTimeout: 15_000,
     server: { deps: { inline: UI_TEST_DEPENDENCIES } },
     deps: { optimizer: { ssr: { enabled: true, include: UI_TEST_DEPENDENCIES } } },
   },
