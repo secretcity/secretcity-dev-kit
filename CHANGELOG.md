@@ -2,6 +2,12 @@
 
 Releases are Git tags (`copier copy --vcs-ref <tag>`). The baseline contract these releases implement is [`docs/baseline.md`](docs/baseline.md).
 
+## Unreleased
+
+### Changed
+
+- **A lean starter.** `apps/web` starts with one starter page instead of the demo pages. The pattern, guide, colour, Kumo and shell pages moved to the kit's reference site in `apps/reference`: a static React site built from `packages/ui`, with no Worker and no sign-in. Copier leaves it out of an app, and `echarts` is no longer an app dependency.
+
 ## 1.2.0 (2026-12-01)
 
 For a code host with no CI runner: the ready check runs on a maintainer's machine and is recorded on the commit.

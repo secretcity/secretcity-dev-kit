@@ -15,7 +15,6 @@
     "@secretcity/app-worker": "workspace:*",
     "@secretcity/ui": "workspace:*",
     "@tanstack/react-router": "catalog:",
-    "echarts": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "zod": "catalog:"
