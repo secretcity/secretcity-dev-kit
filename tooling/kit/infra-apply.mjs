@@ -265,7 +265,9 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
     checkpoint();
 
     handle = await ctx.engine.plan({ stage: STAGE }).catch((error) => {
-      throw new Stop(`could not plan: ${error instanceof Error ? error.message : "an error"}`);
+      throw new Stop(
+        `could not plan: ${error instanceof Error ? escapeForDisplay(error.message) : "an error"}`,
+      );
     });
     checkpoint();
     const wrongName = stackNameProblem(handle.stackPlan, settings.stack, settings.folder);
@@ -277,7 +279,9 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
       document = planDocument(handle.stackPlan);
     } catch (error) {
       if (error instanceof NotHashable)
-        throw new Stop(`the plan cannot be hashed (${error.message}), so no code can match it`);
+        throw new Stop(
+          `the plan cannot be hashed (${escapeForDisplay(error.message)}), so no code can match it`,
+        );
       throw error;
     }
     const fresh = planCode({
@@ -362,7 +366,9 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
     checkpoint();
     const storeChecked = await ctx.confirmStore().catch((error) => {
       throw new Stop(
-        error instanceof Error ? error.message : "the state store could not be confirmed current",
+        error instanceof Error
+          ? escapeForDisplay(error.message)
+          : "the state store could not be confirmed current",
       );
     });
     checkpoint();
@@ -496,7 +502,7 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
         if (!lockLost) {
           const released = await lock.release().catch((error) => ({
             released: false,
-            reason: error instanceof Error ? error.message : "an error",
+            reason: error instanceof Error ? escapeForDisplay(error.message) : "an error",
           }));
           if (!released.released) {
             ctx.err(

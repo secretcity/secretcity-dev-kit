@@ -5,7 +5,7 @@
 // (delete the object in the dashboard, then bootstrap again).
 //
 //   meta/repository/<stack>.json   { v: 1, stack, repository: "owner/name", remote: "https://host/owner/name" }
-import { Stop } from "./infra-guard.mjs";
+import { Stop, escapeForDisplay } from "./infra-guard.mjs";
 import { remoteForms } from "./infra-git.mjs";
 
 export const recordKey = (stack) => `meta/repository/${stack}.json`;
@@ -51,7 +51,7 @@ export function confirmRecordMatches({ existing, stack, repository, remote }) {
     return true;
   }
   throw new Stop(
-    `the retained bucket already records ${existing ? `${existing.repository} (${existing.remote})` : "another repository"} for this stack, and this checkout says ${repository}. The record is never overwritten; a person deletes ${recordKey(stack)} in the dashboard if it is wrong`,
+    `the retained bucket already records ${existing ? `${escapeForDisplay(existing.repository)} (${escapeForDisplay(existing.remote)})` : "another repository"} for this stack, and this checkout says ${escapeForDisplay(repository)}. The record is never overwritten; a person deletes ${recordKey(stack)} in the dashboard if it is wrong`,
   );
 }
 

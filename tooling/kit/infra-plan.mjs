@@ -272,7 +272,9 @@ export async function runPlan(argv, ctx) {
   let body = [];
   if (inputs.reasons.length === 0) {
     const handle = await ctx.engine.plan({ stage }).catch((error) => {
-      throw new Stop(`could not plan: ${error instanceof Error ? error.message : "an error"}`);
+      throw new Stop(
+        `could not plan: ${error instanceof Error ? escapeForDisplay(error.message) : "an error"}`,
+      );
     });
     const wrongName = stackNameProblem(handle.stackPlan, settings.stack, settings.folder);
     const wrongStore = stateStoreProblem(handle.stackSettings?.stateStore, settings.stateStore);
@@ -285,7 +287,7 @@ export async function runPlan(argv, ctx) {
         document = planDocument(handle.stackPlan);
       } catch (error) {
         if (!(error instanceof NotHashable)) throw error;
-        reasons.push(`the plan cannot be hashed: ${error.message}`);
+        reasons.push(`the plan cannot be hashed: ${escapeForDisplay(error.message)}`);
       }
     } finally {
       await handle.close?.();
@@ -369,7 +371,9 @@ export async function runDrift(argv, ctx) {
   const lock = await ctx.readLock(stage).catch(() => ({ error: "unreadable" }));
 
   const handle = await ctx.engine.plan({ stage }).catch((error) => {
-    throw new Stop(`could not plan: ${error instanceof Error ? error.message : "an error"}`);
+    throw new Stop(
+      `could not plan: ${error instanceof Error ? escapeForDisplay(error.message) : "an error"}`,
+    );
   });
   const wrongStore = stateStoreProblem(handle.stackSettings?.stateStore, settings.stateStore);
   if (wrongStore) {
@@ -382,16 +386,17 @@ export async function runDrift(argv, ctx) {
     document = planDocument(handle.stackPlan);
     state = await ctx.engine.readState(handle);
   } catch (error) {
-    if (error instanceof NotHashable) throw new Stop(`the plan cannot be read: ${error.message}`);
+    if (error instanceof NotHashable)
+      throw new Stop(`the plan cannot be read: ${escapeForDisplay(error.message)}`);
     throw new Stop(
-      `could not read the state: ${error instanceof Error ? error.message : "an error"}`,
+      `could not read the state: ${error instanceof Error ? escapeForDisplay(error.message) : "an error"}`,
     );
   } finally {
     await handle.close?.();
   }
   const scan = await ctx.engine.scanDrift({ stage }).catch((error) => {
     throw new Stop(
-      `could not scan for drift: ${error instanceof Error ? error.message : "an error"}`,
+      `could not scan for drift: ${error instanceof Error ? escapeForDisplay(error.message) : "an error"}`,
     );
   });
 

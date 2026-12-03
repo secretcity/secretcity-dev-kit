@@ -576,7 +576,9 @@ export function loadStateSettings({ root, env, readText }) {
     try {
       manifest = readManifest(serviceText);
     } catch (error) {
-      problems.push(error instanceof Error ? error.message : "service.yaml could not be read");
+      problems.push(
+        error instanceof Error ? escapeForDisplay(error.message) : "service.yaml could not be read",
+      );
     }
   }
   return {

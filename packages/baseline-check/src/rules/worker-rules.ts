@@ -1,4 +1,5 @@
 import type { BaselineProject, StaticRule } from "../baseline-check-types.ts";
+import { parseDocument } from "yaml";
 import { lineOfMatch, lineOfOffset } from "../jsonc-text.ts";
 import {
   effectiveFrameSources,
@@ -10,6 +11,81 @@ import {
 import { frameRuleSeverity, readDockOrigin, type DockOriginSetting } from "./frame-setting.ts";
 import { blankComments, finding } from "./rule-helpers.ts";
 import { detectFetchHandler } from "./worker-fetch-handler.ts";
+
+const BL504_COMMAND =
+  /(wrangler\s+deploy|cf\s+(?:previews\s+)?deploy|alchemy\s+deploy|infra:deploy|infra:apply|infra:unlock|tofu\s+apply)/;
+
+/**
+ * Drops the shell comment lines of one string value: a line whose first non-blank character is `#`
+ * and that is not inside an open quote. A line that starts with `#` inside a quoted string is part
+ * of the command, so it stays; so does a comment at the end of a line (kept as text, which only
+ * ever flags more).
+ */
+function withoutShellComments(value: string): string {
+  let single = false;
+  let double = false;
+  const kept: string[] = [];
+  for (const line of value.split("\n")) {
+    if (!single && !double && /^[ \t]*#/.test(line)) continue;
+    kept.push(line);
+    for (let index = 0; index < line.length; index += 1) {
+      const character = line[index];
+      if (single) {
+        if (character === "'") single = false;
+      } else if (double) {
+        if (character === "\\") index += 1;
+        else if (character === '"') double = false;
+      } else if (character === "\\") {
+        index += 1;
+      } else if (character === "'") {
+        single = true;
+      } else if (character === '"') {
+        double = true;
+      }
+    }
+  }
+  return kept.join("\n");
+}
+
+/** Every string in a parsed YAML value, keys included. */
+function collectStrings(value: unknown, into: string[]): void {
+  if (typeof value === "string") into.push(value);
+  else if (Array.isArray(value)) for (const item of value) collectStrings(item, into);
+  else if (value !== null && typeof value === "object")
+    for (const [key, item] of Object.entries(value)) {
+      into.push(key);
+      collectStrings(item, into);
+    }
+}
+
+/**
+ * The text BL-504 looks for a deploy command in. The YAML parser drops the comments of the file
+ * (a comment is not a step); what is left is every string of the document, with the shell comment
+ * lines of each removed. A file that does not parse is searched whole, comments included, which
+ * only ever flags more.
+ */
+function commandText(raw: string): string {
+  try {
+    const document = parseDocument(raw, { uniqueKeys: false });
+    if (document.errors.length > 0) return raw;
+    const strings: string[] = [];
+    collectStrings(document.toJS(), strings);
+    return strings.map(withoutShellComments).join("\n");
+  } catch {
+    return raw;
+  }
+}
+
+/** The line of the step in the source: the first line that is not a comment and holds the command. */
+function lineOfStep(raw: string, command: string): number | undefined {
+  const lines = raw.split("\n");
+  const holds = (line: string) =>
+    line.includes(command) || new RegExp(command.replace(/\s+/g, "\\s+")).test(line);
+  const real = lines.findIndex((line) => !/^[ \t]*#/.test(line) && holds(line));
+  if (real >= 0) return real + 1;
+  const any = lines.findIndex(holds);
+  return any >= 0 ? any + 1 : undefined;
+}
 
 /** The Access team domain every app trusts. */
 /** The only shape a Zero Trust team domain takes (BL-502). */
@@ -274,13 +350,7 @@ const standardScripts: StaticRule = {
     ];
     for (const path of ciFiles) {
       const raw = project.readFile(path) ?? "";
-      // A comment (a line whose first non-blank character is #) is not a step: blank it, keeping
-      // every offset, so the finding's line number is still right.
-      const text = raw.replace(/^[ \t]*#.*$/gm, (comment) => " ".repeat(comment.length));
-      const match =
-        /(wrangler\s+deploy|cf\s+(?:previews\s+)?deploy|alchemy\s+deploy|infra:deploy|infra:apply|infra:unlock|tofu\s+apply)/.exec(
-          text,
-        );
+      const match = BL504_COMMAND.exec(commandText(raw));
       if (match) {
         found.push(
           finding(
@@ -289,7 +359,7 @@ const standardScripts: StaticRule = {
             path,
             `A workflow runs "${match[1]}".`,
             "Deploys are operator actions: remove the step; a person runs `vp run infra:apply <code>`.",
-            lineOfOffset(text, match.index),
+            lineOfStep(raw, match[1] ?? ""),
           ),
         );
       }
