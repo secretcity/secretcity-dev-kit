@@ -53,6 +53,9 @@ function isConfigImport(entry: string): boolean {
 
 export default defineConfig(({ mode }) => ({
   test: {
+    // The dev-server test starts a Vite server; a busy machine needs 30 s. See docs/vite-plus.md, "Test timeouts".
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     server: { deps: { inline: UI_TEST_DEPENDENCIES } },
     deps: { optimizer: { ssr: { enabled: true, include: UI_TEST_DEPENDENCIES } } },
   },
