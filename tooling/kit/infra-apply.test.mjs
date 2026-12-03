@@ -536,6 +536,44 @@ describe("interrupts", () => {
     }
   });
 
+  test("a signal during the wait for the parent's reply is a stop: exit 3, nothing applied, lock released", async () => {
+    cover("signal: during the reply");
+    for (const name of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+      const signals = fakeSignals();
+      const ctx = makeApplyContext({
+        signals,
+        ctx: {
+          applying: async () => {
+            ctx.log.push("applying");
+            signals.emit(name);
+          },
+        },
+      });
+      expect((await run(GOOD, ctx)).exit).toBe(3);
+      expect(applied(ctx)).toBe(false);
+      expect(lockObject(ctx)).toBeUndefined();
+    }
+  });
+
+  test("once the apply phase is entered the engine never exits 3, whatever is thrown", async () => {
+    cover("signal: never 3 in apply");
+    for (const thrown of [new Stop("a refusal from deep inside"), new Error("a crash")]) {
+      const ctx = makeApplyContext({
+        engineOptions: {
+          onApply: () => {
+            throw thrown;
+          },
+        },
+      });
+      const exit = await run(GOOD, ctx).then(
+        (result) => result.exit,
+        () => "threw",
+      );
+      expect(exit).toBe(5);
+      expect(lockObject(ctx)).toBeUndefined();
+    }
+  });
+
   test("a second signal leaves at once", async () => {
     cover("signal: second");
     const { ctx } = await interruptedAtPrompt((s) => {

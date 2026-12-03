@@ -123,12 +123,21 @@ export function runEngineInChild({
     child.on("exit", (code, signal) => {
       if (typeof code !== "number")
         return finish(unexpectedEnd(`was ended by ${signal ?? "a signal"}`));
-      // After the apply began the engine ends only with 0 (done) or 5 (incomplete) and has said why.
-      // Any other code (a second Ctrl-C leaves with 130, a crash with 1) is an unfinished apply.
-      if (applying && code !== EXIT.done && code !== EXIT.incomplete) {
+      // After the apply began there is one outcome. 0 (done), 5 (incomplete, the engine said why) and
+      // 3 (the engine's own STOP, from a signal or lost lock in the wait for this parent's reply, with
+      // nothing applied) pass through. 130 (Ctrl-C twice) passes through worded INCOMPLETE. Any other
+      // exit (a crash with 1) is an unfinished apply: 5, naming the lock and infra:drift.
+      if (applying && code === 130) {
         err(
           `INCOMPLETE: the apply process left with exit ${code} after it began applying. Check with vp run infra:drift before anything else. ${LOCK_LEFT}`,
         );
+        return finish(code);
+      }
+      if (applying && ![EXIT.done, EXIT.stopped, EXIT.incomplete].includes(code)) {
+        err(
+          `INCOMPLETE: the apply process left with exit ${code} after it began applying. Check with vp run infra:drift before anything else. ${LOCK_LEFT}`,
+        );
+        return finish(EXIT.incomplete);
       }
       return finish(code);
     });

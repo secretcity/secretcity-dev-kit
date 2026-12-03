@@ -334,6 +334,9 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
         `the parent process could not be told the apply is starting (${error instanceof Error ? escapeForDisplay(error.message) : "an error"}), so nothing was applied`,
       );
     }
+    // A Ctrl-C, SIGTERM, SIGHUP or lost lock during the wait is a stop like any before the apply:
+    // exit 3, nothing applied. From the next line the engine never exits 3 again.
+    checkpoint();
     phase = "apply";
     try {
       await ctx.engine.apply(handle, { signal: controller.signal, storeChecked });
