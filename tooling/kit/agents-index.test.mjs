@@ -296,7 +296,7 @@ describe("the docs and skills index", () => {
   });
 
   test("a file or folder name outside lowercase letters, digits and hyphens is refused, naming it", () => {
-    for (const name of ["Notes.md", "a_b.md", "a b.md", "a)b.md", "-x.md"]) {
+    for (const name of ["Zed.md", "a_b.md", "a b.md", "a)b.md", "-x.md"]) {
       const folder = copyTree();
       mkdirSync(join(folder, "docs", "app"), { recursive: true });
       writeFileSync(join(folder, "docs", "app", name), "# Notes\n\nBody.\n");
