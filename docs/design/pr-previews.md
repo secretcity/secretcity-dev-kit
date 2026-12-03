@@ -132,7 +132,7 @@ export function validatePreviewUrl(url: unknown, input: { stackId: string; stage
  *  `Cloudflare.KV.Namespace`, `Cloudflare.Queues.Queue`, `Cloudflare.Queues.Consumer` (the strings
  *  Alchemy 2.0.0-beta.85 reports; a Worker's assets, versions and bindings are inside the Worker's
  *  own row). Name props: `name`, `title` (a KV namespace's name), `scriptName`, `workerName`,
- *  `databaseName`, `bucketName`, `workflowName`, `queueName`. */
+ *  `databaseName`, `bucketName`, `workflowName`, `queueName`, `deadLetterQueue`. */
 export const PREVIEW_PLAN_TYPES: readonly string[];
 export const PREVIEW_NAME_PROPS: readonly string[];
 
@@ -210,8 +210,8 @@ Error codes (`PreviewRefusal`): `NOT_IN_CI`, `WRONG_TRIGGER`, `WRONG_ACTION`, `F
 - (Already so in the merged `alchemy.run.ts`: `stageKind`, `previewSignInFrom`, `resourceNameFor`, the `KIT_PREVIEW_OWNER` check and the `Cloudflare.state()` default. `alchemy.adoptWorker` is production-only there: a Preview prints a note and ignores it, and the script never passes `--adopt`. The stack trims `KIT_PREVIEW_OWNER`; the guard compares the untrimmed value, so a padded marker is refused first.)
 - Return the outputs `url` (the Worker's `https://<worker>.<subdomain>.workers.dev` address) and `previewOwner` (the value of `KIT_PREVIEW_OWNER`, checked against the marker pattern).
 - When `KIT_PREVIEW_OWNER` is set and the stage is not a preview stage, stop (`Effect.die`). An empty `PREVIEW_ACCESS_*` value is bound as empty, so the Worker fails closed (record 0003, section 6).
-- The guarded production commands (`infra:plan`, `infra:apply`, `infra:drift`) refuse `KIT_PREVIEW_OWNER` up front (`environmentProblem` in `tooling/kit/infra-guard.mjs`), so it cannot switch a production run to the default store as the file loads.
-- The owner check reads the stage's `output`: on exit 0, only empty output or the literal `null` means the stage has no outputs; anything that is not a JSON object is `STATE_UNREADABLE`, on deploy and on teardown, before any deploy or destroy.
+- The guarded production commands (`infra:plan`, `infra:apply`, `infra:drift`) refuse `KIT_PREVIEW_OWNER` up front (`infra:apply` and `infra:unlock` through `environmentProblem`; `infra:plan`, `infra:drift` and the clone launcher through `previewOwnerProblem`, the same check without the terminal and agent tests, because plan and drift are read-only; all in `tooling/kit/infra-guard.mjs`), so it cannot switch a production run to the default store as the file loads.
+- The owner check reads the stage's `output`: on exit 0, only empty output or the literal `null` means the stage has no outputs; otherwise the trimmed output must be exactly one JSON object (a log line, a second value or a truncated write is not) or it is `STATE_UNREADABLE`, on deploy and on teardown, before any deploy or destroy.
 
 ### What is posted on the pull request
 
@@ -367,6 +367,8 @@ The number comes from the event payload (`pull_request.number`, a JSON number) o
 - A row's prior name (a delete or an orphan) that lacks the segment.
 - A row whose type is not one of `Cloudflare.Worker`, `Cloudflare.D1Database`, `Cloudflare.R2.Bucket`, `Cloudflare.KV.Namespace`, `Cloudflare.Queues.Queue`, `Cloudflare.Queues.Consumer`: an account singleton (`Cloudflare.Workers.Subdomain`, `Cloudflare.Workers.AccountSetting`), DNS, a route, a custom domain, Access, a token, or a type nobody listed. The refusal names the type.
 - A row of an allowed type with any name prop (`name`, `title`, `scriptName`, `workerName`, `databaseName`, `bucketName`, `workflowName`, `queueName`) that lacks the stage segment, for example a queue consumer whose `scriptName` is `alchemy-state-store`.
+- A prop that reaches beyond the stage, in `props` or `prior.props` and not empty: a D1 database's `clone`, an R2 bucket's `domains`, a Worker's `domain` or `routes`. The message names the prop. The kit's own Preview stack sets none (its Worker gets `domain` in production only).
+- A queue consumer's `deadLetterQueue` that lacks the stage (it is a name), and a queue consumer with a literal `queueId` (an id points at a queue this plan did not make; only the id of a queue the same plan creates is allowed).
 - A row of an allowed type with no name prop at all (Alchemy's default name is cut from the right when long and can lose the stage; the message says to use `context.name("<base>")`). The Queue consumer always has a `scriptName`, so it is never nameless.
 - A stack file that reports no `chosenStateStore`, or one whose store is not the Cloudflare backend with no `workerName` (or the default's) and no `domain`: `STATE_STORE_NOT_PREVIEW_DEFAULT`, from the plan step.
 - A plan that is not a list of rows the guard can read: refused, not skipped.

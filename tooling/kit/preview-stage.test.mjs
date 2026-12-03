@@ -987,6 +987,71 @@ describe("the plan's names", () => {
       );
     }
   });
+  it("refuses a prop that reaches beyond the stage, naming it: D1 clone, R2 domains, Worker domain and routes", () => {
+    const cases = [
+      ["Cloudflare.D1Database", "clone", { database: "other" }],
+      ["Cloudflare.R2.Bucket", "domains", [{ domain: "files.example.com" }]],
+      ["Cloudflare.Worker", "domain", "app.example.com"],
+      ["Cloudflare.Worker", "routes", [{ pattern: "example.com/*" }]],
+    ];
+    for (const [type, key, value] of cases) {
+      const problem = planNamesProblem(
+        [{ fqn: "Out", type, action: "create", props: { name: "app-pr-12", [key]: value } }],
+        "pr-12",
+      );
+      assert.ok(problem.includes(` ${key},`), `${type} ${key}: ${problem}`);
+      // Also when it is only in the prior state (a delete or an update that would drop it).
+      assert.notEqual(
+        planNamesProblem(
+          [
+            {
+              fqn: "Out",
+              type,
+              action: "update",
+              props: { name: "app-pr-12" },
+              prior: { props: { name: "app-pr-12", [key]: value } },
+            },
+          ],
+          "pr-12",
+        ),
+        "",
+        `${type} ${key} prior`,
+      );
+    }
+    // Unset values are not a problem.
+    for (const [type, key] of cases) {
+      for (const value of [undefined, null, [], { $undefined: true }]) {
+        assert.equal(
+          planNamesProblem(
+            [{ fqn: "Out", type, action: "create", props: { name: "app-pr-12", [key]: value } }],
+            "pr-12",
+          ),
+          "",
+          `${type} ${key} ${JSON.stringify(value)}`,
+        );
+      }
+    }
+  });
+  it("checks a consumer's dead letter queue as a name, and refuses a fixed queueId", () => {
+    const consumer = (props) => [
+      { fqn: "C", type: "Cloudflare.Queues.Consumer", action: "create", props },
+    ];
+    const base = { scriptName: "app-pr-12", queueId: { $afterApply: true } };
+    assert.equal(
+      planNamesProblem(consumer({ ...base, deadLetterQueue: "app-dlq-pr-12" }), "pr-12"),
+      "",
+    );
+    assert.ok(
+      planNamesProblem(consumer({ ...base, deadLetterQueue: "prod-dlq" }), "pr-12").includes(
+        "deadLetterQueue",
+      ),
+    );
+    assert.ok(
+      planNamesProblem(consumer({ ...base, queueId: "0123456789abcdef" }), "pr-12").includes(
+        "queueId",
+      ),
+    );
+  });
   it("refuses a row of an allowed type with no name at all", () => {
     assert.notEqual(
       planNamesProblem([{ ...row("x"), props: { other: "app-pr-12" } }], "pr-12"),

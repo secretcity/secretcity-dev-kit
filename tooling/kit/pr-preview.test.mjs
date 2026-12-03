@@ -200,6 +200,37 @@ describe("teardown", () => {
     );
   });
 
+  it("an output read that is not exactly one JSON object is unreadable: nothing is destroyed", async () => {
+    const owned = JSON.stringify({ previewOwner: OWNER, url: WORKER_URL });
+    for (const stdout of [
+      `{}\n${owned}`,
+      `${owned}\n{}`,
+      `log line\n${owned}`,
+      `${owned} ${owned}`,
+      "[]",
+      "0",
+      "true",
+      '"null"',
+      "nul",
+      `${owned.slice(0, 20)}`,
+    ]) {
+      const w = world({ state: ours });
+      const original = w.deps.run;
+      w.deps.run = (invocation, options) =>
+        invocation.args.includes("state") && invocation.args.at(-1).endsWith("/output")
+          ? { status: 0, stdout, stderr: "" }
+          : original(invocation, options);
+      const result = await run("teardown", realEnv("github-closed-merged.json"), w);
+      assert.equal(result.code, EXIT.refused, JSON.stringify(stdout));
+      assert.match(result.outputs, /^stopped-at=STATE_UNREADABLE$/m, JSON.stringify(stdout));
+      assert.equal(
+        result.run.some((call) => call.args.includes("destroy")),
+        false,
+        JSON.stringify(stdout),
+      );
+    }
+  });
+
   it("a real run that finds the stage gone afterwards says removed", async () => {
     let destroyed = false;
     const w = world({ state: ours });

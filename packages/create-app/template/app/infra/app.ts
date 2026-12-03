@@ -20,9 +20,23 @@ import type { AppInfraContext } from "./context.ts";
  * }
  * ```
  *
- * Give every resource a name from `context.name(...)` (a KV namespace takes `title`). It carries the stage
- * outside production, which a pull request Preview needs: the Preview plan check refuses a resource with no
- * name, because Alchemy's default name is cut from the right when it is long and can lose the stage.
+ * Give every NEW resource a name from `context.name(...)` (a KV namespace takes `title`). It carries the
+ * stage outside production, which a pull request Preview needs: the Preview plan check refuses a resource
+ * with no name, because Alchemy's default name is cut from the right when it is long and can lose the stage.
+ *
+ * A resource that already exists in production keeps the name it has. Renaming it plans a replace, which
+ * deletes the old resource and its contents. Keep the production name and name only the Preview:
+ *
+ * ```ts
+ * const uploads = yield* Cloudflare.R2.Bucket("Uploads", {
+ *   name: context.isProduction ? "<current name>" : context.name("uploads"),
+ * });
+ * ```
+ *
+ * A Preview of an app that declares an R2 bucket, a KV namespace or a Queue also needs a wider preview
+ * token than record 0003 grants (Workers Scripts, D1 and the account settings only), which takes a new
+ * decision record. Until then its Preview deploy fails part way, with the permission Cloudflare refused
+ * (docs/previews.md, "The CI token").
  *
  * Declare each resource with `yield*` before you put it in `env`, as above. A resource that goes into `env`
  * without it is registered later and inherits the Worker's adopt setting; during a 1.x upgrade

@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseCapturedJson, readManifest, stateReadOutcome } from "./deploy-steps.mjs";
+import { readManifest, stateReadOutcome } from "./deploy-steps.mjs";
 import {
   PREVIEW_STATE_STORE,
   PreviewGuardError,
@@ -415,13 +415,20 @@ function readOutputs(deps, childEnv, path) {
       ? { value: undefined }
       : { unreadable: true };
   }
-  // Only an empty answer or the literal `null` means "this stage has no outputs". Anything else
-  // that is not a JSON object is unreadable: the owner check must not pass on text it cannot read.
+  // Only an empty answer or the literal `null` means "this stage has no outputs". Anything else must
+  // be, once trimmed, exactly one JSON object: a log line, a second value or a truncated write is
+  // unreadable, because the owner check must not pass on text it cannot read.
   const text = String(result.stdout ?? "").trim();
   if (text === "" || text === "null") return { value: undefined };
-  const parsed = parseCapturedJson(result.stdout);
-  if (parsed === undefined || parsed === null) return { unreadable: true };
-  if (typeof parsed !== "object" || Array.isArray(parsed)) return { unreadable: true };
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { unreadable: true };
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { unreadable: true };
+  }
   return { value: parsed };
 }
 

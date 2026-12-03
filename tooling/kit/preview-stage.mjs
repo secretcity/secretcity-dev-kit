@@ -446,7 +446,29 @@ export const PREVIEW_NAME_PROPS = Object.freeze([
   "bucketName",
   "workflowName",
   "queueName",
+  "deadLetterQueue",
 ]);
+
+/**
+ * Props a Preview may not set, by type: each reaches beyond the stage's own resources. A D1
+ * `clone` copies another database; an R2 bucket's `domains` attach custom domains; a Worker's
+ * `domain` and `routes` attach a custom domain or zone routes. The kit's own Preview stack sets none
+ * of them (alchemy.run.ts gives the Worker a `domain` in production only; tooling/kit/pr-preview-
+ * workflow.test.mjs and review-15b-probes.test.mjs check it).
+ */
+export const PREVIEW_FORBIDDEN_PROPS = Object.freeze({
+  "Cloudflare.D1Database": Object.freeze(["clone"]),
+  "Cloudflare.R2.Bucket": Object.freeze(["domains"]),
+  "Cloudflare.Worker": Object.freeze(["domain", "routes"]),
+});
+
+/** A prop that is really set: not absent, null, `undefined`, or an empty list. */
+function isSetProp(value) {
+  if (value === undefined || value === null) return false;
+  if (Array.isArray(value)) return value.length > 0;
+  if (isObject(value) && Object.keys(value).length === 1 && value.$undefined === true) return false;
+  return true;
+}
 
 /**
  * A Preview plans only the types in {@link PREVIEW_PLAN_TYPES}, and every name prop of such a row
@@ -476,6 +498,23 @@ export function planNamesProblem(rows, stage) {
     let named = false;
     for (const props of [row.props, row.prior?.props]) {
       if (!isObject(props)) continue;
+      for (const key of PREVIEW_FORBIDDEN_PROPS[row.type] ?? []) {
+        if (isSetProp(props[key])) {
+          return `${printable(row.fqn)} sets ${key}, which a Preview may not: it reaches beyond this stage's own resources.`;
+        }
+      }
+      if (row.type === "Cloudflare.Queues.Consumer" && "queueId" in props) {
+        // An id is not a name: a literal one points at a queue this plan did not make. Only the
+        // id of a queue the same plan creates (known after the apply) is allowed.
+        const queueId = props.queueId;
+        const afterApply =
+          isObject(queueId) &&
+          Object.keys(queueId).length === 1 &&
+          Object.keys(queueId)[0].startsWith("$");
+        if (!afterApply) {
+          return `${printable(row.fqn)} points at a queue by a fixed queueId, which a Preview may not: use the queue this stack declares.`;
+        }
+      }
       for (const key of PREVIEW_NAME_PROPS) {
         if (!(key in props)) continue;
         named = true;

@@ -64,6 +64,17 @@ export const AGENT_MARKERS = [
 const isSet = (env, name) => env[name] !== undefined && env[name] !== "";
 
 /**
+ * The pull request Preview workflow sets KIT_PREVIEW_OWNER; in a production run it would switch the
+ * stack to the default state store as the file loads, after the store was checked. Every guarded
+ * command (plan, drift, apply, unlock) refuses it up front. Plan and drift are read-only and run
+ * from agents too, so they call only this check, not {@link environmentProblem}.
+ */
+export function previewOwnerProblem(env) {
+  if (!isSet(env ?? {}, "KIT_PREVIEW_OWNER")) return undefined;
+  return "the KIT_PREVIEW_OWNER variable is set, which marks a pull request Preview run. Production is never planned or applied that way: unset KIT_PREVIEW_OWNER and run this again";
+}
+
+/**
  * Why this process is not a person at a terminal, or `undefined`. Advisory against a determined
  * agent (it can change its own environment); the permission rules that refuse `infra:apply` and
  * `infra:unlock` outright are the enforcing guard.
@@ -78,11 +89,8 @@ export function environmentProblem({ env, stdinIsTTY, stdoutIsTTY }) {
   if (env.ALCHEMY_DEV !== undefined) {
     return "the ALCHEMY_DEV variable is set, which puts Alchemy in dev mode. Production is never applied that way: unset ALCHEMY_DEV and run this again";
   }
-  // The pull request Preview workflow sets this; in a production run it would switch the stack to
-  // the default state store as the file loads, after the store was checked. Refused up front.
-  if (isSet(env, "KIT_PREVIEW_OWNER")) {
-    return "the KIT_PREVIEW_OWNER variable is set, which marks a pull request Preview run. Production is never applied that way: unset KIT_PREVIEW_OWNER and run this again";
-  }
+  const preview = previewOwnerProblem(env);
+  if (preview) return preview;
   for (const name of AGENT_MARKERS) {
     if (isSet(env, name)) {
       return `the ${name} variable is set, which means an agent started this. A person runs this, at their own terminal`;
