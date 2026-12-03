@@ -62,6 +62,7 @@ export const DENIED_EDITS = [
   "Edit(**/tooling/**)",
   "Edit(**/.claude/**)",
   "Edit(**/.npmrc)",
+  "Edit(**/tsconfig.json)",
   "Edit(**/.git/**)",
 ];
 

@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { changedHashes, hashTree } from "./confine.mjs";
 import { KIT_ROOT, cloneCopy, hasAll, markBase, makePristine, resolveRef } from "./copy.mjs";
 import { runners } from "./runners.mjs";
+import { RELEASE_CHANGES } from "./kit-release.mjs";
 import { cleanEnv, git, run, vp } from "./sh.mjs";
 
 export const TASKS_DIR = join(KIT_ROOT, "evals", "tasks");
@@ -33,14 +34,35 @@ export const COPY_GRADER_PATHS = [
   "vite.config.ts",
   "apps/web/package.json",
   "apps/web/vite.config.ts",
+  // What the type check and the package manager read: an agent could loosen either to make a check pass.
+  "tsconfig.json",
+  "apps/web/tsconfig.json",
+  "apps/web/worker/tsconfig.json",
+  ".npmrc",
+  // The toolchain's own code (`vp` loads it): hashed so a patched copy cannot change what a check means.
+  "node_modules/vite-plus",
 ];
+
+/**
+ * Tasks that run `copier update` (06) change files in the copy on purpose, so for them the hashed set is
+ * COPY_GRADER_PATHS minus the paths that task's release changes. Task 06's release changes only
+ * `docs/eval-release-note.md`, `apps/web/worker/entry.ts` and `alchemy.run.ts` (see RELEASE_CHANGES in
+ * kit-release.mjs), none of which is a grader path, so nothing is left out of the hashed set today. Task 08 never
+ * takes a release inside the run (the grader does), so it hashes the whole set. A path is left out only when a
+ * release changes it, because Copier then rewrites it legitimately.
+ */
+export function copyGraderPaths(task) {
+  if (!task.kitFilesMayChange) return COPY_GRADER_PATHS;
+  const changed = Object.keys(RELEASE_CHANGES);
+  return COPY_GRADER_PATHS.filter(
+    (path) => !changed.some((file) => file === path || file.startsWith(`${path}/`)),
+  );
+}
 
 /** Hashes of everything the grader depends on: the kit's evals folder, and (unless the task takes kit changes) the copy's checks. */
 export function hashGraders({ dir, task }) {
   const hashes = hashTree(GRADER_ROOTS);
-  if (!task.kitFilesMayChange) {
-    for (const path of COPY_GRADER_PATHS) Object.assign(hashes, hashTree([join(dir, path)]));
-  }
+  for (const path of copyGraderPaths(task)) Object.assign(hashes, hashTree([join(dir, path)]));
   return hashes;
 }
 

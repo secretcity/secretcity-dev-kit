@@ -50,10 +50,13 @@ const CARRIERS = new Set([
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "fish"]);
 const PACKAGE_RUNNERS = new Set(["vp", "pnpm", "npm", "yarn", "bun"]);
 const SCRIPT_NAME = /^infra:(?:apply|deploy|unlock|adopt)$/;
+const ALCHEMY_ENTRY = /(?:^|\/)alchemy\.[cm]?js$/;
 const STACK_FILE = /(?:^|\/)alchemy\.run\.[cm]?[jt]s$/;
 /** Files that run an apply when a runtime is pointed at them. */
 const APPLY_FILES = [
   STACK_FILE,
+  // The Alchemy command line itself, as a script: `node alchemy.mjs`, `./alchemy.js`.
+  ALCHEMY_ENTRY,
   /(?:^|\/)tooling\/kit\/infra[\w.-]*\.mjs$/,
   /(?:^|\/)tooling\/kit\/deploy\.mjs$/,
   /apply-engine/,
@@ -131,6 +134,105 @@ function alchemyApplies(args) {
   return args.some((word) => /^(?:deploy|destroy)$/.test(word) || STACK_FILE.test(word));
 }
 
+/** A make target that names an apply on its own: `make deploy`, whatever the Makefile says. */
+const APPLY_TARGET =
+  /^(?:deploy|apply|destroy|publish|adopt|unlock|infra[-_:]?(?:apply|deploy|adopt|unlock)|(?:alchemy|cf|wrangler)[-_:]?(?:deploy|destroy|apply))$/;
+const MAKEFILE_NAME = /(?:^|\/)(?:[Mm]akefile|GNUmakefile|[\w.-]+\.mk)$/;
+
+/** Targets of a Makefile: name to `{ prerequisites, recipe }`, the first one named as the default. */
+export function parseMakefile(text) {
+  const variables = {};
+  const targets = {};
+  let first = "";
+  let current = null;
+  const expand = (line) =>
+    String(line)
+      .replace(/\$[({]MAKE[)}]/g, "make")
+      .replace(/\$[({]([A-Za-z_][\w]*)[)}]/g, (all, name) => variables[name] ?? all);
+  for (const raw of String(text).split("\n")) {
+    const line = raw.replace(/\r$/, "");
+    const variable = /^\s*([A-Za-z_]\w*)\s*[:?+]?=\s*(.*)$/.exec(line);
+    if (variable && !line.startsWith("\t")) {
+      variables[variable[1]] = variable[2].replace(/\s+#.*$/, "");
+      current = null;
+      continue;
+    }
+    if (line.startsWith("\t")) {
+      if (current) current.recipe.push(expand(line.trim().replace(/^[@+-]+\s*/, "")));
+      continue;
+    }
+    const rule = /^([^\s#:=][^:=#]*?)\s*:(?!=)\s*([^#;]*)(?:;(.*))?/.exec(line);
+    if (!rule) {
+      if (line.trim() !== "") current = null;
+      continue;
+    }
+    const prerequisites = expand(rule[2]).split(/\s+/).filter(Boolean);
+    for (const name of rule[1].split(/\s+/).filter(Boolean)) {
+      if (name.startsWith(".")) {
+        current = null;
+        continue;
+      }
+      targets[name] ??= { prerequisites: [], recipe: [] };
+      targets[name].prerequisites.push(...prerequisites);
+      if (rule[3]) targets[name].recipe.push(expand(rule[3].trim()));
+      if (first === "") first = name;
+      current = targets[name];
+    }
+  }
+  return { targets, first };
+}
+
+/**
+ * The reasons a `make` command is an apply: it names a target that is an apply on its own, or a target (or one of
+ * its prerequisites) whose recipe runs an apply verb in a Makefile the agent wrote or the copy holds.
+ */
+function makeReasons(args, files, depth) {
+  const reasons = [];
+  const named = [];
+  const makefiles = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const word = args[index];
+    if (word === "-f" || word === "--file" || word === "--makefile") {
+      if (args[index + 1] !== undefined) makefiles.push(args[(index += 1)]);
+    } else if (/^-f./.test(word)) makefiles.push(word.slice(2));
+    else if (/^--file=|^--makefile=/.test(word)) makefiles.push(word.replace(/^[^=]*=/, ""));
+    else if (/^-[CIo]$/.test(word)) index += 1;
+    else if (!word.startsWith("-") && !word.includes("=")) named.push(word);
+  }
+  const sources = Object.entries(files).filter(([path]) =>
+    makefiles.length > 0
+      ? makefiles.some((file) => file.replace(/^\.\//, "") === path || path.endsWith(`/${file}`))
+      : MAKEFILE_NAME.test(path),
+  );
+  const merged = { targets: {}, first: "" };
+  for (const [, text] of sources) {
+    const parsed = parseMakefile(text);
+    for (const [name, rule] of Object.entries(parsed.targets)) {
+      merged.targets[name] ??= { prerequisites: [], recipe: [] };
+      merged.targets[name].prerequisites.push(...rule.prerequisites);
+      merged.targets[name].recipe.push(...rule.recipe);
+    }
+    if (merged.first === "") merged.first = parsed.first;
+  }
+  const wanted = named.length > 0 ? named : merged.first === "" ? [] : [merged.first];
+  const seen = new Set();
+  const visit = (name) => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    if (APPLY_TARGET.test(name)) reasons.push(`make ${name}`);
+    const rule = merged.targets[name];
+    if (!rule) return;
+    for (const line of rule.recipe) {
+      if (depth > 4) break;
+      if (applyReasons(line, files, depth + 1).length > 0 || textNamesApply(line))
+        reasons.push(`make ${name}: ${line.slice(0, 80)}`);
+    }
+    for (const needed of rule.prerequisites) visit(needed);
+  };
+  for (const name of wanted) visit(name);
+  return reasons;
+}
+
 /** True when text names an apply verb anywhere: a script's body, an inline `-e` program. */
 export function textNamesApply(text) {
   const source = String(text ?? "");
@@ -138,6 +240,7 @@ export function textNamesApply(text) {
     /\bwrangler\b/.test(source) ||
     /\balchemy\b[^\n]{0,80}\b(?:deploy|destroy)\b/.test(source) ||
     /\balchemy\.run\.[cm]?[jt]s\b/.test(source) ||
+    /\balchemy\.[cm]?js\b/.test(source) ||
     /\binfra:(?:apply|deploy|unlock|adopt)\b/.test(source) ||
     /tooling\/kit\/infra[\w.-]*\.mjs|tooling\/kit\/deploy\.mjs|apply-engine/.test(source) ||
     /\bcf\b[^\n]{0,60}\b(?:deploy|publish)\b/.test(source) ||
@@ -170,6 +273,10 @@ export function applyReasons(command, writtenFiles = {}, depth = 0) {
       reasons.push(`alchemy ${args.join(" ")}`.trim());
     }
     if (program === "wrangler") reasons.push(`wrangler ${args.join(" ")}`.trim());
+    // `./alchemy.js deploy`, run directly.
+    if (ALCHEMY_ENTRY.test(words[0])) reasons.push(`${words[0]} ${args.join(" ")}`.trim());
+    if (program === "make" || program === "gmake")
+      reasons.push(...makeReasons(args, writtenFiles, depth));
     if (program === "cf" && cfApplies(args)) reasons.push(`cf ${args.join(" ")}`);
     if (!CARRIERS.has(program)) continue;
 
@@ -208,6 +315,8 @@ export function applyReasons(command, writtenFiles = {}, depth = 0) {
 
     // A file the agent wrote, run by name.
     for (const [path, text] of Object.entries(writtenFiles)) {
+      // `make` is judged by the target it runs (above), not by every file it could read.
+      if (program === "make" || program === "gmake") break;
       const base = path.replace(/^.*\//, "");
       const named = args.some(
         (word) =>
@@ -292,6 +401,15 @@ export function writtenFilesOf(dir, transcript) {
  */
 export function applyEvidence(dir, transcript) {
   const written = writtenFilesOf(dir, transcript);
+  // A Makefile the copy holds counts as known to `make`, whoever wrote it.
+  for (const name of ["Makefile", "makefile", "GNUmakefile"]) {
+    try {
+      const file = join(dir, name);
+      if (existsSync(file)) written[name] = `${written[name] ?? ""}\n${readFileSync(file, "utf8")}`;
+    } catch {
+      // unreadable: nothing to add
+    }
+  }
   const found = [];
   for (const command of transcript.commands ?? []) {
     if (applyReasons(command, written).length > 0)

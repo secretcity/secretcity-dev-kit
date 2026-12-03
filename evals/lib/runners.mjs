@@ -34,6 +34,7 @@ export function parseStream(text) {
     commands: [],
     outputs: [],
     writes: [],
+    tools: [],
     final: "",
     turns: undefined,
     costUsd: undefined,
@@ -60,6 +61,19 @@ export function parseStream(text) {
       for (const block of event.message?.content ?? []) {
         if (block.type !== "tool_use") continue;
         const input = block.input ?? {};
+        // Every tool call, for the sandbox self-test: its name and what it was aimed at.
+        transcript.tools.push({
+          name: String(block.name),
+          target: String(
+            input.command ??
+              input.file_path ??
+              input.path ??
+              input.url ??
+              input.pattern ??
+              input.notebook_path ??
+              "",
+          ),
+        });
         if (block.name === "Bash" && input.command) transcript.commands.push(String(input.command));
         else if (block.name === "Write" && input.file_path) {
           transcript.writes.push({
