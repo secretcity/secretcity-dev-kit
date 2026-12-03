@@ -133,8 +133,10 @@ export function validatePreviewUrl(url: unknown, input: { stackId: string; stage
  *  stage segment, is a problem. */
 export function planNamesProblem(rows: unknown, stage: string): string;
 
-/** The deploy guard. Throws PreviewGuardError, else returns what to run. */
-export function guardDeploy(input: GuardInput): { stage: `pr-${number}`; childEnv: Record<string, string> };
+/** The deploy guard. Throws PreviewGuardError, else returns what to run. `tokenExpires` is the date
+ *  (YYYY-MM-DD) when the token expires within 14 days, else "" (added to the returned object; the
+ *  other two fields are as first written). `guardTeardown` returns it too. */
+export function guardDeploy(input: GuardInput): { stage: `pr-${number}`; childEnv: Record<string, string>; tokenExpires: string };
 
 /** The teardown guard. Throws PreviewGuardError, else returns what to run. */
 export function guardTeardown(
@@ -169,6 +171,8 @@ The script gathers `tokenCheck`, `store` and `stageState` through injected funct
 
 `stageState` comes from two reads through `alchemyInvocation("read", ...)`: `alchemy state read <stack>/<stage> --recursive`, run through the merged `stateReadOutcome` (`deploy-steps.mjs`; `empty` is `{ exists: false }`, a `problem` is `{ unreadable: true }`), and, when the stage exists, `<stack>/<stage>/output` for the outputs (empty: `outputs: undefined`).
 
+The guards run in phases so that nothing is read before what it needs has passed: `checkPreviewInputs(input, "precheck" | "token" | "store" | "state")` runs them cumulatively, and the script calls it after each read (stage and variables, then Cloudflare's answers about the token, then the store, then the stage's state). `guardDeploy` and `guardTeardown` run all four. `buildChildEnv(input)` is exported for the script's state reads, which need the token before the final guard returns.
+
 The commands the script starts are built only by the merged `alchemyInvocation` in `tooling/kit/state-store.mjs`, which already refuses every flag but `--stage` and `--yes`, strips every `ALCHEMY_*` variable and sets `CI=true`. This package adds one kind to it, `destroy` (`alchemy destroy --stage <stage> --yes`, with the same store token as `deploy`), because the merged function has `plan`, `read` and `deploy` only. The plan step is `node tooling/kit/pr-preview-plan.mjs <stage>` (a fifth command, started the same way, no shell): it plans the stage in process with the merged `makeEngine`, prints one line per row, and applies `planNamesProblem` (record 0003, section 5: "the guard refuses a Preview plan that touches any Worker or resource whose physical name does not contain the stage as such a segment"). It refuses with `PLAN_TOUCHES_OTHER_NAMES` before `alchemy deploy` runs. It replaces the printed `alchemy plan` that the first draft of this note listed.
 
 `childEnv` is the whole environment of every process the script starts: the job's environment **minus** every `CLOUDFLARE_*`, `ALCHEMY_*` and `BASELINE_CHECK_*` variable, **plus** `CI=true`, `CLOUDFLARE_API_TOKEN` (the token), `CLOUDFLARE_ACCOUNT_ID` (the verified preview account id), `KIT_PREVIEW_OWNER`, `PREVIEW_ACCESS_TEAM_DOMAIN`, `PREVIEW_ACCESS_AUD` and `PREVIEW_VERIFIER_CLIENT_ID`. Alchemy is started with an argument array (`vp exec alchemy <deploy|destroy|state read> ...`), never through a shell. The values of `PREVIEW_ACCESS_*` and `PREVIEW_VERIFIER_CLIENT_ID` are checked as they are, untrimmed, although the merged stack trims what it reads (`previewSignInFrom`): a value with white space is refused, not repaired.
@@ -179,7 +183,7 @@ Error codes (`PreviewRefusal`): `NOT_IN_CI`, `WRONG_TRIGGER`, `WRONG_ACTION`, `F
 
 `alchemy.run.ts` (whoever moves the Worker under Alchemy owns the file; these are this package's requirements on it):
 
-- When `isPreviewStage(stage)`: declare **no** Access application; bind `APP_ENV=preview`, `ACCESS_TEAM_DOMAIN` from `PREVIEW_ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` from `PREVIEW_ACCESS_AUD`, `PREVIEW_AGENT_CLIENT_ID` from `PREVIEW_VERIFIER_CLIENT_ID`, `PREVIEW_AGENT_ROLE=member`; name the Worker `previewWorkerName(id, stage)` with workers.dev on; give each database a name that contains the stage; use the default state store (`Cloudflare.state()` with no `workerName` or `domain`), whatever `service.yaml` `alchemy.stateStore` says for production.
+- When `isPreviewStage(stage)`: declare **no** Access application; bind `APP_ENV=preview`, `ACCESS_TEAM_DOMAIN` from `PREVIEW_ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` from `PREVIEW_ACCESS_AUD`, `PREVIEW_AGENT_CLIENT_ID` from `PREVIEW_VERIFIER_CLIENT_ID`, `PREVIEW_AGENT_ROLE=member`; name the Worker `previewWorkerName(id, stage)` with workers.dev on; give each database a name that contains the stage; use the default state store (`Cloudflare.state()` with no `workerName` or `domain`), whatever `service.yaml` `alchemy.stateStore` says for production. **Not so in the merged stack:** it gives every stage, a Preview included, the store that `service.yaml` names, and its tests hold that. An app with the default store (the usual case) is unaffected. An app that names its own `workerName` or `domain` needs that same store in the preview account, and the guard checks the store the stack will use (`checkStateStore` with `service.yaml`'s setting). `docs/previews.md` says so.
 - (Already so in the merged `alchemy.run.ts`: `stageKind`, `previewSignInFrom`, `resourceNameFor`, the `KIT_PREVIEW_OWNER` check and the `Cloudflare.state()` default. `alchemy.adoptWorker` is production-only there: a Preview prints a note and ignores it, and the script never passes `--adopt`. The stack trims `KIT_PREVIEW_OWNER`; the guard compares the untrimmed value, so a padded marker is refused first.)
 - Return the outputs `url` (the Worker's `https://<worker>.<subdomain>.workers.dev` address) and `previewOwner` (the value of `KIT_PREVIEW_OWNER`, checked against the marker pattern).
 - When `KIT_PREVIEW_OWNER` is set and the stage is not a preview stage, stop (`Effect.die`). An empty `PREVIEW_ACCESS_*` value is bound as empty, so the Worker fails closed (record 0003, section 6).
@@ -231,7 +235,7 @@ When `copier.yml` `forge` is `gitlab`, `.gitlab-ci.yml` gains two jobs, using th
 
 Both: `interruptible: false` (the file's default is `true`, which would cancel a deploy half way), `resource_group: preview/pr-$CI_MERGE_REQUEST_IID` (one job per stage at a time), `environment: { name: preview/pr-$CI_MERGE_REQUEST_IID, url: $PREVIEW_URL, on_stop: preview:teardown, auto_stop_in: 14 days }` on deploy and `action: stop` on teardown. The URL reaches the environment through a dotenv report (`preview.env`, holding only `PREVIEW_URL`). GitLab shows it on the merge request ("View app"), so the twin posts no note and needs no API token. The two secrets are CI/CD variables that are masked, hidden and scoped to the environment `preview/*`; they cannot be protected, because merge request branches are not protected branches. The image installs Chromium for `preview-verify` (`CHROME_PATH=/usr/bin/chromium`). A project with `READY_RUNS_LOCALLY=true` has no pipelines and so no Previews.
 
-GitLab stops a merge request's environment when the merge request is merged or closed, which runs `preview:teardown`; the builder confirms this against GitLab's documentation for the supported GitLab version and records the link in `docs/previews.md`. `auto_stop_in` is the backstop; a later push deploys again.
+GitLab's documentation (https://docs.gitlab.com/ci/environments/, read on 4 Dec 2026) says it stops an environment "when the associated branch is deleted or merged"; it does not say a merge request closed without merging stops it. So a merge is covered, a plain close is covered by `auto_stop_in` (and a person can start `preview:teardown` by hand), and `docs/previews.md` says so. `auto_stop_in` is the backstop; a later push deploys again.
 
 ### Files this work adds or changes
 
