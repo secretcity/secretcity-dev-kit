@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, describe, expect, test } from "vite-plus/test";
 import { runApply, runApplyEngine } from "./infra-apply.mjs";
+import { ancestorModulesProblem } from "./clone-folder.mjs";
 import { childChannel } from "./infra-child.mjs";
 import { checkoutNote, cleanGitEnvironment, cloneBranch, makeGit } from "./infra-git.mjs";
 import { parseApplyArguments, parsePlanArguments, parseUnlockArguments } from "./infra-guard.mjs";
@@ -158,7 +159,14 @@ describe("probe: the clone folder is removed when the person presses Ctrl-C duri
   const CLONE = pathToFileURL(fileURLToPath(new URL("./infra-clone.mjs", import.meta.url))).href;
   for (const signal of ["SIGINT", "SIGTERM"]) {
     test(`${signal} while vp install runs leaves no kit-infra- folder behind`, async () => {
-      const temp = folder(`tmp-${signal}`);
+      // The clone's cache folder must have no node_modules above it (ruling for round 4).
+      const temp = mkdtempSync(
+        join(
+          ancestorModulesProblem(join(tmpdir(), "x", "y")) === undefined ? tmpdir() : "/tmp",
+          `probe12r3-tmp-${signal}-`,
+        ),
+      );
+      roots.push(temp);
       const base = `${folder("base")}/`;
       // The real installFrozen is a spawnSync of vp; this one is a spawnSync of sleep.
       const program = `

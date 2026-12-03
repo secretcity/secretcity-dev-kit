@@ -13,8 +13,11 @@ import { Stop } from "./infra-guard.mjs";
 
 const roots = [];
 afterAll(() => roots.forEach((root) => rmSync(root, { recursive: true, force: true })));
+// Where the temporary folder is has to have no node_modules above it, or the code under test would
+// (rightly) refuse; a checkout kept under a folder that has one falls back to /tmp.
+const base = ancestorModulesProblem(join(tmpdir(), "x", "y")) === undefined ? tmpdir() : "/tmp";
 const folder = () => {
-  const made = mkdtempSync(join(tmpdir(), "clone-folder-"));
+  const made = mkdtempSync(join(base, "clone-folder-"));
   roots.push(made);
   return made;
 };
