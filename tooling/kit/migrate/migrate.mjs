@@ -40,7 +40,10 @@ const PREFIX = "kit migration 1.x to 2.0:";
 const SRC = "apps/web/src";
 const NOTES_PATH = "docs/app/migration-2-0.md";
 
-/** The only places the migration writes. Anything else is refused, `.env*` and `.dev.vars` by name. */
+/**
+ * The places the migration may create or replace. Anything else is refused, `.env*` and `.dev.vars` by
+ * name. `allowedWrite` also lets it rewrite the imports of an existing TypeScript file in `apps/web`.
+ */
 const WRITABLE = [
   `${DEMO_COPY_FOLDER}/`,
   "apps/web/src/routes/",
@@ -194,8 +197,14 @@ function allowedWrite(app, relative) {
   const normal = posix.normalize(relative.split("\\").join("/"));
   if (normal.startsWith("..") || normal.startsWith("/")) return false;
   if (/(^|\/)(\.env[^/]*|\.dev\.vars[^/]*)$/.test(normal)) return false;
-  return WRITABLE.some((entry) =>
-    entry.endsWith("/") ? normal.startsWith(entry) : normal === entry,
+  if (
+    WRITABLE.some((entry) => (entry.endsWith("/") ? normal.startsWith(entry) : normal === entry))
+  ) {
+    return true;
+  }
+  // The app's own source files may have their imports rewritten, but only files that already exist.
+  return (
+    /^apps\/web\/(src|worker)\/.+\.(ts|tsx|mts)$/.test(normal) && existsSync(join(app, normal))
   );
 }
 
