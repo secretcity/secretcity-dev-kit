@@ -72,12 +72,11 @@ describe("a resource declared in infra/app.ts", () => {
     expect(evaluation.ok, evaluation.error).toBe(true);
     const production = evaluation.production;
     const preview = evaluation.preview;
-    expect(production.r2_buckets).toEqual([
-      { binding: "UPLOADS", bucket_name: "secretcity-dev-kit-uploads" },
-    ]);
-    expect(preview.r2_buckets).toEqual([
-      { binding: "UPLOADS", bucket_name: "secretcity-dev-kit-uploads-pr-1" },
-    ]);
+    // Names carry the app's id from the copied service.yaml, whatever app this is.
+    const id = /^id: (.+)$/m.exec(readFileSync(join(folder, "service.yaml"), "utf8"))?.[1];
+    expect(id).toBeTruthy();
+    expect(production.r2_buckets).toEqual([{ binding: "UPLOADS", bucket_name: `${id}-uploads` }]);
+    expect(preview.r2_buckets).toEqual([{ binding: "UPLOADS", bucket_name: `${id}-uploads-pr-1` }]);
     // The kit's own bindings are still there beside it.
     expect(production.d1_databases).toHaveLength(1);
     expect(production.declared.map((resource) => resource.kind)).toContain("Bucket");
