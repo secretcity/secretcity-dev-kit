@@ -83,9 +83,11 @@ export function evaluateStack(stackFile: string): StackEvaluation {
     },
   });
   if (run.status !== 0) {
-    const detail = (run.stderr || run.error?.message || "unknown error")
-      .split("\n")
-      .find((line) => /error/i.test(line));
+    const lines = (run.stderr || run.error?.message || "unknown error").split("\n");
+    // The thrown error's own line ("Error: ..."), not the source line Node prints above it.
+    const detail =
+      lines.find((line) => /^[A-Za-z]*Error: /.test(line)) ??
+      lines.find((line) => /error/i.test(line));
     return { ok: false, error: (detail ?? "unknown error").trim() };
   }
   let parsed: JsonRecord | undefined;
@@ -137,19 +139,28 @@ export function evaluateStack(stackFile: string): StackEvaluation {
         id: candidate.id,
         name: candidate.name,
       }));
-    normalised[label] = {
-      ...normaliseStackWorker(worker, dirname(stackFile), [
-        ...(Array.isArray(stage.resources)
-          ? stage.resources.filter((item): item is JsonRecord => recordOf(item) !== undefined)
-          : []),
-        ...otherWorkers,
-      ]),
-      // Each extra Worker's own bindings, normalised like the kit Worker's, so the rules judge
-      // what it binds (D1, R2, KV, Queues, Durable Objects) as well as its name.
-      extraWorkers: workers
-        .filter((candidate) => candidate !== worker)
-        .map((candidate) => normaliseStackWorker(candidate, dirname(stackFile), [])),
-    };
+    try {
+      normalised[label] = {
+        ...normaliseStackWorker(worker, dirname(stackFile), [
+          ...(Array.isArray(stage.resources)
+            ? stage.resources.filter((item): item is JsonRecord => recordOf(item) !== undefined)
+            : []),
+          ...otherWorkers,
+        ]),
+        // Each extra Worker's own bindings, normalised like the kit Worker's, so the rules judge
+        // what it binds (D1, R2, KV, Queues, Durable Objects) as well as its name.
+        extraWorkers: workers
+          .filter((candidate) => candidate !== worker)
+          .map((candidate) => normaliseStackWorker(candidate, dirname(stackFile), [])),
+      };
+    } catch (error) {
+      // A binding the checker cannot classify: refused, naming it, never skipped.
+      const reason = error instanceof Error ? error.message : String(error);
+      return {
+        ok: false,
+        error: `the ${label} stage binds something the checker cannot judge: ${reason}`,
+      };
+    }
   }
   const { production, preview, previewSecond } = normalised;
   return production && preview && previewSecond
@@ -222,8 +233,13 @@ export function normaliseStackWorker(
         case "durable-object":
           durableObjects.push({ binding, worker: entry.worker, class_name: entry.exportName });
           break;
-        default:
+        case "durable-object-class":
+          // A class of this Worker, declared here: the stage creates its own namespace.
           break;
+        default:
+          throw new Error(
+            `binding ${binding} has a hand-written type of "${String(entry.type)}" that the checker does not know`,
+          );
       }
       continue;
     }
@@ -242,8 +258,15 @@ export function normaliseStackWorker(
       case "Queue":
         producers.push({ binding, queue: name });
         break;
-      default:
+      case "Index":
+      case "Connection":
+      case "Worker":
+        // Judged by name through `declared` (BL-704, BL-709), not as a binding list.
         break;
+      default:
+        throw new Error(
+          `binding ${binding} is a ${String(entry.resource)} the checker cannot classify`,
+        );
     }
   }
   const rootDirectory = typeof worker.rootDir === "string" ? worker.rootDir : ".";

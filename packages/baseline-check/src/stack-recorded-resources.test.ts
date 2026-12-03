@@ -202,7 +202,7 @@ describe("Durable Objects hosted by an extra Worker (BL-707)", () => {
 describe("other recorded families bound without being yielded", () => {
   for (const [family, kind] of [
     ["Vectorize", "Index"],
-    ["Hyperdrive", "Hyperdrive"],
+    ["Hyperdrive", "Connection"],
   ]) {
     test(`a fixed-name ${family}.${kind} bound by Web in a Preview is an error`, () => {
       fixture = createFixtureProject("passing-web");

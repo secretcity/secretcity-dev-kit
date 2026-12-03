@@ -387,7 +387,7 @@ const previewIsolated: StaticRule = {
           typeof item.name === "string"
             ? [
                 {
-                  what: `${String(item.family ?? "")}.${String(item.kind)}`.replace(/^\./, ""),
+                  what: kindLabel(item),
                   name: item.name,
                 },
               ]
@@ -638,7 +638,7 @@ const reservedStateNames: StaticRule = {
       const names: { what: string; name: unknown }[] = [
         { what: "Worker", name: scope.name },
         ...listOf(scope.declared).map((item) => ({
-          what: `${String(item.family ?? "")}.${String(item.kind)}`,
+          what: kindLabel(item),
           name: item.name,
         })),
         ...listOf(scope.r2_buckets).map((bucket) => ({
@@ -758,6 +758,13 @@ const previewOwnsDurableObjects: StaticRule = {
       );
   },
 };
+
+/** "Family.Kind" of a declared resource, for a message. */
+function kindLabel(item: Record<string, unknown>): string {
+  const family = typeof item.family === "string" ? item.family : "";
+  const kind = typeof item.kind === "string" ? item.kind : "";
+  return family === "" ? kind : `${family}.${kind}`;
+}
 
 /** The delivery rules, BL-701 to BL-710. */
 export const deliveryRules: readonly StaticRule[] = [
