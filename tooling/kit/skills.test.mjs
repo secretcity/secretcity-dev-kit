@@ -101,8 +101,12 @@ for (const name of skillNames) {
 
   test(`skills/${name}/SKILL.md names only repository paths and links that exist`, () => {
     const { body } = readSkillFile(readFileSync(file, "utf8"));
+    // The kit's reference site is not in an app made from the kit (copier.yml leaves it out), but
+    // the skills point at its pages, so those paths are only checked where the site is.
+    const hasReferenceSite = existsSync(join(root, "apps/reference"));
     const missingPaths = findMentionedRepositoryPaths(body).filter(
-      (path) => !existsSync(join(root, path)),
+      (path) =>
+        !existsSync(join(root, path)) && (hasReferenceSite || !path.startsWith("apps/reference")),
     );
     expect(missingPaths, "paths in backticks that do not exist").toEqual([]);
     const missingLinks = findRelativeLinkTargets(body).filter(

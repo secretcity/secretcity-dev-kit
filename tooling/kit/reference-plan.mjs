@@ -2,7 +2,7 @@
 // for real, with `alchemy` and `@alchemy.run/cloudflare` replaced by the recorders baseline-check
 // uses (packages/baseline-check/src/stack-evaluator), so the stack's own logic (stage rule, names,
 // domain switch) decides what is printed and nothing else does. No account, token, network or
-// Alchemy state is involved, and nothing can be created. It is what `vp run reference:plan` prints
+// Alchemy state is involved, and nothing can be created. It is what `vp -C apps/reference run plan` prints
 // and what the tests hold; the live plan and apply are the guarded commands (docs/reference-site.md).
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -65,9 +65,21 @@ function describeWorker(worker) {
     `          bindings:    ${bindings.length === 0 ? "none" : bindings.join(", ")}`,
     `          workers.dev: ${worker.workersDev?.enabled === false ? "off" : "on"}; version preview URLs ${worker.workersDev?.previewsEnabled === true ? "on" : "off"}`,
     domain === ""
-      ? `          domain:      off (set ${REFERENCE_DOMAIN_VARIABLE} to turn it on)`
+      ? `          domain:      off (detached); set ${REFERENCE_DOMAIN_VARIABLE} to turn it on`
       : `          domain:      ${domain} (Alchemy makes the DNS record and the certificate)`,
   ];
+}
+
+/** Which state store the stack asked for, from what the recorder saw. */
+function describeState(state) {
+  if (state?.local === true) {
+    return "local: .alchemy/state on the machine that applies (service.yaml alchemy.stateStore.backend)";
+  }
+  const store = state?.store ?? {};
+  if (store.workerName || store.domain) {
+    return `the state store Worker ${store.workerName ?? "alchemy-state-store"}${store.domain ? ` on ${store.domain}` : ""} (service.yaml alchemy.stateStore)`;
+  }
+  return "the account's shared Alchemy state store";
 }
 
 /**
@@ -99,7 +111,7 @@ export function renderReferencePlan(evaluation) {
     "",
     `stack:  ${evaluation.name}`,
     `stage:  ${REFERENCE_STAGE} (the only stage; pr-<n> and every other stage are refused)`,
-    "state:  the account's shared Alchemy state store, under this stack's own name",
+    `state:  ${describeState(evaluation.state)}, under this stack's own name`,
     "",
     ...describeWorker(worker),
     "",

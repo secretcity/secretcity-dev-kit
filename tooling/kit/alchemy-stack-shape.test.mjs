@@ -2,7 +2,7 @@
 // here. The stage behaviour itself (names, sign-in values, bindings) is tested where it lives:
 // packages/app-worker/src/stack-stage.test.mjs and, on the evaluated stack,
 // packages/baseline-check (BL-704, BL-706).
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
@@ -66,7 +66,12 @@ describe("the mode and stage are read before the app's code runs", () => {
 
 describe("the stack and the kit's scripts never take over or force", () => {
   test("nothing adopts resources", () => {
-    for (const path of ["alchemy.run.ts", "infra/app.ts", "apps/reference/alchemy.run.ts"]) {
+    // The reference site's own stack is checked where the kit has it; an app made from the kit
+    // does not (copier.yml leaves apps/reference out).
+    const stacks = ["alchemy.run.ts", "infra/app.ts", "apps/reference/alchemy.run.ts"].filter(
+      (path) => existsSync(join(root, path)),
+    );
+    for (const path of stacks) {
       expect(withoutComments(read(path)), path).not.toMatch(/\badopt\b|--adopt/);
     }
     const kit = readdirSync(join(root, "tooling/kit"))

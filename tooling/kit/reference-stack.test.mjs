@@ -59,16 +59,19 @@ describe("what the stack evaluates to", () => {
     expect(REFERENCE_STACK_NAME).not.toBe(appId);
     expect(REFERENCE_WORKER_NAME).not.toBe(appId);
     // Not derived from service.yaml: a renamed app must not rename (and so re-create) the site.
-    expect(stack).not.toMatch(/service\.yaml|readManifest|stackName/);
+    expect(stack).not.toMatch(/\.id\b|stackName/);
   });
 
   test("the custom domain is off by default and is the one the person sets", () => {
+    // Off is `null`, which detaches every custom domain; leaving it out would leave one in place.
+    expect(Object.hasOwn(production.workers[0], "domain")).toBe(true);
+    expect(production.workers[0].domain).toBeNull();
     expect(domainOf(production.workers[0])).toBe("");
     const on = evaluateReferenceStack({ [REFERENCE_DOMAIN_VARIABLE]: "kit.secretcity.dev" });
     expect(domainOf(on.stages.production.workers[0])).toBe("kit.secretcity.dev");
     expect(renderReferencePlan(on)).toContain("domain:      kit.secretcity.dev");
     expect(renderReferencePlan(evaluation)).toContain(
-      `domain:      off (set ${REFERENCE_DOMAIN_VARIABLE} to turn it on)`,
+      `domain:      off (detached); set ${REFERENCE_DOMAIN_VARIABLE} to turn it on`,
     );
   }, 30_000);
 
@@ -77,7 +80,9 @@ describe("what the stack evaluates to", () => {
       "https://kit.secretcity.dev",
       "kit.secretcity.dev/x",
       "*.secretcity.dev",
-      "kit",
+      "secretcity.dev",
+      "a.kit.secretcity.dev",
+      "kit.example.test",
     ]) {
       const bad = evaluateReferenceStack({ [REFERENCE_DOMAIN_VARIABLE]: value });
       expect(bad.stages.production.ok, value).toBe(false);
@@ -107,6 +112,16 @@ describe("the domain value", () => {
     expect(readReferenceDomain(undefined)).toBe("");
     expect(readReferenceDomain("  ")).toBe("");
     expect(readReferenceDomain(" kit.secretcity.dev ")).toBe("kit.secretcity.dev");
+    expect(readReferenceDomain("preview.secretcity.dev")).toBe("preview.secretcity.dev");
+    // The apex and anything deeper or elsewhere are refused.
+    for (const value of [
+      "secretcity.dev",
+      "a.b.secretcity.dev",
+      "kit.secretcity.com",
+      "kit.example.dev",
+    ]) {
+      expect(() => readReferenceDomain(value), value).toThrow(REFERENCE_DOMAIN_VARIABLE);
+    }
     for (const value of [
       "Kit.secretcity.dev",
       "kit.secretcity.dev:443",
@@ -135,8 +150,15 @@ describe("the stack's source stays public and small", () => {
     ]) {
       expect(stack, String(forbidden)).not.toMatch(forbidden);
     }
-    // The shared store is used by name; the stack creates nothing for it.
+    // The stack creates nothing for the store it uses.
     expect(stack.match(/Cloudflare\.state\(/g)).toHaveLength(1);
+  });
+
+  test("follows service.yaml alchemy.stateStore through the function the guarded commands use", () => {
+    expect(stack).toContain("../../service.yaml");
+    expect(stack).toMatch(/stateStoreFrom\(/);
+    expect(stack).toMatch(/stateStore\.backend === "local"\s*\?\s*Alchemy\.localState\(\)/);
+    expect(stack.match(/Alchemy\.localState\(/g)).toHaveLength(1);
   });
 
   test("has one Worker declaration, no entry module and no bindings", () => {
@@ -152,7 +174,9 @@ describe("the stack's source stays public and small", () => {
     expect(stack).not.toMatch(/isPreviewStage|pr-/);
     expect(stack.match(/Config\.String\(/g)).toHaveLength(1);
     expect(stack).toContain("Config.String(REFERENCE_DOMAIN_VARIABLE)");
-    expect(stack).not.toMatch(/process\.env/);
+    // The one other environment read is the guard that refuses local dev mode.
+    expect(stack.match(/process\.env/g)).toHaveLength(1);
+    expect(stack).toMatch(/process\.env\.ALCHEMY_DEV === "true"/);
   });
 
   test("the app stack imports nothing of it and it imports nothing of the app", () => {
@@ -160,18 +184,16 @@ describe("the stack's source stays public and small", () => {
     expect(stack).not.toMatch(/@secretcity\/app-worker|apps\/web|infra\/app/);
   });
 
-  test("no script applies it: only the offline plan and the release check", () => {
-    const scripts = JSON.parse(read("package.json")).scripts;
-    const reference = Object.entries(scripts).filter(([name]) => name.startsWith("reference:"));
-    expect(reference.map(([name]) => name).sort()).toEqual([
-      "reference:plan",
-      "reference:release-check",
-    ]);
-    for (const [name, command] of reference) {
-      expect(command, name).toMatch(
-        /^node tooling\/kit\/reference-site\.mjs (plan|release-check)$/,
-      );
-    }
+  test("no script applies it: only the offline plan and the release check, in the site's own package", () => {
+    const scripts = JSON.parse(read("apps/reference/package.json")).scripts;
+    expect(scripts.plan).toBe("node ../../tooling/kit/reference-site.mjs plan");
+    expect(scripts["release-check"]).toBe(
+      "node ../../tooling/kit/reference-site.mjs release-check",
+    );
+    // Nothing of it in the root package.json: an app made from the kit has no apps/reference.
+    const root = JSON.parse(read("package.json")).scripts;
+    expect(Object.keys(root).filter((name) => /reference/.test(name))).toEqual([]);
+    expect(Object.values(root).join("\n")).not.toMatch(/apps\/reference|reference-/);
     for (const file of ["reference-site.mjs", "reference-plan.mjs", "reference-release.mjs"]) {
       const source = withoutComments(read(`tooling/kit/${file}`));
       expect(source, file).not.toMatch(/alchemy\s*["',]|deploy|--yes|--adopt|destroy/i);
@@ -230,6 +252,8 @@ describe("the site stays safe to be public", () => {
     expect(policy).toContain("default-src 'self'");
     expect(policy).toContain("script-src 'self'");
     expect(policy).toContain("frame-ancestors 'none'");
+    // The app's policy: no inline <style>, only style attributes.
+    expect(policy).toContain("style-src 'self'; style-src-attr 'unsafe-inline';");
     expect(policy).not.toMatch(/https?:|\*|unsafe-eval/);
     expect(headers).toContain("X-Content-Type-Options: nosniff");
   });
@@ -238,7 +262,15 @@ describe("the site stays safe to be public", () => {
 describe("the release check", () => {
   const head = "a".repeat(40);
   const other = "b".repeat(40);
-  const good = { version: "2.0.0", tagCommit: head, head, branchCommit: head, dirty: false };
+  const good = {
+    version: "2.0.0",
+    tagCommit: head,
+    tagType: "tag",
+    head,
+    branchCommit: head,
+    unexpected: [],
+    envFiles: [],
+  };
 
   test("passes at the tag, on the release branch, clean", () => {
     expect(releaseProblems(good)).toEqual([]);
@@ -256,9 +288,13 @@ describe("the release check", () => {
     expect(releaseProblems({ ...good, branchCommit: other }).join("\n")).toContain(
       `origin/${REFERENCE_RELEASE_BRANCH}`,
     );
-    expect(releaseProblems({ ...good, dirty: true })).toContain(
-      "the working tree has uncommitted changes.",
+    expect(
+      releaseProblems({ ...good, unexpected: ["apps/reference/src/routes/x.tsx"] }).join("\n"),
+    ).toContain("apps/reference/src/routes/x.tsx");
+    expect(releaseProblems({ ...good, envFiles: ["apps/reference/.env"] }).join("\n")).toContain(
+      "apps/reference/.env",
     );
+    expect(releaseProblems({ ...good, tagType: "commit" }).join("\n")).toContain("lightweight");
   });
 
   test("refuses a version that is not x.y.z", () => {

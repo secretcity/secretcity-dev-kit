@@ -38,10 +38,10 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Check the branch is at its release tag
-        run: pnpm exec vp run reference:release-check
+        run: pnpm exec vp -C apps/reference run release-check
 
       - name: Build the site
         run: pnpm exec vp -C apps/reference build
 
       - name: Show the site's offline plan
-        run: pnpm exec vp run reference:plan
+        run: pnpm exec vp -C apps/reference run plan

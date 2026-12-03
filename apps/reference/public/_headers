@@ -1,9 +1,10 @@
-# Headers for every asset of the public reference site. The site loads nothing from another origin
-# and calls no API, so the policy allows only itself. `style-src` allows inline styles because the
-# bundle adds a <style> element at run time (checked in the build on 3 Dec 2026); scripts stay
-# same-origin only. Not yet checked in a browser on a live address: do that on the first apply.
+# Headers for every asset of the public reference site: the same policy as the app's
+# (apps/web/public/_headers). The site loads nothing from another origin and calls no API, so the
+# policy allows only itself. Scripts and styles are same-origin only (main.tsx turns off Base UI's
+# <style> element with CSPProvider); only style attributes may be inline. The built site was loaded
+# on 19 routes, light and dark, under this policy with no violation (review of this change).
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
   Strict-Transport-Security: max-age=63072000; includeSubDomains
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin

@@ -27,20 +27,25 @@ export const REFERENCE_RELEASE_BRANCH = "release";
  */
 export const REFERENCE_DOMAIN_VARIABLE = "KIT_REFERENCE_DOMAIN";
 
-const HOSTNAME =
-  /^(?=.{4,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+/**
+ * The hostnames the site may be served on: `kit.secretcity.dev`, or one other label under
+ * `secretcity.dev`. The apex `secretcity.dev` is refused. A fork of the kit that publishes its own
+ * reference site changes this one line.
+ */
+const SITE_HOSTNAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.secretcity\.dev$/;
 
 /**
  * Reads the custom domain from a plain value: empty or only spaces means off. Anything else must
- * be one lowercase hostname with at least two labels: no scheme, path, port, wildcard or comma.
- * Throws a message that names the variable and never echoes more than the value it was given.
+ * be `kit.secretcity.dev` or a single-label subdomain of `secretcity.dev`: lowercase, with no
+ * scheme, path, port, wildcard, comma or trailing dot, and not the apex. Throws a message that
+ * names the variable.
  */
 export function readReferenceDomain(value: string | undefined): string {
   const domain = (value ?? "").trim();
   if (domain === "") return "";
-  if (!HOSTNAME.test(domain)) {
+  if (!SITE_HOSTNAME.test(domain)) {
     throw new Error(
-      `${REFERENCE_DOMAIN_VARIABLE} must be empty or one lowercase hostname such as kit.secretcity.dev (no scheme, path, port or wildcard).`,
+      `${REFERENCE_DOMAIN_VARIABLE} must be empty, or kit.secretcity.dev, or one other label under secretcity.dev (not secretcity.dev itself, and no scheme, path, port or wildcard).`,
     );
   }
   return domain;

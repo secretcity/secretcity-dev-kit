@@ -12,7 +12,7 @@ const stack = module.default;
 if (typeof stack?.program === "undefined") {
   throw new Error("the default export of alchemy.run.ts is not an Alchemy stack");
 }
-const result = { name: stack.name, stages: {} };
+const result = { name: stack.name, state: stack.options?.state ?? null, stages: {} };
 for (const [label, stage] of Object.entries(stages)) {
   current.stage = stage;
   recorded.resources.length = 0;

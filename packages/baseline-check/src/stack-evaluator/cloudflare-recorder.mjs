@@ -113,4 +113,5 @@ export const Access = family("Access");
 export const Hyperdrive = family("Hyperdrive");
 export const Vectorize = family("Vectorize");
 export const providers = () => ({});
-export const state = () => ({});
+/** Records which state store the stack asked for, so the offline plan can say so. */
+export const state = (options) => ({ store: options ?? {} });

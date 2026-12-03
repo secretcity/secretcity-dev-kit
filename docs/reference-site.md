@@ -1,6 +1,6 @@
 # The reference site
 
-The reference site (`apps/reference`) is the kit's public showcase: every pattern the kit draws, with sample data, plus `/llms.txt`, `/patterns.json` and `/version.json`. It is a static single-page app. It has no sign-in, no database, no secret and no call to any API, so it is safe to be public. It lives in the kit repository and is never copied into an app made from it.
+The reference site (`apps/reference`) is the kit's public showcase: every pattern the kit draws, with sample data, plus `/llms.txt`, `/patterns.json` and `/version.json`. It is a static single-page app. It has no sign-in, no database, no secret and no call to any API, so it is safe to be public. It lives in the kit repository and is never copied into an app made from it: `copier.yml` leaves out `apps/reference`, the site's tooling and tests (`tooling/kit/reference-*`) and its release workflow.
 
 This page says how the site is built, how a release reaches it, how it gets its address `kit.secretcity.dev`, and what the owner runs.
 
@@ -8,33 +8,38 @@ This page says how the site is built, how a release reaches it, how it gets its 
 
 One Cloudflare Worker that serves static assets and runs no code of its own. Its Alchemy stack is `apps/reference/alchemy.run.ts`, separate from the app stack in the repository root:
 
-|            | The app stack (`alchemy.run.ts`)                               | The reference stack (`apps/reference/alchemy.run.ts`)                                     |
-| ---------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Stack name | `service.yaml` `id`                                            | `secretcity-dev-kit-reference`, fixed in `apps/reference/stack-settings.ts`               |
-| Stages     | `prod`, and `pr-<n>` for Previews                              | `prod` only. Any other stage is refused, so a pull request never deploys it               |
-| Worker     | `service.yaml` `id`                                            | `secretcity-dev-kit-reference`                                                            |
-| Sign-in    | Cloudflare Access in production                                | None. The site is public                                                                  |
-| Resources  | Worker, D1 database, Access application                        | The Worker. No database, bucket, KV, queue, secret or Access application, and no bindings |
-| State      | The account's shared Alchemy store, under the app's stack name | The same store, under the reference stack's own name                                      |
+|            | The app stack (`alchemy.run.ts`)                      | The reference stack (`apps/reference/alchemy.run.ts`)                                     |
+| ---------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Stack name | `service.yaml` `id`                                   | `secretcity-dev-kit-reference`, fixed in `apps/reference/stack-settings.ts`               |
+| Stages     | `prod`, and `pr-<n>` for Previews                     | `prod` only. Any other stage is refused, so a pull request never deploys it               |
+| Worker     | `service.yaml` `id`                                   | `secretcity-dev-kit-reference`                                                            |
+| Sign-in    | Cloudflare Access in production                       | None. The site is public                                                                  |
+| Resources  | Worker, D1 database, Access application               | The Worker. No database, bucket, KV, queue, secret or Access application, and no bindings |
+| State      | The store `service.yaml` `alchemy.stateStore` selects | The same store, selected the same way, under the reference stack's own name               |
 
-The two stacks share nothing but the state store, and each keeps its own state path (`<stack name>/prod`). The reference stack never adopts a resource, and the kit's tests (`tooling/kit/reference-stack.test.mjs`) fail if its source gains Access, a D1 database, an R2 bucket, a KV namespace, a queue, a secret, a binding or another stage, or if anything in `apps/reference` reads the Access identity or calls the app's API.
+The two stacks share nothing but the state store, and each keeps its own state path (`<stack name>/prod`). The reference stack reads `service.yaml` `alchemy.stateStore` with the same function the guarded commands use (`stateStoreFrom` in `tooling/kit/deploy-steps.mjs`), so its state, its export before an apply and its lock are in the store the app uses (`backend: local` included). It never adopts a resource, and the kit's tests (`tooling/kit/reference-stack.test.mjs`) fail if its source gains Access, a D1 database, an R2 bucket, a KV namespace, a queue, a secret, a binding or another stage, or if anything in `apps/reference` reads the Access identity or calls the app's API.
 
-The site's headers are in `apps/reference/public/_headers`: scripts from the same origin only, no framing, no other origin. They have not been checked in a browser on a live address; do that on the first apply.
+The site's headers are in `apps/reference/public/_headers`: the app's policy (same-origin scripts and styles, no framing, no other origin). The built site loaded on 19 routes, light and dark, under it with no violation. Check it once more in a browser on the first live address.
 
 ## Built from the release branch
 
 Workers Builds is not used. The site is built and uploaded by Alchemy, from the machine of the person who applies it, and it is always built from the `release` branch:
 
-1. A release is a tag (`v2.0.0`). After the tag exists, the owner moves the `release` branch to the same commit. Nothing else writes to it, and nothing builds the site from `main`.
-2. `.github/workflows/reference-release.yml` runs when `release` moves. It uses no Cloudflare credential and applies nothing. It checks that the commit is the one the tag names (`vp run reference:release-check`), builds the site, and prints the offline plan (`vp run reference:plan`).
-3. The owner then plans and applies from a checkout of `release`.
+1. A release is an annotated tag (`v2.0.0`). After the tag exists, the owner moves the `release` branch to the same commit (see [Releasing a new version](#releasing-a-new-version)). The owner protects the branch so that only they can move it, forward only ([Protect the release branch](#protect-the-release-branch)). Nothing builds the site from `main`.
+2. `.github/workflows/reference-release.yml` runs when `release` moves. It uses no Cloudflare credential and applies nothing. It checks that the commit is the one the tag names, builds the site, and prints the offline plan.
+3. The owner then plans and applies from a checkout of `release`, with the guarded commands and `--stack reference`.
 
-`vp run reference:release-check` reads Git only. It passes when the checkout is clean, HEAD is the commit of the tag the root `package.json` version names (`v<version>`), and, if the checkout has `origin/release`, HEAD is that commit too.
+`vp -C apps/reference run release-check` reads Git only. It passes when:
 
-## The plan, offline and live
+- the root `package.json` version names a tag `v<version>` that exists here, is annotated (`git cat-file -t` says `tag`) and points at HEAD;
+- if the checkout has `origin/release`, HEAD is that commit;
+- Git reports no changed, untracked or ignored file that the build or the apply could read: the whole tree is checked for changes and untracked files, and `apps/reference` and `packages` are checked for ignored files too (so a file hidden by `.gitignore`, `.git/info/exclude` or `status.showUntrackedFiles=no` still counts), leaving out `node_modules`, `dist` and `.alchemy`;
+- there is no `apps/reference/.env*` file: Alchemy reads `.env` in the folder it starts in, which could turn the domain on while the offline plan says it is off.
 
-```sh
-vp run reference:plan
+## The plan: offline, then live
+
+```fish
+vp -C apps/reference run plan
 ```
 
 This runs the stack's own program against recorders, as the baseline check does, with no account, token, network or state. It shows what the stack declares and changes nothing:
@@ -51,7 +56,7 @@ create  Worker "secretcity-dev-kit-reference"  (Website.Vite "Reference")
           assets:      single-page-application fallback to index.html; no Worker runs before the assets
           bindings:    none
           workers.dev: on; version preview URLs off
-          domain:      off (set KIT_REFERENCE_DOMAIN to turn it on)
+          domain:      off (detached); set KIT_REFERENCE_DOMAIN to turn it on
 
 Other resources: none. No D1 database, R2 bucket, KV namespace, queue, secret or Access application.
 Refused stages checked: pr-1, dev
@@ -59,23 +64,36 @@ Refused stages checked: pr-1, dev
 PLAN DONE: nothing was changed.
 ```
 
-The live plan and the apply are the kit's guarded commands, `infra:plan` and `infra:apply`, pointed at the reference stack's folder, `apps/reference`, and at the `release` branch instead of `main`. This page does not reimplement them.
+The live plan and the apply are the kit's guarded commands, with the stack named by `--stack reference` (a fixed list in `tooling/kit/infra-stacks.mjs`: folder `apps/reference`, applied only from `origin/release`):
 
-**Seam, until the guarded apply is merged.** The guarded apply is a separate change that is not in this one. Two things are left for the point where both are merged, and nothing else in the reference stack depends on them:
+```fish
+vp run infra:plan --stack reference
+vp run infra:apply <plan code> --stack reference
+```
 
-- The guarded commands must take the stack's folder (`apps/reference`) and run Alchemy there. `alchemy.run.ts` is found in the folder Alchemy starts in, so the kit's command builder (`alchemyInvocation`, `tooling/kit/state-store.mjs`) starts it with that folder as its working directory. The reference stack's constants are in `apps/reference/stack-settings.ts`: the stack name, the one stage, the branch name `release` and the environment variable below.
-- Their "clean checkout of `origin/main`" check must name `origin/release` for this stack (`REFERENCE_RELEASE_BRANCH`).
+`infra:plan` is read-only and an agent may run it. It prints `infra:plan  stack secretcity-dev-kit-reference  stage prod`, the commit and its label (`origin/release` when the checkout is clean at the release), the state store, one row for the Worker, a `summary` line, `destroys    no`, and `PLAN CODE: <12 characters>` with the exact apply line to run. `infra:apply` is the owner's: it needs a terminal, checks the account, the store and the recorded repository, takes a lock, plans again and refuses a different code, asks for the stage name (`prod`), exports the state, applies, requires an empty re-plan and prints `DONE: applied <code> at <commit>`.
 
-Until then, nothing applies the reference stack: no script in this repository does, and a test holds that.
+**Gaps in the guarded commands, found while writing this page** (they are not changed here; they belong to the guarded-apply change):
+
+1. `inputs()` in `tooling/kit/infra.mjs` runs for every stack and asks for what the app needs: `service.yaml` `access.teamDomain` and `access.adminEmails`, the Zero Trust organisation, a login method and the workers.dev name. The kit's own `service.yaml` leaves the first two empty, and the reference stack needs none of them, so `infra:plan --stack reference` stops with `NO PLAN CODE` until `inputs()` skips the Access checks (and the two `process.env` values it sets) for the `reference` stack.
+2. `recordedRepository` in `tooling/kit/infra.mjs` reads the repository record under `loaded.stack`, the app's name from `service.yaml`, for every stack. `docs/design/guarded-apply.md` says each stack reads its own record; it should use `stackName`.
+
+Until gap 1 is closed, O5 and O6 below cannot get a plan code for the reference stack.
 
 ## The address: `kit.secretcity.dev`
 
-The custom domain is declared in the stack and **off by default**. It is turned on by one environment value, `KIT_REFERENCE_DOMAIN`, set for the apply. Alchemy's custom domain makes the DNS record and the certificate itself when the Worker is applied with the domain on. The kit does not choose or write a DNS record, and the owner does not create one by hand: **the owner's DNS step is the apply with `KIT_REFERENCE_DOMAIN=kit.secretcity.dev`.**
+The custom domain is declared in the stack and **off by default**. It is turned on by one environment value, `KIT_REFERENCE_DOMAIN`, set for the plan and the apply. Alchemy's custom domain makes the DNS record and the certificate itself when the Worker is applied with the domain on. The kit does not choose or write a DNS record, and the owner does not create one by hand: **the owner's DNS step is the apply with `KIT_REFERENCE_DOMAIN=kit.secretcity.dev`.**
 
-The value must be empty or one lowercase hostname (no scheme, path, port or wildcard); anything else stops the plan before anything is declared. To see what turning it on would change, with no account:
+The value must be empty, `kit.secretcity.dev`, or one other label under `secretcity.dev` (lowercase; not the apex `secretcity.dev`; no scheme, path, port or wildcard). Anything else stops the plan before anything is declared. A fork that publishes its own reference site changes the one pattern in `apps/reference/stack-settings.ts`.
 
-```sh
-env KIT_REFERENCE_DOMAIN=kit.secretcity.dev vp run reference:plan
+When the value is empty the stack declares `domain: null`, which tells Alchemy to detach every custom domain; leaving the property out would leave a domain that is already attached in place (Alchemy 2.0.0-beta.85). So an apply without the value takes the site off `kit.secretcity.dev`. Cloudflare keeps the Advanced Certificate it issued for the hostname after the custom domain is removed; delete it in the dashboard (SSL/TLS, Edge Certificates) if you want it gone.
+
+Alchemy treats the custom domain as a property of the Worker, so a plan that turns it on or off shows the Worker as an **update**, not a new resource.
+
+To see what turning it on would change, with no account:
+
+```fish
+env KIT_REFERENCE_DOMAIN=kit.secretcity.dev vp -C apps/reference run plan
 ```
 
 The `domain:` line then reads `domain:      kit.secretcity.dev (Alchemy makes the DNS record and the certificate)`.
@@ -83,33 +101,71 @@ The `domain:` line then reads `domain:      kit.secretcity.dev (Alchemy makes th
 Before the apply with the domain on:
 
 - The zone `secretcity.dev` must be in the same Cloudflare account as the Worker. Alchemy finds the zone from the hostname and does not create one.
-- No DNS record named `kit` may exist in the zone. If one does, Cloudflare refuses the custom domain and the apply stops there without touching the Worker. Remove or rename the record first, or choose another hostname.
-- The token needs Workers Scripts: Edit (as the state store and the app already need) and permission to read the zone and attach a Worker route or custom domain to it. Which exact zone permissions Cloudflare asks for has not been confirmed against a live account: read the live plan, which fails before any change if the token lacks one.
+- No DNS record named `kit` may exist in the zone. If one does, Cloudflare refuses the custom domain and the apply stops there. Remove or rename the record first, or choose another label.
+- The token needs Workers Scripts: Edit (as the state store and the app already need) and permission to read the zone and attach a custom domain to it. Which exact zone permissions Cloudflare asks for has not been confirmed against a live account: read the live plan, which fails before any change if the token lacks one.
 
 ## What the owner runs
 
-Two steps, in this order. Neither is run by an agent.
+Three steps, in this order. None is run by an agent. Step 1 changes the repository's settings; steps 2 and 3 change the account.
 
-**O5: the production apply (site live on its workers.dev address).** From a checkout of the kit at `release`:
+### Protect the release branch
 
-```fish
-git fetch origin --tags; and git switch --detach origin/release; and vp install; and vp run reference:release-check; and vp run reference:plan
-```
-
-You see `Release v<version> at <40 characters>: clean, and the commit of the tag.`, then the plan above ending in `PLAN DONE: nothing was changed.` Then the guarded plan and apply for the reference stack: `infra:plan`, which prints a plan code, and `infra:apply <code>`. After the apply, the site answers at `https://secretcity-dev-kit-reference.<your workers.dev name>.workers.dev`. It is public from this moment, on that address.
-
-**O6: point `kit.secretcity.dev` at it (DNS and public exposure).** The same guarded plan and apply, with the domain on:
+Do this once, after the first push of `release` (the branch must exist). It lets only you move the branch, refuses force pushes and deletion, and so makes every move a fast-forward:
 
 ```fish
-env KIT_REFERENCE_DOMAIN=kit.secretcity.dev vp run reference:plan
+echo '{"required_status_checks":null,"enforce_admins":true,"required_pull_request_reviews":null,"restrictions":{"users":["secretcity"],"teams":[],"apps":[]},"required_linear_history":true,"allow_force_pushes":false,"allow_deletions":false}' | gh api -X PUT repos/secretcity/secretcity-dev-kit/branches/release/protection --input -
 ```
 
-You see the same plan with `domain:      kit.secretcity.dev (Alchemy makes the DNS record and the certificate)`. Then run the guarded `infra:plan` and `infra:apply <code>` with `KIT_REFERENCE_DOMAIN=kit.secretcity.dev` set. The plan lists the custom domain as a new resource and the Worker unchanged; after the apply, `https://kit.secretcity.dev` serves the site and `https://kit.secretcity.dev/version.json` names the release.
+You see a JSON document that starts with the branch's protection URL and contains `"allow_force_pushes":{"enabled":false}` and `"allow_deletions":{"enabled":false}`. Without this, "nothing else writes to `release`" is a habit, not a rule.
 
-To turn the domain off again, run the apply without the value; Alchemy removes the custom domain and its record, and the workers.dev address stays.
+### O5: the production apply (site live on its workers.dev address)
+
+From a checkout of the kit:
+
+```fish
+git fetch origin --tags; and git switch --detach origin/release; and vp install; and vp -C apps/reference run release-check; and vp -C apps/reference run plan
+```
+
+You see `Release v<version> at <40 characters>: clean, and the commit of the tag.`, then the offline plan above ending in `PLAN DONE: nothing was changed.` Then the guarded plan, which is read-only:
+
+```fish
+vp run infra:plan --stack reference
+```
+
+You see the header, one `create` row for the Worker, `summary     create 1, update 0, replace 0, delete 0, run 0, unchanged 0`, `destroys    no`, and `PLAN CODE: <12 characters>`. Then, at your terminal, with the code:
+
+```fish
+vp run infra:apply <plan code> --stack reference
+```
+
+It asks you to type `prod`, then prints `DONE: applied <plan code> at <commit>`. The site then answers at `https://secretcity-dev-kit-reference.<your workers.dev name>.workers.dev`, and it is public from that moment.
+
+### O6: point `kit.secretcity.dev` at it (DNS and public exposure)
+
+The same plan and apply, with the domain on. First look, with no account:
+
+```fish
+env KIT_REFERENCE_DOMAIN=kit.secretcity.dev vp -C apps/reference run plan
+```
+
+You see the same plan with `domain:      kit.secretcity.dev (Alchemy makes the DNS record and the certificate)`. Then:
+
+```fish
+env KIT_REFERENCE_DOMAIN=kit.secretcity.dev vp run infra:plan --stack reference
+```
+
+You see the Worker as an **update** (the custom domain is one of its properties), `summary     create 0, update 1, replace 0, delete 0, run 0, unchanged 0`, `destroys    no`, and a new `PLAN CODE`. Then, at your terminal:
+
+```fish
+env KIT_REFERENCE_DOMAIN=kit.secretcity.dev vp run infra:apply <plan code> --stack reference
+```
+
+You type `prod` and see `DONE: applied <plan code> at <commit>`. After it, `https://kit.secretcity.dev` serves the site and `https://kit.secretcity.dev/version.json` names the release. The plan code covers the plan, so run the plan and the apply with the same value set.
+
+To turn the domain off again, plan and apply without the value: the plan shows the Worker as an update that detaches the domain.
 
 ## Releasing a new version
 
-1. Tag the release (the release procedure's tag command).
-2. Move `release` to the tag: `git push origin 'v2.0.0^{commit}:refs/heads/release'` (a fast-forward when the tag is newer). The branch is only ever moved forward to a tag.
-3. The workflow checks it. Run O5's first command, then the guarded `infra:plan` and `infra:apply <code>`, with `KIT_REFERENCE_DOMAIN=kit.secretcity.dev` set so the domain stays on.
+1. Tag the release (the release procedure's tag command; the tag is annotated).
+2. Move `release` to the tag: `git push origin 'v2.0.0^{commit}:refs/heads/release'` (a fast-forward when the tag is newer; the protection above refuses anything else).
+3. The workflow checks it. Run O5's first command, then the guarded `infra:plan` and `infra:apply`, with `KIT_REFERENCE_DOMAIN=kit.secretcity.dev` set on both so the domain stays on.
