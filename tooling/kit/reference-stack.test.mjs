@@ -59,7 +59,8 @@ describe("what the stack evaluates to", () => {
     expect(REFERENCE_STACK_NAME).not.toBe(appId);
     expect(REFERENCE_WORKER_NAME).not.toBe(appId);
     // Not derived from service.yaml: a renamed app must not rename (and so re-create) the site.
-    expect(stack).not.toMatch(/\.id\b|stackName/);
+    expect(stack).not.toMatch(/\.id\b/);
+    expect(stack).toMatch(/stackName: REFERENCE_STACK_NAME,/);
   });
 
   test("the custom domain is off by default and is the one the person sets", () => {
