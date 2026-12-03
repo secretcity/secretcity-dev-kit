@@ -29,6 +29,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  blankComments,
   CONFIG_PATH,
   classifyConfig,
   findDeclarations,
@@ -441,19 +442,23 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
     const matching = (item, name) => found.filter((d) => d.kind === item.kind && d.name === name);
     const word = (item) => (item.kind === "r2" ? "bucket" : "queue");
     const noDeclaration = (item, name, hits) =>
-      `${item.name} (${word(item)} ${name}): alchemy.run.ts ${hits.length > 1 ? "declares it more than once" : "has no declaration of it that the migration can read"}. It reads a declaration whose \`name\` is a plain string, or a template made only of \${stackName} and text (${appId ?? "your service id"} is put in for stackName), and it never guesses a stack id: a new id for the name of an existing resource adopts the resource, and the old id is then deleted with it.${unreadable.length > 0 ? ` Declarations it could not read: ${unreadable.map((d) => d.id).join(", ")}.` : ""} To go on, write the \`name\` of the declaration as the plain string "${name}" (the name it has now) and run the update again.`;
-    const extraOptions = (item, hit) =>
-      `${item.name}: its declaration ${hit.id} in alchemy.run.ts sets ${hit.keys
+      `${item.name} (${word(item)} ${name}): alchemy.run.ts ${hits.length > 1 ? "declares it more than once" : "has no declaration of it that the migration can read"}. It reads a declaration whose \`name\` is a plain string, or a template made only of \${stackName} and text (${appId ?? "your service id"} is put in for stackName), and it never guesses a stack id: a new id for the name of an existing resource adopts the resource, and the old id is then deleted with it.${unreadable.length > 0 ? ` Declarations it could not read: ${unreadable.map((d) => d.id).join(", ")}.` : ""} It needs the form \`${item.kind === "r2" ? "Cloudflare.R2.Bucket" : "Cloudflare.Queues.Queue"}("Id", { name: ... })\`, with nothing chained after it. To go on, write the \`name\` of the declaration as the plain string "${name}" (the name it has now) and run the update again.`;
+    const extraOptions = (item, hit, role, twin) => {
+      const keys = hit.keys
         .filter((key) => key !== "name")
         .map((key) => `\`${key}\``)
-        .join(
-          ", ",
-        )} besides \`name\`, and the migration does not copy options (Alchemy replaces a ${word(item)} when some of them change). To carry it over by hand, keeping the stack id ${hit.id}: copy the declaration down; delete the ${item.name} binding from ${CONFIG_PATH}, and the declaration with the lines that name it from alchemy.run.ts; commit; run the update; then, before anyone plans, declare it in infra/app.ts with the same id, name and options and \`.pipe(Alchemy.RemovalPolicy.retain(context.isProduction))\`, and return it in \`env\` as ${item.name}. \`vp run infra:plan\` must then show it unchanged.`;
+        .join(", ");
+      const head = `${item.name}: its declaration ${hit.id} in alchemy.run.ts sets ${keys} besides \`name\`, and the migration does not copy options (Alchemy replaces a ${word(item)} when some of them change). To carry it over by hand, keeping the stack id ${hit.id}: copy the declaration down; delete the ${item.name} binding from ${CONFIG_PATH}, and the declaration with the lines that name it from alchemy.run.ts; commit; run the update; then, before anyone plans, `;
+      if (role === "preview")
+        return `${head}declare it in infra/app.ts with the same id, name and options, only under \`if (context.isProduction) { ... }\`, with \`.pipe(Alchemy.RemovalPolicy.retain())\`, bound to nothing: it is the 1.x Preview ${word(item)}, nothing binds it any more, and it must never be returned in \`env\`. \`vp run infra:plan\` must then show it unchanged.`;
+      return `${head}declare it in infra/app.ts with the same id, name and options and \`.pipe(Alchemy.RemovalPolicy.retain(context.isProduction))\`, and return it in \`env\` as ${item.name}.${twin === undefined ? "" : ` Its 1.x Preview twin ${twin.id} is declared too: carry that over the same way, but only under \`if (context.isProduction) { ... }\` with \`.pipe(Alchemy.RemovalPolicy.retain())\`, bound to nothing, never in \`env\`.`} \`vp run infra:plan\` must then show it unchanged.`;
+    };
     for (const item of resources) {
       const hits = matching(item, item.resourceName);
+      const twin = item.previewName ? matching(item, item.previewName)[0] : undefined;
       if (hits.length !== 1) resourceProblems.push(noDeclaration(item, item.resourceName, hits));
       else if (hits[0].keys.some((key) => key !== "name"))
-        resourceProblems.push(extraOptions(item, hits[0]));
+        resourceProblems.push(extraOptions(item, hits[0], "production", twin));
       else {
         item.logicalId = hits[0].id;
         declarations.push(hits[0]);
@@ -461,7 +466,7 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
       if (!item.previewName) continue;
       const previews = matching(item, item.previewName);
       if (previews.length === 1 && previews[0].keys.some((key) => key !== "name")) {
-        resourceProblems.push(extraOptions(item, previews[0]));
+        resourceProblems.push(extraOptions(item, previews[0], "preview"));
       } else if (previews.length === 1) {
         item.previewLogicalId = previews[0].id;
         declarations.push(previews[0]);
@@ -469,6 +474,11 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
           `${item.name}: the 1.x Preview ${word(item)} ${item.previewName} (stack id ${previews[0].id}) is in your production state. Nothing binds it any more, but infra/app.ts declares it again in production with \`Alchemy.RemovalPolicy.retain()\`, so no plan deletes it. It stays until you remove it on purpose: delete that \`if (context.isProduction)\` block from infra/app.ts, run \`vp run infra:plan\` (it must show the stack forgetting ${previews[0].id} and deleting nothing), and have a person empty and delete ${item.previewName} in the Cloudflare dashboard if it should go.`,
         );
       } else if (previews.length > 1 || unreadable.length > 0) {
+        resourceProblems.push(noDeclaration(item, item.previewName, previews));
+      } else if (
+        alchemyText !== undefined &&
+        blankComments(alchemyText).includes(item.previewName)
+      ) {
         resourceProblems.push(noDeclaration(item, item.previewName, previews));
       } else {
         resourceNotes.push(
