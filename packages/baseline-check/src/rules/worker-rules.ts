@@ -41,6 +41,9 @@ function withoutShellComments(value: string): string {
         single = true;
       } else if (character === '"') {
         double = true;
+      } else if (character === "#" && (index === 0 || /[ \t]/.test(line[index - 1] ?? ""))) {
+        // A shell comment to the end of the line: an apostrophe in it opens no quote.
+        break;
       }
     }
   }
@@ -70,20 +73,52 @@ function commandText(raw: string): string {
     if (document.errors.length > 0) return raw;
     const strings: string[] = [];
     collectStrings(document.toJS(), strings);
-    return strings.map(withoutShellComments).join("\n");
+    // A backslash at the end of a line continues the command: `wrangler \` then `deploy` is one.
+    return strings
+      .map(withoutShellComments)
+      .join("\n")
+      .replace(/\\\r?\n[ \t]*/g, " ");
   } catch {
     return raw;
   }
 }
 
+/** A line without its trailing YAML comment (whitespace, then `#`, outside quotes). */
+function withoutTrailingComment(line: string): string {
+  let single = false;
+  let double = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const character = line[index];
+    if (single) {
+      if (character === "'") single = false;
+    } else if (double) {
+      if (character === "\\") index += 1;
+      else if (character === '"') double = false;
+    } else if (character === "'") single = true;
+    else if (character === '"') double = true;
+    else if (character === "#" && (index === 0 || /[ \t]/.test(line[index - 1] ?? "")))
+      return line.slice(0, index);
+  }
+  return line;
+}
+
 /** The line of the step in the source: the first line that is not a comment and holds the command. */
 function lineOfStep(raw: string, command: string): number | undefined {
   const lines = raw.split("\n");
-  const holds = (line: string) =>
-    line.includes(command) || new RegExp(command.replace(/\s+/g, "\\s+")).test(line);
-  const real = lines.findIndex((line) => !/^[ \t]*#/.test(line) && holds(line));
+  const pattern = new RegExp(command.replace(/\s+/g, "\\s+"));
+  const first = command.split(/\s+/)[0] ?? command;
+  const holds = (line: string, wanted: RegExp) => wanted.test(withoutTrailingComment(line));
+  // The step's own line, not a comment and not another step's trailing comment.
+  const real = lines.findIndex((line) => !/^[ \t]*#/.test(line) && holds(line, pattern));
   if (real >= 0) return real + 1;
-  const any = lines.findIndex(holds);
+  // A command continued over a backslash: its first word is on the step's line.
+  const started = lines.findIndex(
+    (line) =>
+      !/^[ \t]*#/.test(line) &&
+      holds(line, new RegExp(first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))),
+  );
+  if (started >= 0) return started + 1;
+  const any = lines.findIndex((line) => pattern.test(line));
   return any >= 0 ? any + 1 : undefined;
 }
 
@@ -357,7 +392,7 @@ const standardScripts: StaticRule = {
             "BL-504",
             "error",
             path,
-            `A workflow runs "${match[1]}".`,
+            `A workflow runs "${match[1]?.replace(/\s+/g, " ")}".`,
             "Deploys are operator actions: remove the step; a person runs `vp run infra:apply <code>`.",
             lineOfStep(raw, match[1] ?? ""),
           ),
