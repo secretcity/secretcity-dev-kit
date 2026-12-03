@@ -39,6 +39,10 @@ import { DEMO_COPY_FOLDER, DEMO_FILES } from "./demo-files.mjs";
 const PREFIX = "kit migration 1.x to 2.0:";
 const SRC = "apps/web/src";
 const NOTES_PATH = "docs/app/migration-2-0.md";
+/** Where the converted infra/app.ts waits until the update has finished: Copier replaces infra/app.ts with the kit's empty one. */
+export const STASH_PATH = "docs/app/migration-2-0/infra-app.ts.txt";
+/** Outputs a generator writes. Put back as the release ships them before the update, they merge cleanly; the person regenerates them. */
+const GENERATED_OUTPUTS = ["apps/web/src/routeTree.gen.ts", "packages/create-app/template/app/"];
 
 /**
  * The places the migration may create or replace. Anything else is refused, `.env*` and `.dev.vars` by
@@ -46,6 +50,7 @@ const NOTES_PATH = "docs/app/migration-2-0.md";
  */
 const WRITABLE = [
   `${DEMO_COPY_FOLDER}/`,
+  "docs/app/migration-2-0/",
   "apps/web/src/routes/",
   "apps/web/src/app/",
   "infra/app.ts",
@@ -62,27 +67,40 @@ const WRITABLE = [
 export const MOVED_FILES = [
   {
     path: "apps/web/worker/entry.ts",
-    to: "apps/web/worker/app/routes.ts (`appRoutes`) for a Worker route, or `apps/web/worker/app/tools.ts` (`appTools`) for a tool. Type the route's environment as `Env` from `../types.ts` to use a binding of your own",
+    before:
+      "put your handler in a new file of your own, such as apps/web/worker/app/<name>.ts, that exports an `AppRouteHandler`",
+    after:
+      "list it in `appRoutes` in apps/web/worker/app/routes.ts (a tool goes in `appTools` in apps/web/worker/app/tools.ts). Type the route's environment as `Env` from `../types.ts` to use a binding of your own",
   },
   {
     path: "apps/web/worker/types.ts",
-    to: "infra/app.ts: the Worker's `Env` is inferred from the stack in 2.0, so a binding you return in `env` there is typed without a declaration",
+    before:
+      "nothing to move: your bindings are converted to infra/app.ts from cloudflare.config.ts",
+    after:
+      "nothing: the Worker's `Env` is inferred from the stack in 2.0, so a binding returned in `env` by infra/app.ts is typed without a declaration",
   },
   {
     path: "apps/web/src/lib/navigation.ts",
-    to: "apps/web/src/app/navigation.ts (`appNavigation`), which the rail merges above the Administration group",
+    before:
+      "put your entries in a new file of your own, such as apps/web/src/app/<name>-navigation.ts, that exports them",
+    after:
+      "spread them into `appNavigation` in apps/web/src/app/navigation.ts, which the rail merges above the Administration group",
   },
   {
     path: "apps/web/src/style.css",
-    to: "apps/web/src/app/app.css, which 2.0's style.css imports last",
+    before: "put your styles in a new file of your own, such as apps/web/src/app/<name>.css",
+    after: "import it from apps/web/src/app/app.css, which 2.0's style.css imports last",
   },
   {
     path: "apps/web/src/routes/index.tsx",
-    to: "a component in apps/web/src/app/ that you import from 2.0's starter `index` route",
+    before: "put your page in a component in a new file under apps/web/src/app/",
+    after: "import it from 2.0's starter `index` route",
   },
   {
     path: "alchemy.run.ts",
-    to: "infra/app.ts: declare each resource you added there and return it in `env`. The migration wrote the ones named in cloudflare.config.ts",
+    before:
+      "nothing to move for a binding named in cloudflare.config.ts: the migration writes it to infra/app.ts. Note any other resource you declared here",
+    after: "declare each of those in infra/app.ts and return it in `env`",
   },
 ];
 
@@ -294,8 +312,11 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
     const current = readApp(moved.path);
     const kitText = release(moved.path);
     if (current === undefined || kitText === undefined || sameAsRelease(moved.path)) continue;
+    const where = answers.commit
+      ? ` (its text is in the kit at ${(normaliseSource(answers.source) ?? "").replace(/\.git$/, "")}/blob/${answers.commit}/${moved.path}, with ${kitId ?? "the kit's id"} replaced by ${appId ?? "your app id"} where it appears)`
+      : "";
     problems.push(
-      `${moved.path}: you changed it, and 2.0 keeps that change elsewhere: ${moved.to}. Move your change there, then put ${moved.path} back as the release you copied (v1.x) ships it, and run the update again.${diffOf(identity(kitText), current)}`,
+      `${moved.path}: you changed it, and 2.0 keeps that change in a different place. (1) Before the update: ${moved.before}. (2) Put ${moved.path} back as the release you copied ships it${where}. (3) After the update: ${moved.after}. Then run the update again.${diffOf(identity(kitText), current)}`,
     );
   }
 
@@ -306,6 +327,7 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
   const roots = [];
   for (const file of [...walk(app, SRC), ...walk(app, "apps/web/worker")]) {
     if (demoSet.has(file) || file.startsWith(`${DEMO_COPY_FOLDER}/`)) continue;
+    if (GENERATED_OUTPUTS.some((entry) => file === entry || file.startsWith(entry))) continue;
     const text = readApp(file);
     if (releaseFiles.has(file) && sameAsRelease(file)) continue; // the kit's own file: the update replaces it
     const imports = relativeSpecifiers(text).map((spec) =>
@@ -405,9 +427,9 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
           `infra/app.ts: it exists and the migration did not write it, so it cannot add ${converted.map((c) => c.name).join(", ")} to it. Add each binding from ${CONFIG_PATH} to it by hand (context.secret("NAME") for a secret, a Cloudflare resource, or a plain string, returned in \`env\`), delete those entries from ${CONFIG_PATH}, and run the update again.`,
         );
       } else {
-        stage("infra/app.ts", text);
+        stage(STASH_PATH, text);
         notes.push(
-          `Converted ${converted.length} binding(s) from ${CONFIG_PATH} to infra/app.ts: ${converted.map((c) => `${c.name} (${c.kind})`).join(", ")}. ${converted.some((c) => c.kind === "secret") ? "A secret is read from the environment of the person who runs the plan or deploy (export it under the same name; a value set with \`cf workers secrets bulk\` is not carried over, because Alchemy uploads the Worker with only the bindings the stack declares). " : ""}Run \`vp run infra:plan\` before anyone applies, and check that every resource that already exists is adopted and none is created a second time or destroyed.`,
+          `Converted ${converted.length} binding(s) from ${CONFIG_PATH}; the update then writes them to infra/app.ts (the converted file is also kept at ${STASH_PATH}): ${converted.map((c) => `${c.name} (${c.kind})`).join(", ")}. ${converted.some((c) => c.kind === "secret") ? "A secret is read from the environment of the person who runs the plan or deploy (export it under the same name; a value set with \`cf workers secrets bulk\` is not carried over, because Alchemy uploads the Worker with only the bindings the stack declares). " : ""}Run \`vp run infra:plan\` before anyone applies, and check that every resource that already exists is adopted and none is created a second time or destroyed.`,
         );
       }
     }
@@ -457,10 +479,29 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
     );
   }
 
+  // 5. Kit files that differ from the release only by the app's id (`kit:init` wrote it), and generated
+  // outputs: put back as the release ships them, so the update merges them cleanly. Nothing of the app's own is lost.
+  const restores = new Set();
+  for (const path of [...releaseFiles].sort()) {
+    const current = readApp(path);
+    const kitText = release(path);
+    if (current === undefined || kitText === undefined || current === kitText) continue;
+    const generated = GENERATED_OUTPUTS.some((entry) => path === entry || path.startsWith(entry));
+    if (generated || (identity(kitText) === current && path !== "service.yaml")) {
+      restores.add(path);
+      writes.set(path, kitText);
+    }
+  }
+  if (restores.size > 0) {
+    notes.push(
+      `Put ${restores.size} file(s) back as the release ships them so the update merges them without conflict: ${[...restores].join(", ")}. They are the kit's generated outputs or carried only the app's id. After the update, run \`vp run build\` (it regenerates the route tree) and \`vp run create-app:sync-template\`.`,
+    );
+  }
+
   if (problems.length === 0 && writes.size > 0 && readApp(NOTES_PATH) === undefined) {
     stage(NOTES_PATH, renderNotes(notes));
   }
-  return { problems, writes, notes };
+  return { problems, writes, notes, restores };
 }
 
 function diffOf(releaseText, currentText) {
@@ -506,9 +547,9 @@ function renderNotes(notes) {
 // ---------------------------------------------------------------------------------------------
 // Running
 
-function applyWrites(app, writes) {
-  for (const [path, text] of writes) {
-    if (!allowedWrite(app, path))
+function applyWrites(app, writes, restores = new Set()) {
+  for (const [path] of writes) {
+    if (!restores.has(path) && !allowedWrite(app, path))
       throw new Error(
         `refusing to write ${path}: it is outside the places the migration may write`,
       );
@@ -561,7 +602,7 @@ export function before({ app, kit, log = console.log, error = console.error }) {
     );
     return 1;
   }
-  const { problems, writes, notes } = plan({
+  const { problems, writes, notes, restores } = plan({
     app,
     kit,
     release: reader.read,
@@ -576,7 +617,7 @@ export function before({ app, kit, log = console.log, error = console.error }) {
     error("\nFix them, commit, and run the update again: it is safe to run as often as you like.");
     return 1;
   }
-  applyWrites(app, writes);
+  applyWrites(app, writes, restores);
   if (writes.size === 0) log(`${PREFIX} nothing to do before the update.`);
   else {
     log(`${PREFIX} wrote ${writes.size} file(s): ${[...writes.keys()].sort().join(", ")}.`);
@@ -585,25 +626,49 @@ export function before({ app, kit, log = console.log, error = console.error }) {
   return 0;
 }
 
-export function after({ app, log = console.log }) {
+/** The kit's empty `infra/app.ts`, the only text the migration replaces. */
+const KIT_EMPTY_INFRA = "return Effect.succeed({ env: {} });";
+
+export function after({ app, log = console.log, error = console.error }) {
+  let exit = 0;
+  // The converted infra/app.ts, kept aside until Copier has put the kit's empty one in place.
+  const stash = readOrUndefined(join(app, STASH_PATH));
+  if (stash !== undefined) {
+    const current = readOrUndefined(join(app, "infra/app.ts"));
+    if (current === stash) {
+      // already written
+    } else if (
+      current === undefined ||
+      (current.includes(KIT_EMPTY_INFRA) && !current.includes(MIGRATION_MARKER))
+    ) {
+      mkdirSync(join(app, "infra"), { recursive: true });
+      writeFileSync(join(app, "infra/app.ts"), stash);
+      log(`${PREFIX} wrote infra/app.ts from the bindings in cloudflare.config.ts.`);
+    } else {
+      error(
+        `${PREFIX} infra/app.ts is not the kit's empty file, so it was not replaced. Add the bindings in ${STASH_PATH} to it by hand.`,
+      );
+      exit = 1;
+    }
+  }
   const manifestText = readOrUndefined(join(app, "kit-app.json"));
-  if (manifestText === undefined) return 0;
   let manifest;
   try {
-    manifest = JSON.parse(manifestText);
+    manifest = manifestText === undefined ? undefined : JSON.parse(manifestText);
   } catch {
-    return 0;
+    manifest = undefined;
   }
-  if (manifest.upstream !== "tracked") return 0;
-  const answers = readAnswers(app);
-  const snapshot = readSnapshot(app);
-  const tag =
-    tagFromCommit(answers.commit) ??
-    (snapshot?.kit?.version ? `v${snapshot.kit.version}` : undefined);
-  if (tag && manifest.kit?.tag !== tag) {
-    manifest.kit.tag = tag;
-    writeFileSync(join(app, "kit-app.json"), kitAppText(manifest));
-    log(`${PREFIX} set kit-app.json kit.tag to ${tag}.`);
+  if (manifest?.upstream === "tracked") {
+    const answers = readAnswers(app);
+    const snapshot = readSnapshot(app);
+    const tag =
+      tagFromCommit(answers.commit) ??
+      (snapshot?.kit?.version ? `v${snapshot.kit.version}` : undefined);
+    if (tag && manifest.kit?.tag !== tag) {
+      manifest.kit.tag = tag;
+      writeFileSync(join(app, "kit-app.json"), kitAppText(manifest));
+      log(`${PREFIX} set kit-app.json kit.tag to ${tag}.`);
+    }
   }
   let marked = [];
   try {
@@ -623,14 +688,15 @@ export function after({ app, log = console.log }) {
   }
   if (marked.length > 0 || rejects.length > 0) {
     log(
-      `${PREFIX} the update left conflicts to resolve: ${[...marked, ...rejects].join(", ")}. Resolve them, then run \`vp install\` and \`vp run ready\`.`,
-    );
-  } else {
-    log(
-      `${PREFIX} next, run \`vp install\` and then \`vp run ready\`. docs/migrating-to-2.md lists what changed.`,
+      `${PREFIX} the update left conflicts to resolve: ${[...marked, ...rejects].join(", ")}. Resolve them, then continue below.`,
     );
   }
-  return 0;
+  if (manifest !== undefined || stash !== undefined) {
+    log(
+      `${PREFIX} next, run \`vp install\`, \`vp run build\` (it regenerates the route tree), \`vp run create-app:sync-template\` and \`vp run ready\`. docs/migrating-to-2.md says what changed and what is yours to do.`,
+    );
+  }
+  return exit;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
