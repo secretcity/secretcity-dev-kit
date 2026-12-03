@@ -479,6 +479,9 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
     );
   }
 
+  // The formatter re-wraps a line once the app's id is shorter than the kit's, so layout is not compared.
+  const sameButForId = (a, b) => a.replace(/\s+/g, "") === b.replace(/\s+/g, "");
+
   // 5. Kit files that differ from the release only by the app's id (`kit:init` wrote it), and generated
   // outputs: put back as the release ships them, so the update merges them cleanly. Nothing of the app's own is lost.
   const restores = new Set();
@@ -487,7 +490,7 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
     const kitText = release(path);
     if (current === undefined || kitText === undefined || current === kitText) continue;
     const generated = GENERATED_OUTPUTS.some((entry) => path === entry || path.startsWith(entry));
-    if (generated || (identity(kitText) === current && path !== "service.yaml")) {
+    if (generated || (sameButForId(identity(kitText), current) && path !== "service.yaml")) {
       restores.add(path);
       writes.set(path, kitText);
     }
