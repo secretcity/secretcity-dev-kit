@@ -9,7 +9,7 @@ import { afterAll, describe, expect, test } from "vite-plus/test";
 import { makeContext } from "./infra.mjs";
 import { runApply } from "./infra-apply.mjs";
 import { cloneBranch, confirmCheckout, makeGit } from "./infra-git.mjs";
-import { runPlan } from "./infra-plan.mjs";
+import { runDrift, runPlan } from "./infra-plan.mjs";
 import {
   STACKS,
   STACK_KEYS,
@@ -17,6 +17,7 @@ import {
   stackFlagFor,
   stackKeysFor,
   stackNameProblem,
+  stateStoreProblem,
   takeStackFlag,
 } from "./infra-stacks.mjs";
 import { Usage } from "./infra-guard.mjs";
@@ -29,6 +30,8 @@ import {
   NOOP,
   STORE,
   TOOLS,
+  codeFor,
+  fakeEngine,
   fakeSignals,
   makeApplyContext,
   stackPlan,
@@ -418,5 +421,41 @@ describe("the account inputs a plan needs, per stack", () => {
       expect(keys).toHaveLength(1);
       expect(keys[0]).toMatch(key);
     }
+  });
+});
+
+describe("the stack file's report of the state store it read", () => {
+  test("a stack file that exports no stackSettings is refused, naming the export", () => {
+    for (const missing of [undefined, null, "x"]) {
+      expect(stateStoreProblem(missing, STORE)).toMatch(/does not export `stackSettings`/);
+    }
+  });
+
+  test("the raw service.yaml mapping and the settings with defaults filled in mean the same", () => {
+    const filled = { backend: "cloudflare", workerName: "alchemy-state-store" };
+    expect(stateStoreProblem({}, filled)).toBeUndefined();
+    expect(stateStoreProblem({ workerName: "alchemy-state-store" }, filled)).toBeUndefined();
+    expect(stateStoreProblem({ backend: "local" }, { backend: "local" })).toBeUndefined();
+    expect(stateStoreProblem({ workerName: "other" }, filled)).toMatch(/different state store/);
+    expect(stateStoreProblem({ domain: "s.example.com" }, filled)).toMatch(/different state store/);
+    expect(stateStoreProblem({ backend: "local" }, filled)).toMatch(/different state store/);
+  });
+
+  test("plan, drift and apply each refuse a stack file that exports nothing", async () => {
+    const engineWithout = () => {
+      const engine = fakeEngine({ plans: [stackPlan([CREATE]), stackPlan([NOOP])], log: [] });
+      return {
+        ...engine,
+        plan: async (options) => ({ ...(await engine.plan(options)), stackSettings: undefined }),
+      };
+    };
+    const forPlan = makeApplyContext({ engine: engineWithout() });
+    await expect(runPlan([], forPlan)).rejects.toThrow(/does not export `stackSettings`/);
+    const forDrift = makeApplyContext({ engine: engineWithout() });
+    await expect(runDrift([], forDrift)).rejects.toThrow(/does not export `stackSettings`/);
+    const forApply = makeApplyContext({ engine: engineWithout() });
+    expect(await runApply([codeFor(stackPlan([CREATE]))], forApply)).toBe(3);
+    expect(forApply.errors.join("\n")).toMatch(/does not export `stackSettings`/);
+    expect(forApply.log).not.toContain("apply");
   });
 });

@@ -9,6 +9,7 @@
 // The folder and the name are in the plan code, so a code for one stack is refused for another.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { STATE_STORE_WORKER } from "./deploy-steps.mjs";
 import { Usage } from "./infra-guard.mjs";
 
 export const STACKS = Object.freeze({
@@ -94,16 +95,26 @@ export function stackNameProblem(planned, expectedName, folder) {
 
 /**
  * The stack file reports the state store settings it read when it began to load (`stackSettings`);
- * they must equal the ones this command hashed. A file that reports nothing is not compared.
+ * they must equal the ones this command hashed. A stack file that exports nothing is refused:
+ * the comparison cannot be skipped by leaving the export out.
  */
 export function stateStoreProblem(reported, expected) {
-  if (reported === undefined) return undefined;
-  const normal = (store) =>
-    JSON.stringify(
-      ["backend", "workerName", "domain"].map((key) =>
-        typeof store?.[key] === "string" && store[key] !== "" ? store[key] : null,
-      ),
+  if (reported === undefined || reported === null || typeof reported !== "object") {
+    return "the stack file does not export `stackSettings` (the state store settings it read from service.yaml), so they cannot be compared with what this command checked. Add `export const stackSettings = { stackName, stateStore }` to the stack file, as the kit's alchemy.run.ts has it. Nothing was applied";
+  }
+  // The stack file keeps the raw `alchemy.stateStore` mapping; the command's settings have the
+  // defaults filled in (backend cloudflare, the shared store's Worker name). Compare what they mean.
+  const normal = (store) => {
+    const backend =
+      typeof store?.backend === "string" && store.backend !== "" ? store.backend : "cloudflare";
+    const text = (key) =>
+      typeof store?.[key] === "string" && store[key] !== "" ? store[key] : null;
+    return JSON.stringify(
+      backend === "local"
+        ? [backend, null, null]
+        : [backend, text("workerName") ?? STATE_STORE_WORKER, text("domain")],
     );
+  };
   if (normal(reported) === normal(expected)) return undefined;
   return "the stack file read different state store settings from the ones this command checked (service.yaml alchemy.stateStore). Nothing was applied";
 }

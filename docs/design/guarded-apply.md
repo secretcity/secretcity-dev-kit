@@ -541,7 +541,7 @@ state store from the same file, so neither is affected.
 
 **After the engine plans,** the stack file's own record of the `alchemy.stateStore` it read (`stackSettings`, exported by
 `alchemy.run.ts`) is compared with the settings the command checked; a difference stops it. A stack file that exports
-nothing is not compared.
+nothing is refused, naming the export, by the plan, drift and apply engines alike.
 
 **What it no longer checks:** that the person's tree is clean, has no untracked or hidden files, no stat-cache or
 filter trickery, no insteadOf rewrite, and that its origin is the recorded one. Those described a working copy that is

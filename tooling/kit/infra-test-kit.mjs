@@ -95,6 +95,8 @@ export function fakeEngine({
       planned += 1;
       const handle = {
         stackPlan: plan,
+        // What the stack file reports it read from service.yaml (alchemy.run.ts exports it).
+        stackSettings: { stackName: STACK, stateStore: STORE },
         stage,
         closed: false,
         close: async () => {

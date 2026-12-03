@@ -12,6 +12,7 @@ import {
   CREATE,
   DELETE,
   NOOP,
+  STORE,
   TOKEN,
   codeFor,
   fakeEngine,
@@ -363,7 +364,12 @@ describe("after the export", () => {
       plan: async () => {
         planned += 1;
         if (planned > 1) throw new Error("state store unreachable");
-        return { stackPlan: PLAN, stage: "prod", close: async () => {} };
+        return {
+          stackPlan: PLAN,
+          stackSettings: { stackName: "demo-app", stateStore: STORE },
+          stage: "prod",
+          close: async () => {},
+        };
       },
       apply: async () => {},
       readState: async () => ({ rows: [], output: null }),
