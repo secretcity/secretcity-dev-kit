@@ -473,6 +473,8 @@ export function baselineCheckRefusal(env) {
  *   `recursive` and `logLevel` options, not positional arguments.
  * - `deploy`: `alchemy deploy --yes`. `--yes` makes Alchemy create or upgrade a store even in CI, so
  *   this needs `storeChecked`, `stateStore` and the account id in `env`.
+ * - `destroy`: `alchemy destroy --stage <stage> --yes`, for the pull request Previews' teardown
+ *   (tooling/kit/pr-preview.mjs). Same token as `deploy`: it destroys what the stage's state holds.
  * - `dev`: always refused. `alchemy dev` upgrades an outdated store and creates a missing one, CI or
  *   not (alchemy/src/Cli/exec.ts:78), and local dev goes through `localDevInvocation` (local-dev.mjs), which cannot reach the store.
  * - `bootstrap`: `alchemy state bootstrap`, the one command that creates or upgrades the store. It
@@ -515,7 +517,7 @@ export function alchemyInvocation(
       "Alchemy dev mode is not built here; `vp run dev` builds its own command with `localDevInvocation` (local-dev.mjs). `alchemy dev` through this function would create or upgrade the state store even with CI set.",
     );
   }
-  if (!["plan", "read", "deploy"].includes(kind)) {
+  if (!["plan", "read", "deploy", "destroy"].includes(kind)) {
     throw new Error(`unknown Alchemy command kind: ${kind}`);
   }
 
@@ -543,7 +545,7 @@ export function alchemyInvocation(
     };
   }
 
-  if (kind === "deploy") yes = true;
+  if (kind === "deploy" || kind === "destroy") yes = true;
   if (yes) {
     requireToken(
       storeChecked,

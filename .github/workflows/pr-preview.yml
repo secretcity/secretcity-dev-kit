@@ -1,0 +1,184 @@
+name: PR Preview
+
+# One Preview per pull request of this repository: the Alchemy stage `pr-<number>`, deployed into the
+# separate preview account, verified with preview-verify, linked on the pull request and destroyed
+# when the pull request closes. docs/design/pr-previews.md is the contract; docs/previews.md says what
+# a person sets up once (the account, the token, the variables).
+#
+# Rules this file keeps (tooling/kit/pr-preview-workflow.test.mjs holds them):
+#   - the only trigger is `pull_request`: never `pull_request_target` or any trigger that runs a
+#     fork's code with the repository's secrets;
+#   - a fork's pull request, a Dependabot one and a repository with no preview account variable get
+#     no job that reads a secret;
+#   - no `${{ }}` expression inside a `run:` block: values reach scripts through `env:` only;
+#   - nothing from the pull request's text (title, body, branch name, label, author) is read;
+#   - the Cloudflare token is in the `env:` of one step, `stage`; the verifier's client secret is in
+#     the `env:` of one step, `verify`; every action is pinned to a commit.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+permissions: {}
+
+concurrency:
+  group: pr-preview-${{ github.event.pull_request.number }}
+  # A running deploy finishes; the newest push waits for it. A close waits too, then removes the stage.
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy Preview
+    if: >-
+      github.event.action != 'closed'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && vars.PREVIEW_CLOUDFLARE_ACCOUNT_ID != ''
+      && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    environment: pr-preview
+    permissions:
+      contents: read
+    outputs:
+      url: ${{ steps.stage.outputs.url }}
+      verify: ${{ steps.verify.outcome == 'success' && 'passed' || (steps.verify.outcome == 'failure' && 'failed' || 'not-run') }}
+      stopped-at: ${{ steps.stage.outputs.stopped-at }}
+      token-expires: ${{ steps.stage.outputs.token-expires }}
+      dry-run: ${{ steps.stage.outputs.dry-run }}
+    steps:
+      # The branch's own head, not GitHub's merge ref (which does not exist while there is a conflict).
+      - name: Check out the pull request head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - id: stage
+        name: Deploy stage
+        env:
+          PREVIEW_CLOUDFLARE_API_TOKEN: ${{ secrets.PREVIEW_CLOUDFLARE_API_TOKEN }}
+          PREVIEW_CLOUDFLARE_ACCOUNT_ID: ${{ vars.PREVIEW_CLOUDFLARE_ACCOUNT_ID }}
+          PRODUCTION_CLOUDFLARE_ACCOUNT_ID: ${{ vars.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW_ACCESS_TEAM_DOMAIN: ${{ vars.PREVIEW_ACCESS_TEAM_DOMAIN }}
+          PREVIEW_ACCESS_AUD: ${{ vars.PREVIEW_ACCESS_AUD }}
+          PREVIEW_VERIFIER_CLIENT_ID: ${{ vars.PREVIEW_VERIFIER_CLIENT_ID }}
+          # Only a dry run (under `act`) reads this file; a real run never does.
+          KIT_PREVIEW_FIXTURE: ${{ vars.KIT_PREVIEW_FIXTURE }}
+        run: pnpm exec vp run pr-preview -- deploy
+
+      - id: verify
+        name: Verify Preview
+        if: steps.stage.outputs.dry-run != 'true' && steps.stage.outputs.url != ''
+        # A failed check does not stop the steps after it; the last step makes the job red.
+        continue-on-error: true
+        env:
+          PREVIEW_URL: ${{ steps.stage.outputs.url }}
+          PREVIEW_VERIFIER_CLIENT_ID: ${{ vars.PREVIEW_VERIFIER_CLIENT_ID }}
+          PREVIEW_VERIFIER_CLIENT_SECRET: ${{ secrets.PREVIEW_VERIFIER_CLIENT_SECRET }}
+          CHROME_PATH: /usr/bin/google-chrome
+        run: pnpm exec vp -C apps/web run preview:verify -- --out "$RUNNER_TEMP/preview-verify" --json
+
+      - name: Upload the verification report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: preview-verify-pr-${{ github.event.pull_request.number }}
+          path: ${{ runner.temp }}/preview-verify
+          if-no-files-found: ignore
+
+      - name: Fail the job when the verification failed
+        if: steps.verify.outcome == 'failure'
+        run: exit 1
+
+  teardown:
+    name: Remove Preview
+    if: >-
+      github.event.action == 'closed'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && vars.PREVIEW_CLOUDFLARE_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    environment: pr-preview
+    permissions:
+      contents: read
+    outputs:
+      removed: ${{ steps.stage.outputs.removed }}
+      stopped-at: ${{ steps.stage.outputs.stopped-at }}
+      token-expires: ${{ steps.stage.outputs.token-expires }}
+      dry-run: ${{ steps.stage.outputs.dry-run }}
+    steps:
+      - name: Check out the pull request head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - id: stage
+        name: Remove stage
+        env:
+          PREVIEW_CLOUDFLARE_API_TOKEN: ${{ secrets.PREVIEW_CLOUDFLARE_API_TOKEN }}
+          PREVIEW_CLOUDFLARE_ACCOUNT_ID: ${{ vars.PREVIEW_CLOUDFLARE_ACCOUNT_ID }}
+          PRODUCTION_CLOUDFLARE_ACCOUNT_ID: ${{ vars.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW_ACCESS_TEAM_DOMAIN: ${{ vars.PREVIEW_ACCESS_TEAM_DOMAIN }}
+          PREVIEW_ACCESS_AUD: ${{ vars.PREVIEW_ACCESS_AUD }}
+          PREVIEW_VERIFIER_CLIENT_ID: ${{ vars.PREVIEW_VERIFIER_CLIENT_ID }}
+          KIT_PREVIEW_FIXTURE: ${{ vars.KIT_PREVIEW_FIXTURE }}
+        run: pnpm exec vp run pr-preview -- teardown
+
+  comment:
+    name: Post Preview comment
+    needs: [deploy, teardown]
+    if: >-
+      always()
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && (needs.deploy.result != 'skipped' || needs.teardown.result != 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Check out the pull request head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+
+      - name: Post or edit the Preview comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+          DEPLOY_URL: ${{ needs.deploy.outputs.url }}
+          DEPLOY_VERIFY: ${{ needs.deploy.outputs.verify }}
+          DEPLOY_STOPPED_AT: ${{ needs.deploy.outputs.stopped-at }}
+          DEPLOY_TOKEN_EXPIRES: ${{ needs.deploy.outputs.token-expires }}
+          DEPLOY_DRY_RUN: ${{ needs.deploy.outputs.dry-run }}
+          TEARDOWN_RESULT: ${{ needs.teardown.result }}
+          TEARDOWN_REMOVED: ${{ needs.teardown.outputs.removed }}
+          TEARDOWN_STOPPED_AT: ${{ needs.teardown.outputs.stopped-at }}
+          TEARDOWN_TOKEN_EXPIRES: ${{ needs.teardown.outputs.token-expires }}
+          TEARDOWN_DRY_RUN: ${{ needs.teardown.outputs.dry-run }}
+        run: node tooling/kit/pr-preview-comment.mjs

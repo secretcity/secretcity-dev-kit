@@ -43,6 +43,7 @@
     "infra:drift": "vp run catalog:validate && node tooling/kit/infra.mjs drift",
     "infra:unlock": "node tooling/kit/infra.mjs unlock",
     "infra:deploy": "node tooling/kit/deploy.mjs deploy",
+    "pr-preview": "node tooling/kit/pr-preview.mjs",
     "prepare": "vp config"
   },
   "devDependencies": {

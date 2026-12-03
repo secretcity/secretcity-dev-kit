@@ -551,7 +551,7 @@ describe("how Alchemy is started", () => {
     const env = { ...base };
     alchemyInvocation("plan", { env });
     expect(env).toEqual(base);
-    expect(() => alchemyInvocation("destroy", { env })).toThrow(/unknown/);
+    expect(() => alchemyInvocation("nuke", { env })).toThrow(/unknown/);
   });
 
   test("a missing, outdated or unreadable store issues no token", async () => {
@@ -649,5 +649,58 @@ describe("the environment an Alchemy child gets", () => {
     expect(env.ALCHEMY_DEV).toBeUndefined();
     expect(env.ALCHEMY_PROFILE).toBeUndefined();
     expect(env.ALCHEMY_PLAIN).toBe("1");
+  });
+});
+
+describe("destroy, for the pull request Previews", () => {
+  const env = { CLOUDFLARE_ACCOUNT_ID: ACCOUNT, ALCHEMY_STAGE: "prod", PATH: "/usr/bin" };
+  const tokenFor = (stage) =>
+    confirmStoreCurrent({
+      stage,
+      reader: stubReader({ [settingsPath()]: settingsWith(8), ...privateBucket() }),
+      accountId: ACCOUNT,
+      stateStore: STORE,
+      expectedVersion: 8,
+    });
+
+  test("builds `alchemy destroy --stage <stage> --yes` with CI=true and no ALCHEMY_* variable", async () => {
+    const storeChecked = await tokenFor("pr-12");
+    const invocation = alchemyInvocation("destroy", {
+      env,
+      stateStore: STORE,
+      storeChecked,
+      args: ["--stage", "pr-12"],
+    });
+    expect(invocation.args).toEqual(["exec", "alchemy", "destroy", "--stage", "pr-12", "--yes"]);
+    expect(invocation.env.CI).toBe("true");
+    expect(invocation.env.ALCHEMY_STAGE).toBeUndefined();
+  });
+
+  test("needs a store token, for the same stage", async () => {
+    expect(() =>
+      alchemyInvocation("destroy", { env, stateStore: STORE, args: ["--stage", "pr-12"] }),
+    ).toThrow(/store/);
+    const forAnother = await tokenFor("pr-13");
+    expect(() =>
+      alchemyInvocation("destroy", {
+        env,
+        stateStore: STORE,
+        storeChecked: forAnother,
+        args: ["--stage", "pr-12"],
+      }),
+    ).toThrow(/stage/);
+  });
+
+  test("still refuses a stage that is not prod or pr-<n>, and any other flag", async () => {
+    const storeChecked = await tokenFor("pr-12");
+    for (const args of [
+      ["--stage", "dev"],
+      ["--stage", "pr-12", "--adopt"],
+      ["--stage", "PR-12"],
+    ]) {
+      expect(() =>
+        alchemyInvocation("destroy", { env, stateStore: STORE, storeChecked, args }),
+      ).toThrow(/refusing/);
+    }
   });
 });

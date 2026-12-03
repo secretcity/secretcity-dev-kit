@@ -118,3 +118,26 @@ export function previewSignInFrom(environment) {
     agentClientId: read("PREVIEW_VERIFIER_CLIENT_ID"),
   };
 }
+
+/** The `--stage` value of a command line (`--stage x` or `--stage=x`), or "" when there is none. */
+export function stageFromArgv(argv) {
+  const list = Array.isArray(argv) ? argv : [];
+  for (let index = 0; index < list.length; index += 1) {
+    const argument = String(list[index]);
+    if (argument === "--stage") return typeof list[index + 1] === "string" ? list[index + 1] : "";
+    if (argument.startsWith("--stage=")) return argument.slice("--stage=".length);
+  }
+  return "";
+}
+
+/**
+ * Whether this run is a Preview, judged as the stack file loads (the state store is chosen before
+ * the stage is known to the program): the command line names a `pr-<n>` stage, or the preview owner
+ * variable is set. The owner variable is set only by the Preview workflow, and the stack stops
+ * (alchemy.run.ts) when it is set for any stage that is not a Preview, so it cannot make a
+ * production run use the Preview store, only a Preview run use it.
+ */
+export function isPreviewRun({ argv, env }) {
+  const owner = typeof env?.KIT_PREVIEW_OWNER === "string" ? env.KIT_PREVIEW_OWNER.trim() : "";
+  return isPreviewStage(stageFromArgv(argv)) || owner !== "";
+}

@@ -67,7 +67,7 @@ flowchart LR
 ```
 
 1. **Branch.** One branch per change, named `<area>/<slug>`. Workstreams that must ship together use an integration branch (see [the PR queue](#the-pr-queue)).
-2. **Pull request.** The agent opens it with the template below. CI runs `vp run ready` (no Cloudflare credentials; the kit's `ci.yml` only verifies). When the repository deploys Previews, each is the `pr-<n>` stage of the stack, and its URL is posted on the pull request.
+2. **Pull request.** The agent opens it with the template below. CI runs `vp run ready` (no Cloudflare credentials; the kit's `ci.yml` only verifies). When the repository deploys Previews (`.github/workflows/pr-preview.yml`, set up once by a person: [`previews.md`](previews.md)), each is the `pr-<n>` stage of the stack in the separate preview account, its URL is posted on the pull request in one `## Preview` comment, and it is destroyed when the pull request closes.
 3. **Agent verification** on the Preview (skill `verify-preview`). All of:
    - **CLI:** `vp run ready` green in CI; `baseline-check` 0 errors for touched apps; `vp run infra:plan` output attached when the change touches a stack (plan only).
    - **Preview smoke:** `PREVIEW_URL=<preview URL> vp run preview:verify --pages <paths>` (the root script runs the app's `preview-verify`, [`packages/preview-verify`](../packages/preview-verify/README.md)) checks health (the app's health route), the signed-in shell, each changed page and API route, no console errors, no failed requests, and the contrast audit.

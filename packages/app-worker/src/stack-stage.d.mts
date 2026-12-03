@@ -20,3 +20,8 @@ export function previewSignInFrom(environment: Record<string, string | undefined
   accessTeamDomain: string;
   agentClientId: string;
 };
+export function stageFromArgv(argv: readonly string[]): string;
+export function isPreviewRun(input: {
+  argv: readonly string[];
+  env: Record<string, string | undefined>;
+}): boolean;

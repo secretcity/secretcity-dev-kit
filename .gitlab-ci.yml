@@ -1,6 +1,8 @@
-# Verification only, the GitLab twin of .github/workflows/ci.yml. The Alchemy stack owns the
-# Worker, and a person plans it with `vp run infra:plan` and applies it with `vp run infra:apply <code>`; this pipeline holds no Cloudflare
-# credentials and never deploys. A copy keeps the file for its own code host only (copier.yml `forge`).
+# The GitLab twin of .github/workflows/ci.yml and pr-preview.yml. The Alchemy stack owns the Worker,
+# and a person plans production with `vp run infra:plan` and applies it with `vp run infra:apply <code>`.
+# `verify` and `secrets` hold no Cloudflare credentials and never deploy; only the two `preview:` jobs
+# at the end do, and only into the separate preview account (docs/previews.md). A copy keeps the file
+# for its own code host only (copier.yml `forge`).
 
 # Main, and merge requests into any branch (so a stacked merge request is verified too); a merge
 # request branch does not also run on push, so it does not run twice. A project
@@ -49,3 +51,57 @@ secrets:
     - tar -xzf "$archive" -C /usr/local/bin gitleaks
   script:
     - gitleaks git --redact --no-banner --exit-code 1 .
+
+# Pull request Previews (docs/design/pr-previews.md, docs/previews.md): the stage `pr-<iid>` in the
+# preview account, for merge requests from this project only (a fork's pipeline never runs these, and
+# the two secrets are masked, hidden variables scoped to the environment `preview/*`). Neither job
+# reads a branch name, title or description. Not interruptible: a cancelled deploy would stop half way.
+# One job per stage at a time. The Preview's address reaches the merge request through the
+# environment ("View app"), so there is no note and no API token.
+preview:deploy:
+  image: node:24.21.0-bookworm
+  interruptible: false
+  resource_group: preview/pr-$CI_MERGE_REQUEST_IID
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_PROJECT_ID && $PREVIEW_CLOUDFLARE_ACCOUNT_ID
+  environment:
+    name: preview/pr-$CI_MERGE_REQUEST_IID
+    url: $PREVIEW_URL
+    on_stop: preview:teardown
+    auto_stop_in: 14 days
+  variables:
+    CHROME_PATH: /usr/bin/chromium
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq chromium >/dev/null
+    - corepack enable
+    - pnpm install --frozen-lockfile
+  script:
+    - pnpm exec vp run pr-preview -- deploy
+    # preview.env holds PREVIEW_URL only, and only after the script checked it.
+    - set -a && . ./preview.env && set +a
+    # The Cloudflare token stays out of the verifier's environment.
+    - env -u PREVIEW_CLOUDFLARE_API_TOKEN pnpm exec vp -C apps/web run preview:verify -- --out "$CI_PROJECT_DIR/preview-verify" --json
+  artifacts:
+    when: always
+    paths:
+      - preview-verify
+    reports:
+      dotenv: preview.env
+
+preview:teardown:
+  image: node:24.21.0-bookworm
+  interruptible: false
+  resource_group: preview/pr-$CI_MERGE_REQUEST_IID
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_PROJECT_ID && $PREVIEW_CLOUDFLARE_ACCOUNT_ID
+      when: manual
+      allow_failure: true
+  environment:
+    name: preview/pr-$CI_MERGE_REQUEST_IID
+    action: stop
+  dependencies: []
+  before_script:
+    - corepack enable
+    - pnpm install --frozen-lockfile
+  script:
+    - pnpm exec vp run pr-preview -- teardown
