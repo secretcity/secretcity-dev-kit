@@ -57,7 +57,7 @@ This rule stays until the person removes it, with `vp run kit:remove-rule`. If t
 
 - `upstream` is `tracked` or `standalone`.
 - `kit` names the kit release the app was made from or last updated to.
-- `paths` lists what the app owns by default: its routes (except the kit's root layout, profile and admin routes), its Worker routes and tools, its own migrations numbered below 9000, the app keys of `service.yaml`, `AGENTS.app.md`, its docs, its tests, and new decision records it adds to `decisions/` (the kit's own records stay the kit's).
+- `paths` lists what the app owns by default: its routes (except the kit's root layout, profile and admin routes), its Worker routes and tools, its own migrations numbered below 9000, the app keys of `service.yaml`, `AGENTS.app.md`, its docs, its tests, and new decision records it adds to `docs/app/decisions/` (the kit's own records in `decisions/` stay the kit's).
 - `values` lists kit files in which the app may set the named keys, as overlays do.
 - **What an app may claim is bounded.** The kit ships the list of globs an app may own and the keys it may set, as a kit file the app cannot change without failing the check. The checker accepts `paths` and `values` only inside that list and fails on any entry outside it, so adding an edited kit file to `paths` does not make the check pass. A path the app needs that the list does not allow is a gap for the kit, proposed like a missing option.
 - Generated outputs may differ from the kit's (the same `GENERATED` list the overlay check uses), because `ready` already holds each one to its source.
@@ -116,7 +116,7 @@ Neither the kit nor an agent removes the rule block on its own. A `copier update
 `vp run kit:remove-rule -- --approved-by "<name>" --reason "<one line>"`:
 
 - refuses unless both flags are given, and refuses to run unattended (when the `CI` variable is set or standard input is not a terminal);
-- writes a short, dated removal record in the app, `decisions/<next number>-remove-stay-upgradable-rule.md`, naming the person who chose to remove the rule and their reason;
+- writes a short, dated removal record in the app, `docs/app/decisions/<next number>-remove-upgrade-rule.md`, naming the person who chose to remove the rule and their reason;
 - removes the rule block, markers included.
 
 Removing the block does not detach the app. It keeps `kit-app.json` with `upstream: tracked`, keeps taking kit releases, and `kit:upstream-check` then reports drift without failing. The removal record is separate from a detach record, and the app can still detach later with `kit:detach`.

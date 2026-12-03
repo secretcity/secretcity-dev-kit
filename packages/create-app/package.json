@@ -1,6 +1,6 @@
 {
   "name": "@secretcity/create-app",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Vite+ generator (vp create) that writes a baseline app into a monorepo that vendors the secretcity baseline.",
   "license": "MIT",

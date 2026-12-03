@@ -113,7 +113,7 @@ describe.skipIf(!inKit)("kit tooling", () => {
       ],
       [
         "values file outside its keys",
-        (a) => a.edit("service.yaml", "version: 1.2.0", "version: 9.9.9"),
+        (a) => a.edit("service.yaml", "version: 2.0.0", "version: 9.9.9"),
         [["service.yaml", "values-outside-keys"]],
       ],
       [
@@ -218,7 +218,7 @@ describe.skipIf(!inKit)("kit tooling", () => {
       app.edit("service.yaml", "tile: d", "tile: z");
       app.write(
         "package.json",
-        app.read("package.json").replace('"version": "1.2.0"', '"version": "0.0.0"'),
+        app.read("package.json").replace('"version": "2.0.0"', '"version": "0.0.0"'),
       );
       app.write(
         "apps/web/package.json",

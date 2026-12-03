@@ -1,4 +1,4 @@
-# The secretcity baseline (1.2.0)
+# The secretcity baseline (2.0.0)
 
 <!-- summary: The contract every app keeps -->
 
@@ -8,7 +8,8 @@ A conforming app passes `baseline-check` (rules below, ids `BL-*`). The kit's ow
 
 ## Versioning
 
-- **Baseline version** (semver, this repo's tag): `1.2.0`. Minor releases add rules or fields; a rule only becomes an error one minor release after it ships as a warning (BL-205 is an error at once for apps that claim 0.6.0, because it closes a privilege gap). A patch release fixes defects only: apps keep claiming the minor they conform to and a monorepo pins the patch tag in its lock.
+- **Baseline version** (semver, this repo's tag): `2.0.0`. Minor releases add rules or fields; a rule only becomes an error one minor release after it ships as a warning (BL-205 is an error at once for apps that claim 0.6.0, because it closes a privilege gap). A patch release fixes defects only: apps keep claiming the minor they conform to and a monorepo pins the patch tag in its lock.
+- Kit tags must be standard version numbers (PEP 440), because Copier refuses anything else: `v2.0.0-rc.1` works and `v2.0.0-rehearsal.1` does not. A rehearsal tag is named like `v2.0.0-rc.9`.
 - Each app records the baseline it conforms to in `service.yaml` (`baseline.version`). A monorepo that vendors the baseline packages pins them by tag in its own lock file.
 
 ## What ships

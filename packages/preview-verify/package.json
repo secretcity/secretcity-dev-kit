@@ -1,6 +1,6 @@
 {
   "name": "@secretcity/preview-verify",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Verifies a Worker Preview with headless Chrome: health, signed-in shell, pages without console errors or failed requests, contrast audit and light/dark screenshots, as a report the pull request can carry.",
   "license": "MIT",

@@ -1,6 +1,6 @@
 {
   "name": "@secretcity/app-worker",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Worker-side baseline for apps built from the kit: Access sign-in, email-list roles, the app user directory and the baseline D1 migrations.",
   "license": "MIT",
