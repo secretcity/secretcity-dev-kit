@@ -94,6 +94,8 @@ A new `docs/upgrades.md` lists where an app may differ without editing a kit fil
 
 The flags record an approval; they cannot prove one. An agent runs `kit:detach` only after the person has approved it in their own words, and the pull request that carries the detach shows the record to a reviewer. Detaching can be undone only by hand, and the record says so.
 
+Unlike `kit:remove-rule` (section 8), `kit:detach` does not refuse unattended runs, and the difference is intended. Removing the rule block is the person's own choice, so it needs them at the terminal. Detaching follows an approval the person gives in conversation: once they have expressly approved, the agent may run it, with `--approved-by` and `--reason` required. Its record names the person, and `kit:upstream-check` prints that record on every run.
+
 ### 6. A baseline rule
 
 A new baseline-check family, BL-8xx "Upgradability", starts with one rule (the next free number in that family). It fails when:
