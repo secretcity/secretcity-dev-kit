@@ -431,7 +431,9 @@ Review these 4 files with the person and commit them together, as one commit of 
         "repository: example/app-fixture",
         "repository: secretcity/secretcity-dev-kit",
       );
-      app.write("kit-overlay.json", '{ "repository": "acme/overlay" }\n');
+      // In CI, GITHUB_REPOSITORY must equal the repository the overlay declares.
+      const own = process.env.GITHUB_REPOSITORY || "acme/overlay";
+      app.write("kit-overlay.json", `{ "repository": "${own}" }\n`);
       app.remove("kit-app.json");
       expect(run(app, APPROVAL).err).toContain("this is an overlay");
     });
