@@ -47,11 +47,11 @@ describe("a generated web app", () => {
     expect(service).toContain("schemaVersion: 3");
     expect(service).toContain("id: chores");
     expect(service).toContain("app: chores");
-    expect(service).toContain("configPath: cloudflare.config.ts");
-    const config = built.text.get("cloudflare.config.ts") ?? "";
-    expect(config).toContain('name: "chores"');
-    expect(config).toContain('name: "chores-users-production"');
-    expect(config).not.toContain("secretcity-dev-kit");
+    expect(service).toContain("configPath: alchemy.run.ts");
+    expect(service).toContain("deploymentOwner: alchemy");
+    const stack = built.text.get("alchemy.run.ts") ?? "";
+    expect(stack).toContain("service.yaml");
+    expect(stack).not.toContain("secretcity-dev-kit");
     expect(built.text.get("src/brand.ts")).toContain('APP_NAME = "Chores"');
     expect(built.text.get("index.html")).toContain("<title>Chores</title>");
     expect(JSON.parse(built.text.get("package.json") ?? "{}")).toMatchObject({
@@ -68,6 +68,34 @@ describe("a generated web app", () => {
     expect(specs.every((spec) => spec === "catalog:" || spec === "workspace:*")).toBe(true);
     expect(pkg.dependencies["@tanstack/react-router"]).toBe("catalog:");
     expect(pkg.devDependencies["@tanstack/router-plugin"]).toBe("catalog:");
+  });
+
+  test("declares the Worker in the stack and keeps no Wrangler-style files, types or cf", () => {
+    const paths = [...built.text.keys()];
+    for (const gone of ["cloudflare.config.ts", "deployment.json", "migrate-local-d1.mjs"]) {
+      expect(paths, gone).not.toContain(gone);
+    }
+    const pkg = JSON.parse(built.text.get("package.json") ?? "{}") as {
+      scripts: Record<string, string>;
+      devDependencies: Record<string, string>;
+    };
+    expect(pkg.devDependencies.cf).toBeUndefined();
+    expect(pkg.scripts.dev).toBe("node dev.mjs");
+    expect(Object.values(pkg.scripts).join("\n")).not.toMatch(/\bcf\b|typegen|KIT_WORKER_ID/);
+    expect(pkg.scripts["infra:plan"]).toBe("vp exec alchemy plan --stage prod");
+    // The dev script starts alchemy dev with no credentials and no account state.
+    const dev = built.text.get("dev.mjs") ?? "";
+    expect(dev).toContain('"alchemy", "dev", "--stage", "local"');
+    expect(dev).toContain("CLOUDFLARE_|ALCHEMY_|KIT_");
+    // The stack file sits in the app's own folder, so the Worker project reaches it one folder up.
+    expect(built.text.get("worker/types.ts")).toContain('from "../alchemy.run.ts"');
+    const tsconfig = built.text.get("worker/tsconfig.json") ?? "";
+    expect(tsconfig).toContain('"../alchemy.run.ts"');
+    expect(tsconfig).toContain('"../infra/**/*.ts"');
+    expect(tsconfig).not.toContain("../../../");
+    expect(tsconfig).not.toContain("tooling/kit");
+    // infra/app.ts ships empty: the app's own extension point, never a resource of the kit's.
+    expect(built.text.get("infra/app.ts")).toContain("Effect.succeed({ env: {} })");
   });
 
   test("ships the TanStack Router shell, the Worker and the migrations", () => {
@@ -109,7 +137,28 @@ describe("a generated service", () => {
     expect(built.text.get("service.yaml")).not.toContain("brand:");
     expect(built.text.get("worker/index.ts")).toContain("entry.ts");
     expect(built.text.get("worker/entry.ts")).toContain("authenticateAccessRequest");
-    expect(built.text.get("cloudflare.config.ts")).not.toContain("bindings.d1");
+    expect(built.text.has("cloudflare.config.ts")).toBe(false);
+    expect(built.text.has("worker/vite-env.d.ts")).toBe(false);
+  });
+
+  test("declares its Worker in alchemy.run.ts with no resource of its own", () => {
+    const stack = built.text.get("alchemy.run.ts") ?? "";
+    expect(stack).toContain("Cloudflare.Worker(");
+    expect(stack).toContain('main: "worker/index.ts"');
+    expect(stack).not.toMatch(/D1|Website/);
+    expect(built.text.get("worker/types.ts")).toContain('from "../alchemy.run.ts"');
+    expect(built.text.get("worker/tsconfig.json")).toContain('"../alchemy.run.ts"');
+    const service = built.text.get("service.yaml") ?? "";
+    expect(service).toContain("configPath: alchemy.run.ts");
+    expect(service).toContain("deploymentOwner: alchemy");
+    const pkg = JSON.parse(built.text.get("package.json") ?? "{}") as {
+      scripts: Record<string, string>;
+      devDependencies: Record<string, string>;
+    };
+    expect(pkg.devDependencies.cf).toBeUndefined();
+    expect(pkg.devDependencies.alchemy).toBe("catalog:");
+    expect(pkg.scripts.dev).toBe("node dev.mjs");
+    expect(built.text.has("dev.mjs")).toBe(true);
   });
 });
 
@@ -139,7 +188,9 @@ describe.skipIf(!existsSync(templateApp))("the generator and the template app ca
   const monorepoAdaptations: Readonly<Record<string, string>> = {
     "package.json": "scripts and stack tooling for a monorepo app",
     ".gitignore": "adds the baseline's local state and secret entries (BL-705)",
-    "cloudflare.config.ts": "points at AGENTS.md instead of the kit's docs/first-deploy.md",
+    "worker/types.ts": "the stack file is one folder up, not three",
+    "worker/tsconfig.json":
+      "the stack file is one folder up, and the kit's tooling folder is absent",
   };
 
   function appFiles(folder: string, prefix = ""): string[] {
@@ -172,13 +223,9 @@ describe.skipIf(!existsSync(templateApp))("the generator and the template app ca
     }
   });
 
-  test("changes cloudflare.config.ts only where it names the kit's docs and service.yaml", () => {
-    const original = readFileSync(join(templateApp, "cloudflare.config.ts"), "utf8");
-    const generated = built.text.get("cloudflare.config.ts") ?? "";
-    expect(
-      generated
-        .replaceAll("(AGENTS.md, operator steps)", "(docs/first-deploy.md)")
-        .replace('new URL("./service.yaml"', 'new URL("../../service.yaml"'),
-    ).toBe(original);
+  test("changes alchemy.run.ts not at all: the stack reads its identity from service.yaml", () => {
+    expect(built.text.get("alchemy.run.ts")).toBe(
+      readFileSync(join(templateApp, "../../alchemy.run.ts"), "utf8"),
+    );
   });
 });

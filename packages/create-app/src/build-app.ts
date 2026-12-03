@@ -114,34 +114,60 @@ export function serviceYaml(identity: AppIdentity, kitServiceYaml: string): stri
     document.delete("brand");
     document.set("hub", { tools: false, directory: false, health: true, mcp: false });
   }
-  document.setIn(["cloudflare", "configPath"], "cloudflare.config.ts");
+  // The Alchemy stack declares the Worker; no other file does.
+  document.setIn(["cloudflare", "configPath"], "alchemy.run.ts");
+  document.setIn(["cloudflare", "deploymentOwner"], "alchemy");
   const header =
     "# The app's identity record (docs/baseline.md). `id` is the Alchemy stack and state id: it never\n# changes after the first deploy. `app` is the app's short id.\n";
   return header + document.toString().replace(/^(?:#[^\n]*\n)+/, "");
 }
 
+/**
+ * `vp run dev` in a generated app: `alchemy dev` on a local stage, with the stack's local state under
+ * `.alchemy/` and local emulation of every binding. It is the kit's tooling/kit/dev.mjs without the
+ * kit's other scripts: the child gets no Cloudflare, Alchemy or kit variables and an empty `.env`, so
+ * it works on a fresh copy with no account and cannot reach one.
+ */
+const DEV_SCRIPT = `// \`vp run dev\`: the app on a local URL, with local emulation of D1 and every other binding.
+//
+// It starts \`alchemy dev\` on the local stage. The stack (alchemy.run.ts) keeps Alchemy's state under
+// .alchemy/ whenever ALCHEMY_DEV is set, which \`alchemy dev\` sets itself. The child gets no Cloudflare,
+// Alchemy or kit variables and an empty .env file, so it never reads or creates anything in an account.
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const folder = fileURLToPath(new URL(".", import.meta.url));
+const environment = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !/^(?:CLOUDFLARE_|ALCHEMY_|KIT_)/.test(name)),
+);
+
+const result = spawnSync(
+  "vp",
+  ["exec", "alchemy", "dev", "--stage", "local", "--env-file", "/dev/null"],
+  { cwd: folder, env: { ...environment, CI: "true" }, stdio: "inherit" },
+);
+process.exit(result.status ?? 1);
+`;
+
 const SCRIPTS_WEB = {
-  dev: "vp run d1:migrate:local && cf dev",
+  dev: "node dev.mjs",
   test: "vp test run",
-  typegen: "cf workers types --include-runtime",
   typecheck: "tsc --noEmit -p tsconfig.json && tsc --noEmit -p worker/tsconfig.json",
-  build: "vp run typegen && cf build",
-  deploy: "cf deploy",
-  "preview:deploy": "cf previews deploy",
+  build: "vite build",
   "preview:verify": 'preview-verify --app-dir . --url "$PREVIEW_URL"',
-  "d1:migrate:local": "node migrate-local-d1.mjs",
+  deploy: "vp run infra:deploy",
   "infra:plan": "vp exec alchemy plan --stage prod",
   "infra:deploy": "vp exec alchemy deploy --stage prod",
 } as const;
 
 const SCRIPTS_SERVICE = {
-  dev: "cf dev",
+  dev: "node dev.mjs",
   test: "vp test run",
-  typegen: "cf workers types --include-runtime",
-  typecheck: "vp run typegen && tsc --noEmit -p worker/tsconfig.json",
-  build: "vp run typegen && cf build",
-  deploy: "cf deploy",
-  "preview:deploy": "cf previews deploy",
+  typecheck: "tsc --noEmit -p worker/tsconfig.json",
+  build: 'echo "Alchemy builds the Worker when it plans or deploys: nothing to build here."',
+  deploy: "vp run infra:deploy",
+  "infra:plan": "vp exec alchemy plan --stage prod",
+  "infra:deploy": "vp exec alchemy deploy --stage prod",
 } as const;
 
 /** The Alchemy and YAML tooling a web app's stack needs, beside what the template app declares. */
@@ -176,70 +202,38 @@ function packageJson(identity: AppIdentity, templatePackage: string): string {
     devDependencies: web
       ? sortedRecord({ ...template.devDependencies, ...STACK_DEV_DEPENDENCIES })
       : sortedRecord({
+          "@alchemy.run/cloudflare": "catalog:",
+          "@cloudflare/workers-types": "catalog:",
           "@types/node": "catalog:",
-          cf: "catalog:",
+          alchemy: "catalog:",
+          effect: "catalog:",
           typescript: "catalog:",
           "vite-plus": "catalog:",
+          yaml: "catalog:",
         }),
   };
   return `${JSON.stringify(pkg, null, 2)}\n`;
 }
 
-/** How the kit's config finds service.yaml (two folders up); built so the portability check reads it as data. */
-const KIT_SERVICE_YAML_URL = `new URL("${["..", "..", "service.yaml"].join("/")}", import.meta.url)`;
-/** The generated service's import of the sign-in settings, kept off the start of a source line. */
-const SIGN_IN_IMPORT =
-  'import { readSignInSettings } from "@secretcity/app-worker/sign-in-settings";';
-
-/** The Worker configuration of the template app, renamed. */
-function webWorkerConfig(identity: AppIdentity, source: string, kitId: string): string {
-  let config = replaceExpected(source, kitId, identity.name, "cloudflare.config.ts");
-  // In a generated app service.yaml sits beside cloudflare.config.ts.
-  config = replaceExpected(
-    config,
-    KIT_SERVICE_YAML_URL,
-    'new URL("./service.yaml", import.meta.url)',
-    "cloudflare.config.ts",
-  );
-  return replaceExpected(
-    config,
-    "(docs/first-deploy.md)",
-    "(AGENTS.md, operator steps)",
-    "cloudflare.config.ts",
-  );
+/**
+ * Where the Worker's sources sit relative to the stack file. In the kit the stack is at the root and
+ * the app in apps/web; a generated app keeps both in its own folder, so a path that climbs three
+ * folders in the template climbs one here.
+ */
+function stackPathsOfApp(source: string, where: string): string {
+  return replaceExpected(source, "../../../", "../", where);
 }
 
-function serviceWorkerConfig(identity: AppIdentity): string {
-  return `import { bindings, defineConfig } from "cf/config";
-${SIGN_IN_IMPORT}
-
-/** The Access team: service.yaml \`access.teamDomain\` (BL-502). */
-const signIn = readSignInSettings(new URL("./service.yaml", import.meta.url));
-
-/**
- * Worker configuration for the production mode (\`cf build\`, \`cf deploy\`, \`cf dev\`) and the Preview
- * mode (\`cf previews deploy\` evaluates this function with \`ctx.isPreview\` set). Secrets never appear
- * here. Add the Worker's own resources beside \`env\`; give the Preview mode
- * its own (baseline BL-704).
- */
-export default defineConfig((ctx) => ({
-  worker: {
-    name: "${identity.name}",
-    compatibilityDate: "2026-10-01",
-    entrypoint: "worker/index.ts",
-    workersDev: true,
-    previewUrls: true,
-    observability: { enabled: true, traces: { enabled: true } },
-    env: {
-      APP_ENV: bindings.text(ctx.isPreview ? "preview" : "production"),
-      // Your Zero Trust team, from service.yaml (BL-502). Empty: every request is refused with 503.
-      ACCESS_TEAM_DOMAIN: bindings.text(signIn.teamDomain),
-      // Application Audience (AUD) tag of the Access app that covers this Worker.
-      ACCESS_AUD: bindings.text(""),
-    },
-  },
-}));
-`;
+/** The Worker's TypeScript project: the stack file and infra/app.ts sit one folder up, not three. */
+function webWorkerTsconfig(source: string): string {
+  const adapted = stackPathsOfApp(source, "worker/tsconfig.json");
+  // The kit's tooling folder is not part of a generated app.
+  return replaceExpected(
+    adapted,
+    /,\n\s*"\.\.\/tooling\/kit\/\*\.d\.mts"/,
+    "",
+    "worker/tsconfig.json",
+  );
 }
 
 /** The app's own rules for agents, written for the folder the generator created. */
@@ -253,7 +247,8 @@ A ${web ? "web app" : "headless service"} at \`apps/${identity.name}\`, generate
 
 ## Work here
 
-- Scripts: \`vp -C apps/${identity.name} run <script>\`. \`typegen\` writes the Worker types into \`.cloudflare/types\` (gitignored) and must run before \`typecheck\` and \`build\`; the root \`ready\` runs it.
+- Scripts: \`vp -C apps/${identity.name} run <script>\`. \`dev\` runs \`alchemy dev\` with local state and no account.
+- The Worker is declared in \`alchemy.run.ts\` (the Alchemy stack), and its \`Env\` type comes from it: there is no generated type file. ${web ? "Your own resources and bindings go in \`infra/app.ts\`." : "Add bindings to the Worker's \`env\` there."}
 ${
   web
     ? `- Pages are file routes in \`src/routes\` (TanStack Router; \`routeTree.gen.ts\` is generated, commit it). A route declares its title in \`staticData.page\`; the shell reads it. Add a page with the \`add-page\` skill.
@@ -272,9 +267,10 @@ ${
 
 ${
   web
-    ? `1. Run \`vp -C apps/${identity.name} run infra:plan\`, then \`infra:deploy\`, and replace the placeholder D1 ids in \`cloudflare.config.ts\` (the \`00000000-…\` values) with the ids the stack outputs. Until then \`baseline-check\` warns (BL-603).
-2. Declare the Access application for the app's hostname with \`declareAccessApps\` in \`alchemy.run.ts\`, then put its AUD in \`ACCESS_AUD\`.`
-    : `1. Declare the Access application for the service's hostname, then put its AUD in \`ACCESS_AUD\` in \`cloudflare.config.ts\`.`
+    ? `1. Fill in \`service.yaml\` \`access\` (the Zero Trust team domain and who may sign in). In production the stack declares the Access application from it, so the Worker never exists without one.
+2. Run \`vp -C apps/${identity.name} run infra:plan\` and read it. A person runs \`infra:deploy\`.`
+    : `1. Declare the Access application for the service's hostname, then bind its AUD as \`ACCESS_AUD\` in the Worker's \`env\` in \`alchemy.run.ts\`.
+2. Run \`vp -C apps/${identity.name} run infra:plan\` and read it. A person runs \`infra:deploy\`.`
 }
 
 Done: \`vp run ready\` passes from the repo root.
@@ -313,13 +309,13 @@ export function followUps(identity: AppIdentity): readonly string[] {
     ...(web
       ? [
           `Regenerate the tile for "${identity.tile}": the public assets and \`src/brand.ts\` carry the kit's tile until your repository's brand generator runs for ${folder}.`,
-          `D1 ids in ${folder}/apps/web/deployment.json are placeholders (00000000-…) until the first \`vp run deploy\`, which writes the real ids (BL-603 warns until then).`,
-          `The Access application (sign-in by One-time PIN, or through the login method service.yaml access.loginMethod names, for its access lists) is declared in ${folder}/alchemy.run.ts; the first \`vp run deploy\` creates it and writes its AUD to deployment.json.`,
+          `Fill in ${folder}/service.yaml access (team domain and who may sign in). The production stack in ${folder}/alchemy.run.ts declares the Access application from it (sign-in by One-time PIN, or through the login method access.loginMethod names), and the Worker binds its audience.`,
+          `Your own resources and bindings go in ${folder}/infra/app.ts; the kit never overwrites it.`,
         ]
       : [
-          `Declare the Access application for the service in the account stack and put its AUD in ACCESS_AUD in ${folder}/cloudflare.config.ts.`,
+          `Declare the Access application for the service and bind its AUD as ACCESS_AUD in the Worker's env in ${folder}/alchemy.run.ts.`,
         ]),
-    `Optional root scripts for package.json: "${identity.name}:dev": "vp -C ${folder} run dev", "${identity.name}:deploy": "vp -C ${folder} run deploy", "${identity.name}:infra-plan": "vp -C ${folder} run infra:plan".`,
+    `Optional root scripts for package.json: "${identity.name}:dev": "vp -C ${folder} run dev", "${identity.name}:infra-plan": "vp -C ${folder} run infra:plan".`,
   ];
 }
 
@@ -342,9 +338,8 @@ export function buildApp(
   if (identity.kind === "service") {
     text.set("package.json", packageJson(identity, textOf(template, "package.json")));
     text.set(".gitignore", `node_modules\ndist\n${GITIGNORE_BASELINE_STATE}`);
-    text.set("cloudflare.config.ts", serviceWorkerConfig(identity));
+    text.set("dev.mjs", DEV_SCRIPT);
     for (const [path, bytes] of service) text.set(path, decoder.decode(bytes));
-    text.set("worker/vite-env.d.ts", textOf(template, "worker/vite-env.d.ts"));
     return { text, binary };
   }
 
@@ -375,10 +370,12 @@ export function buildApp(
       "src/frame-settings.ts",
     ),
   );
+  text.set("dev.mjs", DEV_SCRIPT);
   text.set(
-    "cloudflare.config.ts",
-    webWorkerConfig(identity, textOf(template, "cloudflare.config.ts"), kitIds.id),
+    "worker/types.ts",
+    stackPathsOfApp(textOf(template, "worker/types.ts"), "worker/types.ts"),
   );
+  text.set("worker/tsconfig.json", webWorkerTsconfig(textOf(template, "worker/tsconfig.json")));
   text.set(
     "index.html",
     replaceExpected(
