@@ -38,6 +38,7 @@ _exclude:
   # The reference site's own tooling, tests and release workflow go with it (docs/reference-site.md).
   - tooling/kit/reference-*
   - .github/workflows/reference-release.yml
+  - docs/reference-site.md
   - "~*"
   - "*.py[co]"
   - __pycache__

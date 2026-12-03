@@ -8,7 +8,7 @@ Each app is one Cloudflare Worker in one Git repository:
 
 ```text
 apps/web/src/        React app (Kumo components, design-system styles); routes/ holds the file-based routes
-apps/reference/      The kit's reference site: a static React site with every pattern and sample data. It stays in the kit and is not copied into an app; it has its own public stack ([reference site](reference-site.md))
+apps/reference/      The kit's reference site: a static React site with every pattern and sample data. It stays in the kit and is not copied into an app; it has its own public stack ([the kit's reference site page](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/reference-site.md))
 apps/web/worker/     Worker: serves the built app and the /api routes
 packages/ui/         Design-system tokens, Kumo theme, shared wrappers, chart palette
 packages/app-worker/ Worker baseline: Access sign-in, roles from the `service.yaml` sign-in lists, user directory, D1 migrations

@@ -83,14 +83,19 @@ const gitOrUndefined = (...args) => {
  * two folders the site is built from, ignored files as well. `--untracked-files=all` and
  * `--ignored` override `status.showUntrackedFiles` and `.gitignore`, but `.git/info/exclude` is
  * ignored by neither, so `--ignored` is what shows a file listed there. Dependencies, build output
- * and Alchemy's own folder are not inputs and are left out.
+ * and Alchemy's own folder, at the package roots, are not inputs and are left out.
  */
 const SCOPE = [
   "apps/reference",
   "packages",
-  ":(exclude,glob)**/node_modules/**",
-  ":(exclude,glob)**/dist/**",
-  ":(exclude,glob)**/.alchemy/**",
+  // Anchored at the package roots, so a folder of that name inside a source folder still counts:
+  // the router builds apps/reference/src/routes/dist/x.tsx.
+  ":(exclude)apps/reference/node_modules",
+  ":(exclude)apps/reference/dist",
+  ":(exclude)apps/reference/.alchemy",
+  ":(exclude,glob)packages/*/node_modules/**",
+  ":(exclude,glob)packages/*/dist/**",
+  ":(exclude)node_modules",
 ];
 
 function unexpectedPaths() {
@@ -101,6 +106,17 @@ function unexpectedPaths() {
     ),
   ].filter((line) => line !== "");
   return [...new Set(lines.map((line) => line.slice(3)))].sort();
+}
+
+/**
+ * Tracked files Git has been told to stop looking at: `git update-index --assume-unchanged` (a
+ * lowercase flag in `ls-files -v`) and `--skip-worktree` (`S`). A change to one shows in no status.
+ */
+function hiddenTrackedFiles() {
+  return gitRaw("ls-files", "-v", "-z")
+    .split("\0")
+    .filter((entry) => entry !== "" && (/^[a-z]/.test(entry) || entry.startsWith("S ")))
+    .map((entry) => `${entry.slice(2)} (hidden from status)`);
 }
 
 function envFilesIn(folder) {
@@ -129,7 +145,7 @@ export function readRelease() {
       "--quiet",
       `refs/remotes/origin/${REFERENCE_RELEASE_BRANCH}^{commit}`,
     ),
-    unexpected: unexpectedPaths(),
+    unexpected: [...unexpectedPaths(), ...hiddenTrackedFiles()],
     envFiles: envFilesIn("apps/reference"),
   };
   return { tag: `v${version}`, head, problems: releaseProblems(state) };

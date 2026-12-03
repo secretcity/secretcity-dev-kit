@@ -167,4 +167,18 @@ describe("probe: the release check sees what the build and the apply would see",
     git("-c", "tag.gpgSign=false", "tag", "--no-sign", "v9.9.9");
     expect(await problemsIn(repo)).not.toEqual([]);
   });
+
+  test("a tracked file hidden with assume-unchanged and then changed is not clean", async () => {
+    const { repo, git } = releaseRepository();
+    git("update-index", "--assume-unchanged", "apps/reference/src/routes/index.tsx");
+    writeFileSync(join(repo, "apps/reference/src/routes/index.tsx"), "export const x = 1;\n");
+    expect((await problemsIn(repo)).join("\n")).toContain("hidden from status");
+  });
+
+  test("a folder named dist inside the site's sources is still seen", async () => {
+    const { repo } = releaseRepository();
+    mkdirSync(join(repo, "apps/reference/src/routes/dist"), { recursive: true });
+    writeFileSync(join(repo, "apps/reference/src/routes/dist/x.tsx"), "export {};\n");
+    expect((await problemsIn(repo)).join("\n")).toContain("apps/reference/src/routes/dist");
+  });
 });

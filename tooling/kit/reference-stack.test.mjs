@@ -81,7 +81,8 @@ describe("what the stack evaluates to", () => {
       "kit.secretcity.dev/x",
       "*.secretcity.dev",
       "secretcity.dev",
-      "a.kit.secretcity.dev",
+      "a.b.kit.secretcity.dev",
+      "board.secretcity.dev",
       "kit.example.test",
     ]) {
       const bad = evaluateReferenceStack({ [REFERENCE_DOMAIN_VARIABLE]: value });
@@ -112,10 +113,14 @@ describe("the domain value", () => {
     expect(readReferenceDomain(undefined)).toBe("");
     expect(readReferenceDomain("  ")).toBe("");
     expect(readReferenceDomain(" kit.secretcity.dev ")).toBe("kit.secretcity.dev");
-    expect(readReferenceDomain("preview.secretcity.dev")).toBe("preview.secretcity.dev");
+    expect(readReferenceDomain("next.kit.secretcity.dev")).toBe("next.kit.secretcity.dev");
     // The apex and anything deeper or elsewhere are refused.
     for (const value of [
       "secretcity.dev",
+      "www.secretcity.dev",
+      "board.secretcity.dev",
+      "preview.secretcity.dev",
+      "a.b.kit.secretcity.dev",
       "a.b.secretcity.dev",
       "kit.secretcity.com",
       "kit.example.dev",
@@ -196,7 +201,7 @@ describe("the stack's source stays public and small", () => {
     expect(Object.values(root).join("\n")).not.toMatch(/apps\/reference|reference-/);
     for (const file of ["reference-site.mjs", "reference-plan.mjs", "reference-release.mjs"]) {
       const source = withoutComments(read(`tooling/kit/${file}`));
-      expect(source, file).not.toMatch(/alchemy\s*["',]|deploy|--yes|--adopt|destroy/i);
+      expect(source, file).not.toMatch(/(?<![.\w])alchemy\s*["',]|deploy|--yes|--adopt|destroy/i);
     }
   });
 });
@@ -233,9 +238,11 @@ describe("the site stays safe to be public", () => {
     const manifest = JSON.parse(read("apps/reference/package.json"));
     const dependencies = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies });
     expect(dependencies).not.toContain("@secretcity/app-worker");
-    expect(
-      dependencies.filter((name) => /zod|workers-types|alchemy|sqlite|d1/i.test(name)),
-    ).toEqual([]);
+    // What the stack file imports is declared, so a copy of the package installs it.
+    for (const name of ["alchemy", "@alchemy.run/cloudflare", "effect", "yaml"]) {
+      expect(dependencies, name).toContain(name);
+    }
+    expect(dependencies.filter((name) => /zod|workers-types|sqlite|d1/i.test(name))).toEqual([]);
   });
 
   test("it has no migrations, Worker folder or secrets file", () => {

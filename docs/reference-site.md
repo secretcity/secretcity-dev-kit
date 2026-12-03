@@ -25,7 +25,7 @@ The site's headers are in `apps/reference/public/_headers`: the app's policy (sa
 
 Workers Builds is not used. The site is built and uploaded by Alchemy, from the machine of the person who applies it, and it is always built from the `release` branch:
 
-1. A release is an annotated tag (`v2.0.0`). After the tag exists, the owner moves the `release` branch to the same commit (see [Releasing a new version](#releasing-a-new-version)). The owner protects the branch so that only they can move it, forward only ([Protect the release branch](#protect-the-release-branch)). Nothing builds the site from `main`.
+1. A release is an annotated tag (`v2.0.0`). After the tag exists, the owner moves the `release` branch to the same commit (see [Releasing a new version](#releasing-a-new-version)). On this personal repository only the owner and collaborators with write access can push to it, and the owner protects the branch so that every move is a fast-forward and the branch cannot be deleted ([Protect the release branch](#protect-the-release-branch)). Nothing builds the site from `main`.
 2. `.github/workflows/reference-release.yml` runs when `release` moves. It uses no Cloudflare credential and applies nothing. It checks that the commit is the one the tag names, builds the site, and prints the offline plan.
 3. The owner then plans and applies from a checkout of `release`, with the guarded commands and `--stack reference`.
 
@@ -84,9 +84,9 @@ Until gap 1 is closed, O5 and O6 below cannot get a plan code for the reference 
 
 The custom domain is declared in the stack and **off by default**. It is turned on by one environment value, `KIT_REFERENCE_DOMAIN`, set for the plan and the apply. Alchemy's custom domain makes the DNS record and the certificate itself when the Worker is applied with the domain on. The kit does not choose or write a DNS record, and the owner does not create one by hand: **the owner's DNS step is the apply with `KIT_REFERENCE_DOMAIN=kit.secretcity.dev`.**
 
-The value must be empty, `kit.secretcity.dev`, or one other label under `secretcity.dev` (lowercase; not the apex `secretcity.dev`; no scheme, path, port or wildcard). Anything else stops the plan before anything is declared. A fork that publishes its own reference site changes the one pattern in `apps/reference/stack-settings.ts`.
+The value must be empty, `kit.secretcity.dev`, or one label under it such as `next.kit.secretcity.dev` (lowercase; every other name under `secretcity.dev`, including the apex, `www.` and `board.`, is refused, and so is anything deeper; no scheme, path, port or wildcard). Anything else stops the plan before anything is declared. A fork that publishes its own reference site changes the one pattern in `apps/reference/stack-settings.ts`.
 
-When the value is empty the stack declares `domain: null`, which tells Alchemy to detach every custom domain; leaving the property out would leave a domain that is already attached in place (Alchemy 2.0.0-beta.85). So an apply without the value takes the site off `kit.secretcity.dev`. Cloudflare keeps the Advanced Certificate it issued for the hostname after the custom domain is removed; delete it in the dashboard (SSL/TLS, Edge Certificates) if you want it gone.
+When the value is empty the stack declares `domain: null`, which tells Alchemy to detach every custom domain; leaving the property out would leave a domain that is already attached in place (Alchemy 2.0.0-beta.85). So an apply without the value takes the site off `kit.secretcity.dev`. The detach happens when Alchemy updates the Worker: a domain attached by hand while the state holds none shows no change in the plan, and is not removed. Cloudflare keeps the Advanced Certificate it issued for the hostname after the custom domain is removed; delete it in the dashboard (SSL/TLS, Edge Certificates) if you want it gone.
 
 Alchemy treats the custom domain as a property of the Worker, so a plan that turns it on or off shows the Worker as an **update**, not a new resource.
 
@@ -110,13 +110,13 @@ Three steps, in this order. None is run by an agent. Step 1 changes the reposito
 
 ### Protect the release branch
 
-Do this once, after the first push of `release` (the branch must exist). It lets only you move the branch, refuses force pushes and deletion, and so makes every move a fast-forward:
+Do this once, after the first push of `release` (the branch must exist). `secretcity/secretcity-dev-kit` belongs to a user account, and GitHub allows push restrictions by user only on organisation repositories, so the request sends `restrictions: null`: anyone with write access (the owner and any collaborator) can still push, force pushes and deletion are refused, and so every move is a fast-forward. It applies to the owner as well (`enforce_admins`):
 
 ```fish
-echo '{"required_status_checks":null,"enforce_admins":true,"required_pull_request_reviews":null,"restrictions":{"users":["secretcity"],"teams":[],"apps":[]},"required_linear_history":true,"allow_force_pushes":false,"allow_deletions":false}' | gh api -X PUT repos/secretcity/secretcity-dev-kit/branches/release/protection --input -
+echo '{"required_status_checks":null,"enforce_admins":true,"required_pull_request_reviews":null,"restrictions":null,"required_linear_history":true,"allow_force_pushes":false,"allow_deletions":false}' | gh api -X PUT repos/secretcity/secretcity-dev-kit/branches/release/protection --input -
 ```
 
-You see a JSON document that starts with the branch's protection URL and contains `"allow_force_pushes":{"enabled":false}` and `"allow_deletions":{"enabled":false}`. Without this, "nothing else writes to `release`" is a habit, not a rule.
+You see a JSON document that starts with the branch's protection URL and contains `"allow_force_pushes":{"enabled":false}`, `"allow_deletions":{"enabled":false}`, `"required_linear_history":{"enabled":true}` and `"enforce_admins":{"url":...,"enabled":true}`, and no `restrictions` key. Without this, "only a fast-forward" is a habit, not a rule. To limit who may push to the owner alone, move the repository to an organisation and add a push restriction there.
 
 ### O5: the production apply (site live on its workers.dev address)
 
