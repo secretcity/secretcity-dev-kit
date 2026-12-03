@@ -256,8 +256,10 @@ export function confinementProblem(transcript) {
   const init = transcript.init;
   if (!init)
     return "CONFINEMENT_UNPROVEN: the run reported no start-up record, so its settings were not seen to apply";
-  if (init.permissionMode !== "dontAsk")
-    return `CONFINEMENT_UNPROVEN: the run's permission mode was ${init.permissionMode}, not dontAsk`;
+  // Claude Code reports `default` when it scrubs subprocess environments; with prompts off, nothing outside the
+  // allowlist runs. Any mode that waves calls through is a broken confinement.
+  if (!["default", "dontAsk"].includes(init.permissionMode))
+    return `CONFINEMENT_UNPROVEN: the run's permission mode was ${init.permissionMode}, not default or dontAsk`;
   if ((init.mcpServers ?? []).length > 0)
     return "CONFINEMENT_UNPROVEN: the run started an MCP server";
   return undefined;

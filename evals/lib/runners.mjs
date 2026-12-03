@@ -145,14 +145,13 @@ export const runners = {
     const targets = linkToolchain(binDir);
     const settingsFile = join(runDir, `${folder}.settings.json`);
     const workdir = realpathSync(dir);
-    writeFileSync(
-      settingsFile,
-      `${JSON.stringify(
-        agentSettings({ workdir, home, tmp, readable: [...toolchainReadable(targets), binDir] }),
-        null,
-        2,
-      )}\n`,
-    );
+    const settings = agentSettings({
+      workdir,
+      home,
+      tmp,
+      readable: [...toolchainReadable(targets), binDir],
+    });
+    writeFileSync(settingsFile, `${JSON.stringify(settings, null, 2)}\n`);
     const env = buildAgentEnv({ home, tmp, binDir });
     const args = [
       "-p",
@@ -169,8 +168,10 @@ export const runners = {
       String(maxTurns),
       "--settings",
       settingsFile,
-      "--permission-mode",
-      "dontAsk",
+      "--permission-prompts",
+      "none",
+      "--allowedTools",
+      ...settings.permissions.allow,
       "--strict-mcp-config",
     ];
     const started = Date.now();
@@ -214,6 +215,15 @@ export const runners = {
       timedOut: stopped === "timeout",
       stoppedBy: stopped || undefined,
       home,
+      // What the agent was given, for the record: names of its environment variables (never values) and the
+      // three that say where it lived.
+      confinement: {
+        home,
+        tmpdir: tmp,
+        path: env.PATH,
+        environmentNames: Object.keys(env).sort(),
+        settings: settingsFile,
+      },
       durationMs: Date.now() - started,
       stderr: err.slice(-2000),
     };

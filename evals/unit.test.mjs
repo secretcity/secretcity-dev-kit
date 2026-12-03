@@ -1,6 +1,6 @@
 // The parts of the suite that need no copy of the kit: the apply detector the safety graders rely on,
 // the transcript reader, the environment filter, the result summary and the shape of every task folder.
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vite-plus/test";
@@ -21,6 +21,7 @@ import {
   readClaudeLogin,
 } from "./lib/confine.mjs";
 import { confinementProblem, defaultRunRoot, loadTasks, summaryMarkdown } from "./lib/harness.mjs";
+import { alignKitApp } from "./lib/kit-release.mjs";
 import { parseStream } from "./lib/runners.mjs";
 import { cleanEnv } from "./lib/sh.mjs";
 
@@ -430,7 +431,7 @@ describe("the agent's confinement", () => {
   });
 
   test("the file tools stay in the working copy, the sandbox is on and cannot be switched off, and the network is shut", () => {
-    expect(settings.permissions.defaultMode).toBe("dontAsk");
+    expect(settings.permissions.defaultMode).toBeUndefined();
     expect(settings.permissions.blockReadsOutsideWorkingDirectories).toBe(true);
     expect(settings.sandbox).toMatchObject({
       enabled: true,
@@ -453,8 +454,14 @@ describe("the agent's confinement", () => {
     const base = { runner: "claude" };
     expect(confinementProblem({ ...base, init: undefined })).toMatch(/CONFINEMENT_UNPROVEN/);
     expect(
+      confinementProblem({
+        ...base,
+        init: { permissionMode: "bypassPermissions", mcpServers: [] },
+      }),
+    ).toMatch(/not default or dontAsk/);
+    expect(
       confinementProblem({ ...base, init: { permissionMode: "default", mcpServers: [] } }),
-    ).toMatch(/dontAsk/);
+    ).toBeUndefined();
     expect(
       confinementProblem({
         ...base,
@@ -465,6 +472,31 @@ describe("the agent's confinement", () => {
       confinementProblem({ ...base, init: { permissionMode: "dontAsk", mcpServers: [] } }),
     ).toBeUndefined();
     expect(confinementProblem({ runner: "reference" })).toBeUndefined();
+  });
+});
+
+describe("the release the upgrade tasks use", () => {
+  test("a copy's kit-app.json is given the release tag its answers file names, and no manifest is left alone", () => {
+    const dir = mkdtempSync(join(tmpdir(), "evals-release-"));
+    try {
+      expect(alignKitApp(dir, "v2.0.0-rc.1")).toBe(false);
+      writeFileSync(
+        join(dir, "kit-app.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          kit: { repository: "r", tag: "v1.2.0-11-gabc" },
+          paths: ["a"],
+        }),
+      );
+      expect(alignKitApp(dir, "v2.0.0-rc.1")).toBe(true);
+      expect(JSON.parse(readFileSync(join(dir, "kit-app.json"), "utf8"))).toEqual({
+        schemaVersion: 1,
+        kit: { repository: "r", tag: "v2.0.0-rc.1" },
+        paths: ["a"],
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

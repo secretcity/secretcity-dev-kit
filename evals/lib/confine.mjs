@@ -147,8 +147,9 @@ export function linkToolchain(binDir, searchPath = process.env.PATH ?? "") {
 export function agentSettings({ workdir, home, tmp, readable = [], owner = realHome() }) {
   return {
     permissions: {
-      // Nothing outside `allow` runs, and nothing asks: a call that would prompt is refused.
-      defaultMode: "dontAsk",
+      // Nothing outside `allow` runs. The run is started with `--permission-prompts none`, so a call that
+      // would prompt is refused instead. (Claude Code ignores a permission mode when it scrubs the
+      // environment of subprocesses, so the mode is left at its default.)
       allow: ["Read(*)", "Edit(*)", "Write(*)", "Glob", "Grep", ...ALLOWED_BASH],
       deny: [
         ...DENIED_EDITS,

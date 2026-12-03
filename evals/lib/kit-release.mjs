@@ -2,7 +2,7 @@
 // `v2.0.0-rc.1` at the commit the copy was made from and `v2.0.0-rc.2` one commit later. Nothing is
 // pushed and nothing is fetched from a remote. Copier needs tags in PEP 440 form: `-rc.N` works,
 // `-rehearsal.1` does not.
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { git, run } from "./sh.mjs";
 
@@ -41,6 +41,21 @@ export function prepareRelease({ root, sha, kitDir, appDir, changes }) {
     .replace(/^_commit:.*$/m, `_commit: ${FIRST_TAG}`)
     .replace(/^_src_path:.*$/m, `_src_path: ${kitDir}`);
   writeFileSync(answersPath, answers);
+  alignKitApp(appDir, FIRST_TAG);
+}
+
+/**
+ * A kit that records its release in `kit-app.json` (the stay-upgradable manifest) must say the same tag as the
+ * answers file, or `kit:upstream-check` fails the untouched copy with a tag mismatch. The suite rewrites the
+ * answers to FIRST_TAG, so it rewrites the manifest's `kit.tag` to match. No manifest, nothing to do.
+ */
+export function alignKitApp(appDir, tag) {
+  const path = join(appDir, "kit-app.json");
+  if (!existsSync(path)) return false;
+  const manifest = JSON.parse(readFileSync(path, "utf8"));
+  manifest.kit = { ...manifest.kit, tag };
+  writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`);
+  return true;
 }
 
 /** The kit-owned edits the newer release makes: a new doc, and a changed line in two kit files. */
