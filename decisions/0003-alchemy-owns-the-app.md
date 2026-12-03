@@ -36,7 +36,7 @@ The app's Alchemy stack (`alchemy.run.ts`) owns, in each stage:
 
 The Worker keeps failing closed: with no verified Access identity, or with `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` empty, every API request is refused. Where the Access application needs the Worker's id and the Worker needs the application's audience, the first apply may leave the Worker closed (503) until the audience is bound; it never leaves it open. A development build of the Worker signs every request in as a local admin, so Alchemy uploads only production builds, to every stage, and a test checks that the built Worker has no local identity.
 
-_Amended 3 Dec 2026: migrations have one applier, Alchemy, locally under `alchemy dev` as well as remotely, as the 2.0 plan (item A2) says. The decision first named a local script for the local database; `alchemy dev` applies the migrations itself, so the script went. Only the migrations bullet above changed._
+_Amended 3 Dec 2026: migrations have one applier, Alchemy, locally under `alchemy dev` as well as remotely. The decision first named a local script for the local database; `alchemy dev` applies the migrations itself, so the script went, and the plan's author accepted the change on 3 Dec 2026. Only the migrations bullet above changed._
 
 ### 2. The state store is created only on purpose
 
