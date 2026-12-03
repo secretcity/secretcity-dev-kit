@@ -33,7 +33,11 @@ describe.skipIf(!inKit)("kit tooling", () => {
 
   test("it refuses without a terminal or inside CI, so an agent cannot run it unattended", () => {
     const app = fresh();
-    const result = run(app, ["--approved-by", "Sam Example"], { interactive: false });
+    const result = run(
+      app,
+      ["--approved-by", "Sam Example", "--reason", "We keep our own notes."],
+      { interactive: false },
+    );
     expect(result.exitCode).toBe(2);
     expect(result.err).toContain(
       "kit:remove-rule: refused. The person runs this command themselves, at a terminal and outside CI.",
@@ -43,11 +47,12 @@ describe.skipIf(!inKit)("kit tooling", () => {
 
   test.each([
     [[], /needs the person's approval/],
-    [["--approved-by", ""], /is empty/],
-    [["--approved-by", "Claude"], /names an agent or a tool/],
-    [["--approved-by", "Sam\nx"], /control or invisible/],
-    [["--approved-by", "Sam", "--approved-by", "Pat"], /given twice/],
-    [["--approved-by", "Sam", "--yes"], /Unknown argument --yes/],
+    [["--approved-by", "Sam"], /needs the person's reason/],
+    [["--approved-by", "", "--reason", "x"], /is empty/],
+    [["--approved-by", "Claude", "--reason", "x"], /names an agent or a tool/],
+    [["--approved-by", "Sam\nx", "--reason", "x"], /control or invisible/],
+    [["--approved-by", "Sam", "--approved-by", "Pat", "--reason", "x"], /given twice/],
+    [["--approved-by", "Sam", "--reason", "x", "--yes"], /Unknown argument --yes/],
     [["--approved-by", "Sam", "--reason", "x\ny"], /control or invisible/],
   ])("it refuses a bad command line: %j", (argv, pattern) => {
     const app = fresh();
@@ -74,7 +79,7 @@ describe.skipIf(!inKit)("kit tooling", () => {
     expect(after.exitCode).toBe(0);
     expect(after.out).toContain("No kit file differs from v1.2.0.");
     // A second run has nothing to remove.
-    const again = run(app, ["--approved-by", "Sam Example"]);
+    const again = run(app, ["--approved-by", "Sam Example", "--reason", "We keep our own notes."]);
     expect(again.exitCode).toBe(1);
   });
 
@@ -83,22 +88,26 @@ describe.skipIf(!inKit)("kit tooling", () => {
     app.write("docs/app/decisions/0007-something.md", "x\n");
     app.git("add", "-A");
     app.git("commit", "-q", "-m", "x");
-    expect(run(app, ["--approved-by", "Sam Example"]).out).toContain("0008-remove-upgrade-rule.md");
+    expect(
+      run(app, ["--approved-by", "Sam Example", "--reason", "We keep our own notes."]).out,
+    ).toContain("0008-remove-upgrade-rule.md");
   });
 
   test("it refuses on an uncommitted change, in a standalone app and on a malformed block", () => {
     const dirty = fresh();
     dirty.write("notes.txt", "x");
-    expect(run(dirty, ["--approved-by", "Sam Example"]).err).toContain(
-      "Commit or stash your changes first",
-    );
+    expect(
+      run(dirty, ["--approved-by", "Sam Example", "--reason", "We keep our own notes."]).err,
+    ).toContain("Commit or stash your changes first");
     const malformed = fresh();
     malformed.write(
       "AGENTS.md",
       malformed.read("AGENTS.md").replace("<!-- kit-rule:stay-upgradable:end -->", ""),
     );
     malformed.git("commit", "-qam", "x");
-    expect(run(malformed, ["--approved-by", "Sam Example"]).err).toContain("malformed");
+    expect(
+      run(malformed, ["--approved-by", "Sam Example", "--reason", "We keep our own notes."]).err,
+    ).toContain("malformed");
   });
 
   test("markdown and front matter in the reason stay text", () => {

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vite-plus/test";
@@ -41,6 +41,11 @@ describe.skipIf(!inKit)("kit tooling", () => {
     put("package.json", `${JSON.stringify({ name: "tiny", version: "1.0.0" })}\n`);
     put("AGENTS.md", "# Tiny\n");
     put("src/a.ts", "export const a = 1;\n");
+    // The committed snapshot names the repository: a folder is the kit only when service.yaml agrees.
+    put(
+      SNAPSHOT_PATH,
+      `${JSON.stringify({ schemaVersion: 1, kit: { repository: "https://github.com/o/tiny.git", version: "1.0.0" }, forgeFiles: {}, files: {} })}\n`,
+    );
     put(".github/ci.yml", "x\n");
     put(".gitlab-ci.yml", "x\n");
     put("notes/node_modules/skip.js", "x\n");
@@ -54,6 +59,7 @@ describe.skipIf(!inKit)("kit tooling", () => {
     const exitCode = runKitFiles({
       root,
       argv,
+      env: {},
       write: (line) => out.push(line),
       warn: (line) => err.push(line),
     });
@@ -138,6 +144,38 @@ describe.skipIf(!inKit)("kit tooling", () => {
       expect(result.err).toBe(
         "kit:files: refused. The snapshot describes the kit an app was copied from; in an app, rewriting it would bless the app's own edits. It changes only with copier update.",
       );
+    });
+
+    test("a folder is the kit only on evidence that deleting the manifest cannot fake", async () => {
+      const root = tinyKit();
+      expect(run(root).exitCode).toBe(0);
+      // GitHub Actions' own repository must be the same one.
+      const other = runKitFiles({
+        root,
+        argv: [],
+        env: { GITHUB_REPOSITORY: "o/other" },
+        write() {},
+        warn() {},
+      });
+      expect(other).toBe(2);
+      const same = runKitFiles({
+        root,
+        argv: [],
+        env: { GITHUB_REPOSITORY: "o/tiny" },
+        write() {},
+        warn() {},
+      });
+      expect(same).toBe(0);
+      // service.yaml naming another repository than the snapshot: an app that lost its manifest.
+      writeFileSync(join(root, "service.yaml"), "id: tiny\nrepository: o/an-app\nforge: github\n");
+      const result = run(root);
+      expect(result.exitCode).toBe(2);
+      expect(result.err).toContain("repository equals the committed snapshot's kit.repository");
+      expect((await check({ root })).exitCode).toBe(1);
+      // No snapshot at all is no evidence either.
+      writeFileSync(join(root, "service.yaml"), "id: tiny\nrepository: o/tiny\nforge: github\n");
+      rmSync(join(root, SNAPSHOT_PATH));
+      expect(run(root).exitCode).toBe(2);
     });
 
     test("an unknown argument exits 2", () => {
@@ -300,16 +338,76 @@ describe.skipIf(!inKit)("kit tooling", () => {
     expect(snapshotFreshness(kitRoot)).toEqual({ stale: false, differences: 0 });
   });
 
-  test("every file in the app's generated list is held by a ready step", () => {
-    const ready = JSON.parse(readFileSync(join(kitRoot, "package.json"), "utf8")).scripts.ready;
-    for (const step of [
-      "tokens:check",
-      "brand:check",
-      "frame:check",
-      "create-app:check-template",
-      "kit:upstream-check",
-    ]) {
-      expect(ready).toContain(step);
-    }
+  describe("every file in the app's generated list is held by a step of ready", () => {
+    // Each step is the command `ready` runs, run in a copy of the kit's files laid out as an app.
+    const steps = {
+      "tokens:check": ["tooling/design-system/generate-tokens.mjs", "--check"],
+      "brand:check": ["tooling/brand/generate-brand.mjs", "--check"],
+      "frame:check": ["tooling/kit/sync-frame-settings.mjs", "--check"],
+      "create-app:check-template": ["tooling/kit/sync-create-app-template.mjs", "--check"],
+    };
+    const runStep = (app, step) => {
+      try {
+        execFileSync("node", steps[step], { cwd: app.root, stdio: "pipe" });
+        return 0;
+      } catch (error) {
+        return error.status ?? 1;
+      }
+    };
+    // What `kit:init` does after it gives the app its own repository: the template follows service.yaml.
+    const freshApp = () => {
+      const app = makeApp();
+      folders.push(app.root);
+      for (const folder of ["tooling/kit", "tooling/design-system", "tooling/brand"]) {
+        symlinkSync(join(kitRoot, folder, "node_modules"), join(app.root, folder, "node_modules"));
+      }
+      execFileSync("node", ["tooling/kit/sync-create-app-template.mjs"], {
+        cwd: app.root,
+        stdio: "pipe",
+      });
+      return app;
+    };
+    const cases = [
+      ["packages/ui/src/tokens.css", "tokens:check"],
+      ["packages/ui/src/tailwind-theme.css", "tokens:check"],
+      ["packages/ui/src/color-tokens.ts", "tokens:check"],
+      ["apps/web/src/brand.ts", "brand:check"],
+      ["apps/web/public/site.webmanifest", "brand:check"],
+      ["apps/web/src/frame-settings.ts", "frame:check"],
+      ["apps/web/src/assistant-setting.ts", "frame:check"],
+      ["packages/create-app/template/app/src/brand.ts", "create-app:check-template"],
+      ["apps/web/public/_headers", "kit:upstream-check"],
+    ];
+
+    test("the steps pass on an untouched copy", async () => {
+      const app = freshApp();
+      for (const step of Object.keys(steps)) expect(runStep(app, step), step).toBe(0);
+      expect((await check(app)).exitCode).toBe(0);
+    });
+
+    test.each(cases)("an edit to %s fails %s", async (file, step) => {
+      const app = freshApp();
+      app.write(file, `${app.read(file)}\n# edited\n`);
+      const exitCode =
+        step === "kit:upstream-check" ? (await check(app)).exitCode : runStep(app, step);
+      expect(exitCode).not.toBe(0);
+    });
+
+    test("every entry of the generated list is covered above, held by the snapshot, or the template's folder", () => {
+      const ready = JSON.parse(readFileSync(join(kitRoot, "package.json"), "utf8")).scripts.ready;
+      for (const step of [...Object.keys(steps), "kit:upstream-check"]) {
+        expect(ready).toContain(step);
+      }
+    });
+
+    test("a weakened _headers fails the check and says what to do", async () => {
+      const app = makeApp();
+      folders.push(app.root);
+      const path = "apps/web/public/_headers";
+      app.write(path, app.read(path).replace("connect-src 'self'", "connect-src *"));
+      const result = await check(app);
+      expect(result.exitCode).toBe(1);
+      expect(result.err).toContain("future kit option, not an edit");
+    });
   });
 });

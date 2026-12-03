@@ -5,6 +5,7 @@ import {
   DEFAULT_PATHS,
   DEFAULT_VALUES,
   detectKitMode,
+  isKitRepository,
   parseKitApp,
   parseRuleBlock,
   RULE_BEGIN,
@@ -116,6 +117,14 @@ describe("kit-app.json", () => {
     "apps/web/src/routes/profile.tsx",
     "apps/web/src/routes/admin.users.tsx",
     "apps/web/src/routes/admin.",
+    "apps/web/src/routes/profile.lazy.tsx",
+    "apps/web/src/routes/profile/index.tsx",
+    "apps/web/src/routes/__root.lazy.tsx",
+    "apps/WEB/",
+    "apps/Reference/x.ts",
+    "packages/ui/themes/Secretcity/",
+    "kit-app.json",
+    "tooling/kit/kit-files.json",
     "migrations/0001_users_and_app_settings.sql",
     "migrations/9003_baseline_assistant_panel.sql",
     "migrations/9100_app.sql",
@@ -271,7 +280,11 @@ describe("kit-app.json", () => {
 });
 
 describe("detectKitMode", () => {
-  const mode = (...files: string[]) => detectKitMode((path) => files.includes(path));
+  const evidence = {
+    serviceRepository: "secretcity/secretcity-dev-kit",
+    snapshotRepository: "https://github.com/secretcity/secretcity-dev-kit.git",
+  };
+  const mode = (...files: string[]) => detectKitMode((path) => files.includes(path), evidence);
   test("picks conflict, overlay, app, kit, missing and none", () => {
     expect(mode("kit-overlay.json", "kit-app.json")).toBe("conflict");
     expect(mode("kit-overlay.json")).toBe("overlay");
@@ -281,6 +294,33 @@ describe("detectKitMode", () => {
     expect(mode(".copier-answers.yml")).toBe("app-missing-manifest");
     expect(mode("tooling/kit/kit-files.json")).toBe("app-missing-manifest");
     expect(mode("package.json")).toBe("none");
+  });
+
+  test("the kit and an overlay need the repository's own evidence; deleting the manifest cannot fake it", () => {
+    const files =
+      (...names: string[]) =>
+      (path: string) =>
+        names.includes(path);
+    const app = { ...evidence, serviceRepository: "example/their-app" };
+    expect(detectKitMode(files("copier.yml"), app)).toBe("app-missing-manifest");
+    expect(detectKitMode(files("kit-overlay.json"), app)).toBe("app-missing-manifest");
+    expect(detectKitMode(files("copier.yml"))).toBe("app-missing-manifest");
+    expect(detectKitMode(files("copier.yml"), { ...evidence, snapshotRepository: undefined })).toBe(
+      "app-missing-manifest",
+    );
+    // In GitHub Actions the repository running the check must be the same one.
+    expect(
+      detectKitMode(files("copier.yml"), {
+        ...evidence,
+        githubRepository: "secretcity/secretcity-dev-kit",
+      }),
+    ).toBe("kit");
+    expect(
+      detectKitMode(files("copier.yml"), { ...evidence, githubRepository: "example/their-app" }),
+    ).toBe("app-missing-manifest");
+    expect(
+      isKitRepository({ ...evidence, serviceRepository: "SecretCity/Secretcity-Dev-Kit" }),
+    ).toBe(true);
   });
 });
 
@@ -387,11 +427,25 @@ describe("free text and the detach record", () => {
     ["approved-by", "Copilot"],
     ["approved-by", "the assistant"],
     ["approved-by", "AGENT"],
+    // Lookalikes, widths, run-together names and model names (a speed bump; the named record is the control)
+    ["approved-by", "\u0421laude"],
+    ["approved-by", "\uff23\uff4c\uff41\uff55\uff44\uff45"],
+    ["approved-by", "ClaudeCode"],
+    ["approved-by", "GPT4o"],
+    ["approved-by", "gpt-5"],
+    ["approved-by", "Gemini Pro"],
+    ["approved-by", "DeepSeek"],
+    ["approved-by", "Qwen3"],
+    ["approved-by", "Grok"],
+    ["approved-by", "Llama 3"],
+    ["approved-by", "Mistral"],
+    ["approved-by", "Sam Claude"],
   ] as const)("%s %j is refused", (field, value) => {
     expect(checkFreeText(value, field).length).toBeGreaterThan(0);
   });
 
   test("a name and a reason pass", () => {
+    expect(checkFreeText("Samantha Cloud", "approved-by")).toEqual([]);
     expect(checkFreeText("Sam Example", "approved-by")).toEqual([]);
     expect(checkFreeText("We want to own the Worker.", "reason")).toEqual([]);
   });

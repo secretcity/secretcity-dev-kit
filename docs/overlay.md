@@ -26,12 +26,12 @@ Some copies of the kit are kits themselves: a team's kit with its own theme, cod
 }
 ```
 
-| Field       | Holds                                                                                                                               |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `core`      | The kit release the overlay is built on, and the remote it comes from. Update `tag` when a new release is merged                    |
-| `paths`     | The files and folders the overlay owns, as paths from the root; a folder ends in `/`                                                |
-| `values`    | Kit files in which the overlay may set the listed keys (dotted paths). Any other difference in those files fails                    |
-| `forbidden` | Text that must never reach the kit: internal hostnames, address domains, team names. `--outgoing` refuses a commit that carries any |
+| Field       | Holds                                                                                                                                                                                                                             |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core`      | The kit release the overlay is built on, and the remote it comes from. `tag` is a release tag (`v1.2.0`), never `HEAD` or a branch. Update it when a new release is merged                                                        |
+| `paths`     | The files and folders the overlay owns, as paths from the root; a folder ends in `/`. Limited like an app's (`upgrades.md`), plus `AGENTS.overlay.md` and `CHANGELOG.overlay.md`; never a kit file, the manifests or the snapshot |
+| `values`    | Kit files in which the overlay may set the listed keys (dotted paths). Any other difference in those files fails                                                                                                                  |
+| `forbidden` | Text that must never reach the kit: internal hostnames, address domains, team names. `--outgoing` refuses a commit that carries any                                                                                               |
 
 `vp run kit:overlay-check` (the same command as `vp run kit:upstream-check`, which every app runs too; [`upgrades.md`](upgrades.md)), part of `vp run ready`, compares the working tree with `core.tag` and fails on any kit file the overlay changed. The outputs the generators write from the theme, brand and frame settings are allowed to differ (`GENERATED` in `tooling/kit/check-overlay.mjs`), and `vp run ready` already holds each to its source. Entries in `paths` follow the same grammar as an app's: an entry ending in `/` is a folder, and any other entry names one file exactly. The check also holds `tooling/kit/kit-files.json`, the kit's description of its own files, current (`vp run kit:files` rewrites it). In the kit, with no `kit-overlay.json`, the check passes with nothing to do. Copier leaves `kit-overlay.json` out of the apps an overlay makes.
 

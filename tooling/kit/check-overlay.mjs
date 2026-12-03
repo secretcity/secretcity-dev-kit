@@ -17,7 +17,7 @@
 //     "forbidden": ["git.example.internal", "@example.com"]        text that must never reach the kit
 //   }
 import { fileURLToPath } from "node:url";
-import { checkPathGrammar, coveredBy } from "@secretcity/baseline-check/upgradability";
+import { checkPathEntry, coveredBy, RELEASE_TAG } from "@secretcity/baseline-check/upgradability";
 import { parseDocument } from "yaml";
 
 /**
@@ -39,7 +39,9 @@ export const GENERATED = [
   "apps/web/public/icon-",
   "apps/web/public/apple-touch-icon.png",
   "apps/web/public/site.webmanifest",
-  "packages/create-app/template/",
+  // Only the folder the sync writes (template/app, whose every file `create-app:check-template` holds);
+  // template/service is the kit's, held by hash.
+  "packages/create-app/template/app/",
   // The kit's description of its own files: rewritten by `vp run kit:files`, which ready holds current.
   "tooling/kit/kit-files.json",
 ];
@@ -66,19 +68,33 @@ const startsWithAny = (path, prefixes) => prefixes.some((prefix) => path.startsW
 /** True when the path is one of the entries, or inside one that is a folder (ends in `/`). */
 const ownedBy = (path, entries) => entries.some((entry) => coveredBy(path, entry));
 
+/**
+ * The problems with an overlay's `paths`: the same limits as an app's (the places the kit ships as
+ * ownable, never a reserved route or migration, never `kit-app.json`, `kit-overlay.json` or the
+ * snapshot), plus the two notes an overlay adds at its root. `kitFiles` are the kit release's files.
+ */
+export function overlayPathProblems(paths, kitFiles = []) {
+  const problems = [];
+  for (const path of paths) {
+    if (path.startsWith("/") || path.includes("..")) problems.push(`path ${path} must be relative`);
+    else problems.push(...checkPathEntry(path, kitFiles, { overlay: true }));
+  }
+  return problems;
+}
+
 /** Validates kit-overlay.json and returns it with defaults. Throws on a malformed manifest. */
-export function parseOverlay(text) {
+export function parseOverlay(text, { kitFiles = [] } = {}) {
   const overlay = JSON.parse(text);
   const problems = [];
-  if (typeof overlay?.core?.tag !== "string" || overlay.core.tag === "") {
-    problems.push("core.tag must name the kit release tag the copy is built on");
+  if (typeof overlay?.core?.tag !== "string" || !RELEASE_TAG.test(overlay.core.tag)) {
+    problems.push(
+      "core.tag must be the kit release tag the copy is built on, such as v1.2.0 (never HEAD or a branch)",
+    );
   }
   if (!Array.isArray(overlay?.paths) || !overlay.paths.every((path) => typeof path === "string")) {
     problems.push("paths must be a list of the files and folders the copy owns");
-  }
-  for (const path of overlay?.paths ?? []) {
-    if (path.startsWith("/") || path.includes("..")) problems.push(`path ${path} must be relative`);
-    else problems.push(...checkPathGrammar(path));
+  } else {
+    problems.push(...overlayPathProblems(overlay.paths, kitFiles));
   }
   const values = overlay?.values ?? {};
   if (typeof values !== "object" || Array.isArray(values)) {
