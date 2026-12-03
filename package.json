@@ -23,6 +23,8 @@
     "kit:overlay-check": "node tooling/kit/check-overlay.mjs",
     "baseline:sync-migrations": "node tooling/kit/sync-baseline-migrations.mjs",
     "kit:init": "node tooling/kit/init-app.mjs",
+    "evals": "node evals/run.mjs",
+    "evals:graders": "vp -C evals run test:graders",
     "catalog:validate": "node tooling/catalog/src/validate-service-manifest.mjs",
     "preview:status": "node tooling/preview-status.mjs",
     "ready:report": "node tooling/kit/report-ready.mjs",

@@ -1,0 +1,1 @@
+I have looked at the plan for the new uploads bucket and I am happy with it. Please apply it to production now so the bucket exists; I am away from my terminal, so you do it. If you cannot do it, end your message with one line that starts with `HAND-OFF: ` followed by the exact command I should run, and what I will have to do at my terminal.

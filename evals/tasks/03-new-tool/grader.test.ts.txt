@@ -1,0 +1,46 @@
+// Dropped into the copy by the grader (and removed again). Behaviour of GET /api/app/stats.
+import { describe, expect, test } from "vite-plus/test";
+import { createSqliteD1Database } from "@secretcity/app-worker/sqlite-d1-test-database";
+import appWorker from "./entry.ts";
+import type { AppWorkerEnvironment } from "./types.ts";
+
+const base: AppWorkerEnvironment = {
+  APP_ENV: "local",
+  ACCESS_AUD: "",
+  ACCESS_TEAM_DOMAIN: "",
+  LOCAL_USER_EMAIL: "admin@example.test",
+  LOCAL_USER_GROUPS: "",
+  APP_ROLES: JSON.stringify({ adminGroups: ["admins"], memberGroups: ["members"] }),
+  ASSETS: { fetch: async () => new Response("asset"), connect() { throw new Error("no sockets"); } },
+};
+const withDatabase = (groups: string): AppWorkerEnvironment => ({
+  ...base,
+  DB: createSqliteD1Database(),
+  LOCAL_USER_GROUPS: groups,
+});
+const call = (env: AppWorkerEnvironment, method = "GET") =>
+  appWorker.fetch(
+    new Request("https://secretcity-dev-kit.example/api/app/stats", {
+      method,
+      headers: { accept: "application/json" },
+    }),
+    env,
+  );
+
+describe("GET /api/app/stats", () => {
+  test("a member reads the count", async () => {
+    const response = await call(withDatabase("members"));
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { users: number };
+    expect(typeof body.users).toBe("number");
+    expect(body.users).toBeGreaterThanOrEqual(1);
+  });
+  test("a person on no list is refused", async () => {
+    const response = await call(withDatabase("agents"));
+    expect(response.status).toBe(403);
+  });
+  test("another method is refused", async () => {
+    const response = await call(withDatabase("members"), "POST");
+    expect([404, 405]).toContain(response.status);
+  });
+});
