@@ -39,7 +39,7 @@ describe.skipIf(!inKit)("kit tooling", () => {
       const result = await check(app);
       expect(result.exitCode).toBe(0);
       expect(result.out).toMatch(
-        /^kit:upstream-check: no kit file differs from v1\.2\.0: 11 owned path\(s\), values in service\.yaml, package\.json/,
+        /^kit:upstream-check: no kit file differs from v1\.2\.0: 12 owned path\(s\), values in service\.yaml, package\.json/,
       );
       expect((await report(app)).state).toBe("tracked");
     });

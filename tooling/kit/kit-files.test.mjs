@@ -223,7 +223,7 @@ describe.skipIf(!inKit)("kit tooling", () => {
       const text = kitAppText(
         defaultKitApp({ repository: "https://github.com/o/r.git", tag: "v2.0.0" }),
       );
-      expect(JSON.parse(text).paths).toHaveLength(11);
+      expect(JSON.parse(text).paths).toHaveLength(12);
       expect(text).toContain('"package.json": ["name", "version"]');
       expect(text.endsWith("}\n")).toBe(true);
     });
