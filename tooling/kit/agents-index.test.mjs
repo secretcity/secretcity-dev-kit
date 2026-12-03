@@ -128,7 +128,8 @@ describe("the docs and skills index", () => {
     const result = run(folder, []);
     expect(result.exitCode).toBe(1);
     expect(result.err).toContain(`the limit is ${MAX_AGENTS_BYTES}`);
-    expect(result.err).toContain("To trim");
+    expect(result.err).toContain("docs/app");
+    expect(result.err).toContain("summar");
     expect(readFileSync(join(folder, "AGENTS.md"), "utf8")).toBe(before);
   });
 

@@ -1,6 +1,6 @@
 # Delivery: state, config, previews and promotion
 
-<!-- summary: How a change is built, previewed and promoted -->
+<!-- summary: Build, preview and promote a change -->
 
 Part of the [baseline](baseline.md) (rules `BL-7xx`). One pathway for every app and service on one Cloudflare account: a change is built, previewed, verified by an agent and by a person on its Preview, and promoted to production only when a person approves its pull request. Nothing reaches production any other way.
 

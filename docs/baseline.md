@@ -1,6 +1,6 @@
 # The secretcity baseline (1.2.0)
 
-<!-- summary: The contract every app keeps, rule by rule -->
+<!-- summary: The contract every app keeps -->
 
 The baseline is the contract every secretcity.dev app keeps: signed in by Access, given its roles by the sign-in lists in `service.yaml`, built and delivered the same way, and dressed in the secretcity.dev design system. This repository (`secretcity/secretcity-dev-kit`) is the only source of truth for it. Apps take it by release tag; nothing in an app may redefine what the baseline defines.
 

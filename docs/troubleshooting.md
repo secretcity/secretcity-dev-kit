@@ -1,6 +1,6 @@
 # Troubleshooting, costs and upgrades
 
-<!-- summary: Symptoms, what they mean, costs and upgrades -->
+<!-- summary: Symptoms, costs and upgrades -->
 
 Start with the symptom. Each entry says what it means and the one thing to do. The deploy itself is described in [first deploy](first-deploy.md) and the state store in [state](state.md).
 

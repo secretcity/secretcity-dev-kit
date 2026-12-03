@@ -1,6 +1,6 @@
 # Architecture
 
-<!-- summary: How an app is put together and who owns each part -->
+<!-- summary: How an app fits together; who owns what -->
 
 How an app built from the kit is put together, who owns each part, and the decisions behind it. Decision records are in [`../decisions`](../decisions).
 

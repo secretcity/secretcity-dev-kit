@@ -16,7 +16,7 @@ export const AGENTS_PATH = "AGENTS.md";
 export const LLMS_PATH = "llms.txt";
 export const MAX_AGENTS_BYTES = 8192;
 /** The longest summary AGENTS.md shows. Longer first sentences are cut at a natural break. */
-export const MAX_SUMMARY_CHARACTERS = 46;
+export const MAX_SUMMARY_CHARACTERS = 40;
 export const BEGIN_MARKER =
   "<!-- agents-index:begin (written by `vp run agents:generate`; do not edit by hand) -->";
 export const END_MARKER = "<!-- agents-index:end -->";
@@ -294,7 +294,7 @@ function sizeMessage(entries, agents, bytes) {
   return [
     `${AGENTS_PATH} would be ${bytes} bytes; the limit is ${MAX_AGENTS_BYTES}, so agents can read it whole.`,
     `The generated index is ${indexBytes} bytes (${entries.skills.length} skills, ${entries.docs.length} docs); the hand-written text around it is ${bytes - indexBytes} bytes.`,
-    "To trim: shorten the hand-written text outside the markers, or merge or drop a doc or skill. The longest index entries:",
+    "To fit: shorten summaries (a `<!-- summary: ... -->` line under a doc\'s title; a skill\'s summary is the first sentence of its description), and move long prose out of AGENTS.md into a doc under docs/app, which the index lists in one line. In the kit itself, also shorten the hand-written text outside the markers. The longest index entries:",
     longest,
   ].join("\n");
 }

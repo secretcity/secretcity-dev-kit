@@ -44,34 +44,35 @@ Load the matching skill first; each has a done-check.
 
 - [`add-page`](skills/add-page/SKILL.md): Adds a UI page or component to a web app
 - [`add-resource`](skills/add-resource/SKILL.md): Adds a D1 database or table, R2 bucket
-- [`align-app`](skills/align-app/SKILL.md): Brings an existing app or Worker onto a…
+- [`align-app`](skills/align-app/SKILL.md): Brings an existing app or Worker onto…
 - [`assistant-panel`](skills/assistant-panel/SKILL.md): Connects an assistant to a kit app's…
-- [`deploy`](skills/deploy/SKILL.md): Prepares and hands over a deploy of the…
+- [`deploy`](skills/deploy/SKILL.md): Prepares and hands over a deploy of…
 - [`design-system-theme`](skills/design-system-theme/SKILL.md): Changes the kit's look at its source
-- [`kumo-packaging`](skills/kumo-packaging/SKILL.md): How the kit's @secretcity/ui package wraps…
-- [`manage-state-and-config`](skills/manage-state-and-config/SKILL.md): Handles where an app's state and…
+- [`kumo-packaging`](skills/kumo-packaging/SKILL.md): How the kit's @secretcity/ui package…
+- [`manage-state-and-config`](skills/manage-state-and-config/SKILL.md): Handles where an app's state
 - [`new-app`](skills/new-app/SKILL.md): Starts a new web app from the…
-- [`new-service`](skills/new-service/SKILL.md): Creates a headless Worker such as an ingest…
+- [`new-service`](skills/new-service/SKILL.md): Creates a headless Worker such as an…
 - [`release-baseline`](skills/release-baseline/SKILL.md): Cuts a baseline release of the…
 - [`ship-change`](skills/ship-change/SKILL.md): Takes a finished change from a branch
-- [`ui-guidelines`](skills/ui-guidelines/SKILL.md): The rules every screen in a kit app follows
+- [`ui-guidelines`](skills/ui-guidelines/SKILL.md): The rules every screen in a kit app…
 - [`use-pattern-pages`](skills/use-pattern-pages/SKILL.md): Finds the kit's pattern page nearest
 - [`verify-preview`](skills/verify-preview/SKILL.md): Verifies a Worker Preview before review
 
 ## Docs
 
-- [Architecture](docs/architecture.md): How an app is put together and who owns each…
-- [The assistant panel](docs/assistant.md): The bolt-on assistant panel and how
-- [The secretcity baseline](docs/baseline.md): The contract every app keeps, rule by rule
-- [Delivery: state, config, previews and promotion](docs/delivery.md): How a change is built, previewed and promoted
-- [Design system](docs/design-system.md): Colour, type, spacing and the tokens behind…
-- [First deploy](docs/first-deploy.md): Stand up the app on your own Cloudflare…
-- [How changes are made](docs/how-we-work.md): How changes reach the kit: branches, checks
-- [Kumo integration](docs/kumo.md): How the kit wraps Cloudflare's Kumo components
-- [A copy of the kit with its own overlay](docs/overlay.md): A team's own kit: a copy that only adds files
-- [State](docs/state.md): Where Alchemy records what it made
-- [Troubleshooting, costs and upgrades](docs/troubleshooting.md): Symptoms, what they mean, costs and upgrades
-- [Keeping an app upgradable](docs/upgrades.md): What an app owns, and the extension points
+- [Architecture](docs/architecture.md): How an app fits together; who owns what
+- [The assistant panel](docs/assistant.md): The assistant panel and its setup
+- [The secretcity baseline](docs/baseline.md): The contract every app keeps
+- [Delivery: state, config, previews and promotion](docs/delivery.md): Build, preview and promote a change
+- [Design system](docs/design-system.md): Colour, type, spacing and tokens
+- [First deploy](docs/first-deploy.md): Stand the app up on your Cloudflare
+- [How changes are made](docs/how-we-work.md): How changes reach the kit
+- [Kumo integration](docs/kumo.md): How the kit wraps Kumo components
+- [A copy of the kit with its own overlay](docs/overlay.md): A team's own kit that only adds files
+- [State](docs/state.md): Where Alchemy keeps state, and backups
+- [Troubleshooting, costs and upgrades](docs/troubleshooting.md): Symptoms, costs and upgrades
+- [Keeping an app upgradable](docs/upgrades.md): What an app owns; extension points
+- [Vite+, the toolchain](docs/vite-plus.md): The vp commands and scripts
 
 <!-- agents-index:end -->
 
@@ -86,18 +87,6 @@ Regenerate these; edits to the outputs are overwritten and `vp run ready` fails 
 | Worker bindings or vars       | `apps/web/cloudflare.config.ts`                | `vp run cf:types`        |
 | Docs and skills index         | `docs/*.md`, `skills/*/SKILL.md`               | `vp run agents:generate` |
 
-# Using Vite+, the Unified Toolchain for the Web
+## Toolchain
 
-This project uses Vite+, a unified toolchain built on Vite, Rolldown, Vitest, tsdown, Oxlint, Oxfmt and Vite Task, run through the global `vp` CLI. Vite+ is distinct from Vite: `vp dev` and `vp build` invoke Vite. Run `vp help` for the commands, and `vp check` and `vp test` to format, lint, type check and test.
-
-Docs are local at `node_modules/vite-plus/docs` or online at https://viteplus.dev/guide/.
-
-## Built-in Commands vs Scripts
-
-`vp <name>` runs a built-in command; `vp run <name>` runs a `package.json` script or `vite.config.ts` task. Scripts cannot overwrite built-ins, so `vp dev` and `vp run dev` may differ: run `vp run <name>` when the project defines that script or task.
-
-## Running Scripts
-
-Run TypeScript and JavaScript files with `vpx <file>`, for example `vpx ./scripts/seed.ts --dry-run`. It handles enums, decorators, JSX, and tsconfig `paths`, so do not add `tsx` or `ts-node` to run scripts. `vpx --watch <file>` reruns the file when a file it uses changes, in place of `tsx watch`. `vp node <file>` runs plain Node.js.
-
-<!--VITE PLUS END-->
+This project uses Vite+: the global `vp` CLI runs install, check, test and build. `vp check` and `vp test` format, lint, type check and test; `vp run <name>` runs a script or task. The rest is in [`docs/vite-plus.md`](docs/vite-plus.md).

@@ -11,18 +11,19 @@ Start with AGENTS.md: it holds the rules and indexes every doc and skill below.
 
 ## Docs
 
-- [Architecture](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/architecture.md): How an app is put together and who owns each part
-- [The assistant panel](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/assistant.md): The bolt-on assistant panel and how to connect it
-- [The secretcity baseline](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/baseline.md): The contract every app keeps, rule by rule
-- [Delivery: state, config, previews and promotion](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/delivery.md): How a change is built, previewed and promoted
-- [Design system](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/design-system.md): Colour, type, spacing and the tokens behind them
-- [First deploy](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/first-deploy.md): Stand up the app on your own Cloudflare account
-- [How changes are made](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/how-we-work.md): How changes reach the kit: branches, checks, review
-- [Kumo integration](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/kumo.md): How the kit wraps Cloudflare's Kumo components
-- [A copy of the kit with its own overlay](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/overlay.md): A team's own kit: a copy that only adds files
-- [State](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/state.md): Where Alchemy records what it made, and its backup
-- [Troubleshooting, costs and upgrades](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/troubleshooting.md): Symptoms, what they mean, costs and upgrades
-- [Keeping an app upgradable](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/upgrades.md): What an app owns, and the extension points
+- [Architecture](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/architecture.md): How an app fits together; who owns what
+- [The assistant panel](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/assistant.md): The assistant panel and its setup
+- [The secretcity baseline](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/baseline.md): The contract every app keeps
+- [Delivery: state, config, previews and promotion](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/delivery.md): Build, preview and promote a change
+- [Design system](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/design-system.md): Colour, type, spacing and tokens
+- [First deploy](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/first-deploy.md): Stand the app up on your Cloudflare
+- [How changes are made](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/how-we-work.md): How changes reach the kit
+- [Kumo integration](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/kumo.md): How the kit wraps Kumo components
+- [A copy of the kit with its own overlay](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/overlay.md): A team's own kit that only adds files
+- [State](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/state.md): Where Alchemy keeps state, and backups
+- [Troubleshooting, costs and upgrades](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/troubleshooting.md): Symptoms, costs and upgrades
+- [Keeping an app upgradable](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/upgrades.md): What an app owns; extension points
+- [Vite+, the toolchain](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/vite-plus.md): The vp commands and scripts
 
 ## Skills
 
