@@ -109,6 +109,7 @@ Page: https://kit.secretcity.dev/patterns/services/service-a. Source: https://gi
 Use it for any input. Labels sit above fields, you validate on submit, and each message appears under its field.
 
 ```tsx
+import type { FormEvent } from "react";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Input } from "@cloudflare/kumo/components/input";
 
@@ -156,14 +157,15 @@ Page: https://kit.secretcity.dev/components. Source: https://github.com/secretci
 
 ## 6. Empty, error and warning states
 
-Use `EmptyState` wherever a list or page can be empty, and `Callout` or `PostureBanner` where something went wrong. Say what is missing and what to do about it.
+Use `EmptyState` wherever a list or page can be empty, and `Callout` or `PostureBanner` where something went wrong. Say what is missing and what to do about it. A view spends the theme red once: the critical callout below is that one use, so the action beside it is the solid ink `primary` button, not `BrandButton`.
 
 ```tsx
-import { BrandButton, Callout, EmptyState } from "@secretcity/ui";
+import { Button } from "@cloudflare/kumo/components/button";
+import { Callout, EmptyState } from "@secretcity/ui";
 import { Plus } from "@phosphor-icons/react";
 
 <EmptyState title="No invoices yet" description="Add the first invoice to start the list."
-  action={<BrandButton><Plus aria-hidden size={16} />Add invoice</BrandButton>} />
+  action={<Button variant="primary" icon={<Plus aria-hidden />}>Add invoice</Button>} />
 <Callout kind="critical" title="The invoice could not be saved">
   The server did not answer. Try again, and tell an admin if it keeps failing.
 </Callout>
@@ -197,13 +199,19 @@ Page: https://kit.secretcity.dev/kumo/navigation. Source: https://github.com/sec
 
 ## 8. Navigation entry in the shell
 
-Use it to give a page a place in the left rail. Add a group or item to `primaryNavigation` in `apps/web/src/lib/navigation.ts`; pages that belong under a section go in that section's sub-navigation instead.
+Use it to give a page a place in the left rail. Add an item to the Workspace group (or a new group) of `primaryNavigation` in `apps/web/src/lib/navigation.ts`; pages that belong under a section go in that section's sub-navigation instead.
 
 ```ts
-import { ChartLineUp } from "@phosphor-icons/react";
+import { ChartLineUp, House } from "@phosphor-icons/react";
 
 export const primaryNavigation: readonly PrimaryNavGroup[] = [
-  { label: "Workspace", items: [{ href: "/reports", label: "Reports", icon: ChartLineUp }] },
+  {
+    label: "Workspace",
+    items: [
+      { href: "/", label: "Home", icon: House },
+      { href: "/reports", label: "Reports", icon: ChartLineUp },
+    ],
+  },
   // ...the Administration group stays as it is
 ];
 ```
