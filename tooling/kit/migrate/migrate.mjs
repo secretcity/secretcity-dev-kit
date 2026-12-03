@@ -413,6 +413,25 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
     }
   }
 
+  // The app's own files in folders 2.0 gives to the kit (`pages/`, `lib/`, `components/`): they stay where they
+  // are, and `kit:upstream-check` fails on them until they move to a folder the app owns.
+  const outside = [...walk(app, SRC), ...walk(app, "apps/web/worker")]
+    .filter(
+      (file) =>
+        !releaseFiles.has(file) &&
+        !demoSet.has(file) &&
+        !file.startsWith(`${SRC}/routes/`) &&
+        !file.startsWith(`${SRC}/app/`) &&
+        !file.startsWith("apps/web/worker/app/") &&
+        !GENERATED_OUTPUTS.includes(file),
+    )
+    .sort((a, b) => a.localeCompare(b));
+  if (outside.length > 0) {
+    notes.push(
+      `These files are yours but sit in folders 2.0 gives to the kit: ${outside.join(", ")}. The update leaves them alone, and \`vp run kit:upstream-check\` fails on them until you move each one to \`apps/web/src/app/\` (or a route to \`apps/web/src/routes/\`, a Worker file to \`apps/web/worker/app/\`) and fix its imports.`,
+    );
+  }
+
   // 3. The bindings the app added to cloudflare.config.ts.
   const currentConfig = readApp(CONFIG_PATH);
   const releaseConfig = release(CONFIG_PATH);

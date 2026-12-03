@@ -325,6 +325,8 @@ describe("before the update", () => {
     expect(existsSync(join(app, "apps/web/src/pages/pattern-parts.tsx"))).toBe(true);
     expect(existsSync(join(app, "apps/web/src/app/demo/pages/landing-page.tsx"))).toBe(false);
     expect(read(app, "docs/app/migration-2-0.md")).toContain("echarts");
+    // the page itself sits in a folder 2.0 gives to the kit, and the notes say so
+    expect(read(app, "docs/app/migration-2-0.md")).toContain("apps/web/src/pages/chores-page.tsx");
   });
 
   test("the converted bindings wait in the stash, not in infra/app.ts, until the update has run", () => {

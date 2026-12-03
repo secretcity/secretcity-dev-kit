@@ -48,6 +48,7 @@ It stops before the update, changing nothing, and prints each problem with the f
 
 ## What is left for you
 
+- Move your own files out of the folders 2.0 gives to the kit. Pages in `apps/web/src/pages/`, helpers in `apps/web/src/lib/` and components in `apps/web/src/components/` are not listed as yours in `kit-app.json`, so `vp run kit:upstream-check` (part of `ready`) fails on them. Move each to `apps/web/src/app/` and fix its imports. The migration lists the files it sees and does not move them.
 - Check `vp run infra:plan` before anyone applies. Your bucket or Queue already exists, so the plan must adopt it, not create a second one or destroy the old one. An app that was deployed with 1.x also reads [`state.md`](state.md#an-app-deployed-with-a-1x-kit) before its next apply. The migration never applies anything.
 - Remove what you no longer need: the demo copies once you stop using them, and `docs/app/migration-2-0/` once `infra/app.ts` is right.
 - If the update left conflict markers, the migration lists the files. Resolve them, then run the commands under "Run it".
