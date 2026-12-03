@@ -441,7 +441,7 @@ Charts, maps and dense dashboards need more hues than the interface allows, so t
 
 ## Pattern surfaces
 
-The reference site (`apps/reference`: a static site in the kit repository, not part of an app made from it) holds the patterns, built from `@secretcity/ui` with neutral sample data (Service A to M, regions by compass point, requests and latency; `apps/reference/src/lib/pattern-samples.ts`). They are not a product: copy the page that answers your question and replace the sample. Every page works under both theme presets and in system, light and dark.
+The kit's reference site, https://kit.secretcity.dev (a static site in the kit repository, not part of an app made from it), holds the patterns, built from `@secretcity/ui` with neutral sample data (Service A to M, regions by compass point, requests and latency). They are not a product: start from the nearest recipe in [`ui-patterns.md`](ui-patterns.md) and replace the sample. Every page works under both theme presets and in system, light and dark.
 
 | Page | Frame | Pattern | Components |
 | --- | --- | --- | --- |

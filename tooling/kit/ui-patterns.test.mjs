@@ -79,6 +79,28 @@ test("the pattern skills and the doc do not send an app to apps/reference paths"
   }
 });
 
+/** Lines that tell a reader to open, run, copy or read something in `apps/reference`. */
+export function findReferenceInstructions(text) {
+  return text
+    .split("\n")
+    .filter((line) => /\b(open|run|copy|read|look)\b[^\n]*`?apps\/reference/i.test(line));
+}
+
+test("no doc or skill tells an app to open or copy an apps/reference file", () => {
+  const files = [
+    "AGENTS.md",
+    ...readdirSync(join(root, "docs"))
+      .filter((n) => n.endsWith(".md"))
+      .map((n) => `docs/${n}`),
+    ...readdirSync(join(root, "skills")).map((n) => `skills/${n}/SKILL.md`),
+  ];
+  for (const path of files) {
+    expect(findReferenceInstructions(read(path)), path).toEqual([]);
+  }
+  expect(findReferenceInstructions("Copy `apps/reference/src/x.tsx`.")).toHaveLength(1);
+  expect(findReferenceInstructions("It stays in the kit: apps/reference.")).toHaveLength(0);
+});
+
 test("link extraction finds site paths and pinned sources", () => {
   const text = `${SITE}/patterns/charts. ${SITE}/ [x](${SOURCE_PREFIX}v1.0.0/apps/a.tsx)`;
   expect(findSitePaths(text)).toEqual(["/patterns/charts", "/"]);
