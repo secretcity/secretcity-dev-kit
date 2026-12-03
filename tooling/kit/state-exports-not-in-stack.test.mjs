@@ -8,13 +8,26 @@
 //
 // Limit: this does not see a bucket a stack takes over later with `--adopt`, which the kit's own
 // Alchemy command builder refuses (tooling/kit/state-store.test.mjs holds that).
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, test } from "vite-plus/test";
+import { afterAll, describe, expect, test } from "vite-plus/test";
 import { evaluateStack } from "../../packages/baseline-check/src/worker-config.ts";
 import { STATE_STORE_WORKER } from "./deploy-steps.mjs";
 import { exportBucketName } from "./state-store.mjs";
 
-const stackFile = fileURLToPath(new URL("../../alchemy.run.ts", import.meta.url));
+const root = fileURLToPath(new URL("../../", import.meta.url));
+
+// The kit's stack with the kit's shipped default infra/app.ts, never the app's own (an app adds
+// resources there, and this test is about what the kit's stack builds).
+const folder = mkdtempSync(join(root, ".stack-exports-"));
+mkdirSync(join(folder, "infra"));
+copyFileSync(join(root, "alchemy.run.ts"), join(folder, "alchemy.run.ts"));
+copyFileSync(join(root, "service.yaml"), join(folder, "service.yaml"));
+copyFileSync(join(root, "infra/context.ts"), join(folder, "infra/context.ts"));
+copyFileSync(join(root, "tooling/kit/fixtures/infra-app.ts.txt"), join(folder, "infra/app.ts"));
+const stackFile = join(folder, "alchemy.run.ts");
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 /** Every name a stage's program builds: the Worker, each resource it declares, each it binds. */
 function namesOf(stage) {

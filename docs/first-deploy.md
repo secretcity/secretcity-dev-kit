@@ -113,7 +113,18 @@ A Preview is the stack's `pr-<n>` stage, a second copy of the app with its own d
 
 ## Secrets, if the app has any
 
-The kit itself needs none. When a feature needs an API key, keep the value out of the repository: declare the binding in `infra/app.ts` as a `Redacted` value read from the environment of the person who deploys (for example `Config.redacted("<NAME>")`), return it in `env`, and export the value in the shell that runs `vp run infra:apply <code>`. The name then appears in the Worker's `Env` type with no generated file. For local development put it in `apps/web/.dev.vars` (ignored by git).
+The kit itself needs none. When a feature needs an API key, keep the value out of the repository: bind it in `infra/app.ts` with `context.secret`, return it in `env`, and export the value in the shell that runs `vp run infra:plan` and, for a person, `vp run infra:apply <code>`. The name then appears in the Worker's `Env` type with no generated file:
+
+```ts
+export default function appInfra(context: AppInfraContext) {
+  return Effect.gen(function* () {
+    const apiKey = yield* context.secret("APP_API_KEY");
+    return { env: { API_KEY: apiKey } };
+  });
+}
+```
+
+`vp run ready` passes without the value, because `baseline-check` never reads it. A real plan or deploy with the variable unset stops with a message naming it and uploads nothing, so an empty secret never reaches the Worker. For local development put it in `apps/web/.dev.vars` (ignored by git); `vp run dev` binds a placeholder when the variable is unset.
 
 ## Protect `main`
 

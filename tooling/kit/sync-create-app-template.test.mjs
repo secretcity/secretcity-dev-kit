@@ -1,6 +1,7 @@
 import { expect, test } from "vite-plus/test";
-import { computeTemplate, describeDrift } from "./sync-create-app-template.mjs";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { computeTemplate, describeDrift, templateDrift } from "./sync-create-app-template.mjs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,7 +23,10 @@ function onDisk(folder, prefix = "") {
 }
 
 test("packages/create-app/template/app is a current copy of the template app", () => {
-  expect(describeDrift(computeTemplate(), onDisk(templateApp))).toEqual([]);
+  expect(
+    templateDrift(computeTemplate(), onDisk(templateApp)),
+    "The template is out of date: run `vp run create-app:sync-template`.",
+  ).toEqual([]);
 });
 
 test("describeDrift names missing, changed and extra files", () => {
@@ -66,4 +70,28 @@ test("the template's service.yaml carries no app's sign-in settings", async () =
   );
   expect(own).not.toMatch(/alchemy|stateStore|example\.com/);
   expect(own).toContain("cloudflare:");
+});
+
+test("templateDrift exempts infra/app.ts only in an app (a folder with kit-app.json)", () => {
+  const folder = mkdtempSync(join(tmpdir(), "template-drift-"));
+  try {
+    const wanted = new Map([
+      ["infra/app.ts", Buffer.from("kit")],
+      ["a.ts", Buffer.from("1")],
+    ]);
+    const edited = new Map([
+      ["infra/app.ts", Buffer.from("the app's own")],
+      ["a.ts", Buffer.from("1")],
+    ]);
+    expect(templateDrift(wanted, edited, folder)).toEqual(["changed  infra/app.ts"]);
+    writeFileSync(join(folder, "kit-app.json"), "{}");
+    expect(templateDrift(wanted, edited, folder)).toEqual([]);
+    const other = new Map([
+      ["infra/app.ts", Buffer.from("the app's own")],
+      ["a.ts", Buffer.from("changed")],
+    ]);
+    expect(templateDrift(wanted, other, folder)).toEqual(["changed  a.ts"]);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

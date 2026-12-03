@@ -387,13 +387,38 @@ const previewIsolated: StaticRule = {
           typeof item.name === "string"
             ? [
                 {
-                  what: `${String(item.family ?? "")}.${String(item.kind)}`.replace(/^\./, ""),
+                  what: kindLabel(item),
                   name: item.name,
                 },
               ]
             : [],
         ),
       ];
+      // A ref to another stack's resource names the stage it reads; a Preview must read its own stage
+      // there, never production's (`ref(id, { stack, stage: "prod" })`). With no stage, Alchemy reads
+      // the current one.
+      for (const worker of workersOf(stageScope)) {
+        const refs = [
+          ...listOf(worker.d1_databases),
+          ...listOf(worker.r2_buckets),
+          ...listOf(worker.kv_namespaces),
+          ...listOf(recordOf(worker.queues)?.producers),
+        ].filter((entry) => entry.external === true);
+        for (const entry of refs) {
+          if (typeof entry.stage === "string" && !carriesStage(entry.stage, stage)) {
+            found.push(
+              finding(
+                "BL-704",
+                "error",
+                config.path,
+                `A Preview stage "${stage}" binds ${String(entry.binding)}, a ref to stack "${String(entry.owner)}" at stage "${entry.stage}", not its own stage.`,
+                "Leave out the ref's stage, or give it the Preview's own stage, so a Preview never reads another stack's production resource.",
+                lineOfMatch(text, new RegExp(`\\b${String(entry.binding)}\\b`)),
+              ),
+            );
+          }
+        }
+      }
       const reported = new Set<string>();
       for (const { what, name } of named) {
         // The same resource can appear once declared and once bound.
@@ -567,6 +592,9 @@ const productionIsNotAPreview: StaticRule = {
     const config = project.workerConfig;
     const vars = recordOf(config.data?.vars);
     if (vars === undefined) return [];
+    const secretNames = Array.isArray(config.data?.secrets)
+      ? config.data.secrets.filter((name): name is string => typeof name === "string")
+      : [];
     const text = config.text ?? "";
     const found = [];
     if (vars.APP_ENV === "preview") {
@@ -581,7 +609,10 @@ const productionIsNotAPreview: StaticRule = {
         ),
       );
     }
-    for (const name of Object.keys(vars).filter((key) => key.startsWith("PREVIEW_"))) {
+    const previewNames = [...Object.keys(vars), ...secretNames].filter((key) =>
+      key.startsWith("PREVIEW_"),
+    );
+    for (const name of new Set(previewNames)) {
       found.push(
         finding(
           "BL-708",
@@ -638,7 +669,7 @@ const reservedStateNames: StaticRule = {
       const names: { what: string; name: unknown }[] = [
         { what: "Worker", name: scope.name },
         ...listOf(scope.declared).map((item) => ({
-          what: `${String(item.family ?? "")}.${String(item.kind)}`,
+          what: kindLabel(item),
           name: item.name,
         })),
         ...listOf(scope.r2_buckets).map((bucket) => ({
@@ -730,13 +761,22 @@ const previewOwnsDurableObjects: StaticRule = {
     "A Preview's Durable Object classes are declared in the stack and so created for the stage; no Preview binding names the production Worker's namespace",
   check(project) {
     const config = project.workerConfig;
-    const ownName = config.data?.name;
-    const preview = recordOf(config.data?.previews);
-    if (typeof ownName !== "string" || preview === undefined) return [];
+    const production = config.data;
+    const preview = recordOf(production?.previews);
+    if (typeof production?.name !== "string" || preview === undefined) return [];
+    // The production name of every Worker in the stack: a Preview binding any of them resolves to
+    // that production script's namespace, not the kit Worker's alone.
+    const productionNames = new Set(
+      workersOf(production).flatMap((worker) =>
+        typeof worker.name === "string" ? [worker.name] : [],
+      ),
+    );
     const severity = claimsBaselineAtLeast050(project) ? "error" : "warn";
     return workersOf(preview)
       .flatMap((scope) => listOf(scope.durable_objects))
-      .filter((binding) => binding.worker === ownName)
+      .filter(
+        (binding) => typeof binding.worker === "string" && productionNames.has(binding.worker),
+      )
       .map((binding) =>
         finding(
           "BL-707",
@@ -749,6 +789,13 @@ const previewOwnsDurableObjects: StaticRule = {
       );
   },
 };
+
+/** "Family.Kind" of a declared resource, for a message. */
+function kindLabel(item: Record<string, unknown>): string {
+  const family = typeof item.family === "string" ? item.family : "";
+  const kind = typeof item.kind === "string" ? item.kind : "";
+  return family === "" ? kind : `${family}.${kind}`;
+}
 
 /** The delivery rules, BL-701 to BL-710. */
 export const deliveryRules: readonly StaticRule[] = [

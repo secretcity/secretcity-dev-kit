@@ -638,6 +638,24 @@ describe("before anything is read", () => {
     expect(ctx.bucket.calls).toEqual([]);
   };
 
+  test("BASELINE_CHECK_* in the shell is refused, as `deploy` refused it, and nothing is read", async () => {
+    cover("environment: BASELINE_CHECK");
+    const ctx = makeApplyContext({
+      ctx: {
+        env: {
+          PATH: "/usr/bin",
+          CLOUDFLARE_API_TOKEN: TOKEN,
+          BASELINE_CHECK_SECRETS: "value-never-shown",
+        },
+      },
+    });
+    expect((await run(GOOD, ctx)).exit).toBe(3);
+    expect(stopLine(ctx)).toContain("BASELINE_CHECK_SECRETS");
+    expect(stopLine(ctx)).toContain("belongs to the baseline checker");
+    expect(stopLine(ctx)).not.toContain("value-never-shown");
+    nothingRead(ctx);
+  });
+
   test("a CI marker, with any value, even false", async () => {
     cover("environment: CI set");
     for (const name of [

@@ -108,6 +108,24 @@ describe("plan", () => {
   });
 });
 
+describe("BASELINE_CHECK_* in the shell", () => {
+  const dirty = () =>
+    makeApplyContext({
+      ctx: { env: { PATH: "/usr/bin", BASELINE_CHECK_SECRETS: "placeholder" } },
+    });
+  test("plan, drift and their parent refuse it before reading anything", async () => {
+    for (const run of [
+      (ctx) => runPlan([], ctx),
+      (ctx) => runDrift([], ctx),
+      (ctx) => runPlanFromClone([], ctx, "plan"),
+    ]) {
+      const ctx = dirty();
+      await expect(run(ctx)).rejects.toThrow(/BASELINE_CHECK_SECRETS is set in this shell/);
+      expect(ctx.bucket.calls).toEqual([]);
+    }
+  });
+});
+
 describe("drift", () => {
   test("a clean state is IN SYNC (exit 0) and changes nothing", async () => {
     const ctx = makeApplyContext({ plans: [stackPlan([NOOP])] });

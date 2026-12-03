@@ -1128,13 +1128,13 @@ describe("Configuration (BL-601 to BL-604)", () => {
     project.replaceInFile(
       "alchemy.run.ts",
       "ACCESS_AUD: accessAudience,",
-      'ACCESS_AUD: accessAudience,\n        FILES: { type: "r2", name: "files-bucket" },',
+      'ACCESS_AUD: accessAudience,\n        FILES: yield* Cloudflare.R2.Bucket.ref("Files", { stack: "other" }),',
     );
     const messages = check(project)
       .findings.filter((f) => f.ruleId === "BL-602")
       .map((f) => f.message);
     expect(messages).toEqual([
-      'R2 bucket "files-bucket" is bound by hand but the stack does not construct it and service.yaml does not list it.',
+      'R2 bucket FILES is a ref to a resource that stack "other" owns, but service.yaml alchemy.external does not list that binding with that owner.',
     ]);
   });
 
@@ -1252,26 +1252,52 @@ describe("a Worker with no fetch handler (BL-501)", () => {
   });
 });
 
-const LAKE_EXTERNAL_ENTRY = /    - binding: LAKE\n      owner: Pond \(infra\/pond\)\n/;
-const LAKE_BY_HAND = 'LAKE: { type: "r2", name: preview ? "pond-lake-preview" : "pond-lake" },';
+const LAKE_EXTERNAL_ENTRY = /    - binding: LAKE\n      owner: pond\n/;
+const LAKE_BY_REF =
+  'LAKE: yield* Cloudflare.R2.Bucket.ref("Lake", { stack: "pond", stage: pondStage }),';
 const LAKE_FROM_STACK =
   'LAKE: Cloudflare.R2.Bucket("Lake", { name: preview ? `pond-lake-${stack.stage}` : "pond-lake" }),';
 
 describe("externally owned resources (BL-602)", () => {
-  test("a hand-written binding is accepted when listed in alchemy.external, rejected otherwise", () => {
+  test("a ref is accepted when listed in alchemy.external with its stack as owner, rejected otherwise", () => {
     const project = freshServiceFixture();
     expect(findingsFor(project, "BL-602")).toEqual([]);
     project.replaceInFile("service.yaml", LAKE_EXTERNAL_ENTRY, "");
     expect(findingsFor(project, "BL-602").map((f) => f.message)).toEqual([
-      'R2 bucket "pond-lake" is bound by hand but the stack does not construct it and service.yaml does not list it.',
-      'R2 bucket "pond-lake-preview" is bound by hand but the stack does not construct it and service.yaml does not list it.',
+      'R2 bucket LAKE is a ref to a resource that stack "pond" owns, but service.yaml alchemy.external does not list that binding with that owner.',
     ]);
+  });
+
+  test("a listed binding whose owner is another stack than the ref names is rejected", () => {
+    const project = freshServiceFixture();
+    project.replaceInFile(
+      "service.yaml",
+      "binding: LAKE\n      owner: pond",
+      "binding: LAKE\n      owner: someone-else",
+    );
+    expect(findingsFor(project, "BL-602").map((f) => f.message)).toEqual([
+      'R2 bucket LAKE is a ref to a resource that stack "pond" owns, but service.yaml alchemy.external does not list that binding with that owner.',
+    ]);
+  });
+
+  test("a Preview that reads another stack's production stage through a ref is a BL-704", () => {
+    const project = freshServiceFixture();
+    project.replaceInFile(
+      "alchemy.run.ts",
+      'const pondStage = preview ? stack.stage : "prod";',
+      'const pondStage = "prod";',
+    );
+    expect(
+      findingsFor(project, "BL-704")
+        .map((f) => f.message)
+        .join("\n"),
+    ).toContain('binds CATALOG_DB, a ref to stack "pond" at stage "prod", not its own stage');
   });
 
   test("a stack that constructs the resource itself needs no alchemy.external entry", () => {
     const project = freshServiceFixture();
     project.replaceInFile("service.yaml", LAKE_EXTERNAL_ENTRY, "");
-    project.replaceInFile("alchemy.run.ts", LAKE_BY_HAND, LAKE_FROM_STACK);
+    project.replaceInFile("alchemy.run.ts", LAKE_BY_REF, LAKE_FROM_STACK);
     expect(findingsFor(project, "BL-602")).toEqual([]);
     expect(errorIds(project)).toEqual([]);
   });
@@ -1294,20 +1320,12 @@ describe("externally owned resources (BL-602)", () => {
   test("an external entry that matches no bound resource warns", () => {
     const project = freshServiceFixture();
     project.replaceInFile("service.yaml", "binding: LAKE", "binding: GONE");
-    expect(findingsFor(project, "BL-602").map((f) => f.severity)).toEqual([
-      "warn",
-      "error",
-      "error",
-    ]);
+    expect(findingsFor(project, "BL-602").map((f) => f.severity)).toEqual(["warn", "error"]);
   });
 
   test("a malformed alchemy.external entry is an error", () => {
     const project = freshServiceFixture();
-    project.replaceInFile(
-      "service.yaml",
-      "      owner: Pond (infra/pond)\n      reason",
-      "      reason",
-    );
+    project.replaceInFile("service.yaml", "      owner: pond\n      reason", "      reason");
     expect(findingsFor(project, "BL-602").map((f) => f.message)).toContain(
       "alchemy.external has 1 malformed entry.",
     );
@@ -1605,12 +1623,12 @@ describe("delivery (BL-701 to BL-710)", () => {
 
   describe("BL-707 Preview Durable Object namespaces", () => {
     const sameWorkerInPreview =
-      'ROOM: { type: "durable-object", worker: "demo-app", exportName: "RoomDO" },';
+      'ROOM: Cloudflare.DurableObject("RoomDO", { scriptName: "demo-app" }),';
 
     function bindRoomToProductionWorker(project: FixtureProject) {
       project.replaceInFile(
         "alchemy.run.ts",
-        'ROOM: { type: "durable-object-class", exportName: "RoomDO" },',
+        'ROOM: Cloudflare.DurableObject("RoomDO"),',
         sameWorkerInPreview,
       );
     }
@@ -1621,7 +1639,7 @@ describe("delivery (BL-701 to BL-710)", () => {
       project.replaceInFile(
         "alchemy.run.ts",
         "ROOM:",
-        'OTHER: { type: "durable-object", worker: "other-app", exportName: "OtherDO" },\n        ROOM:',
+        'OTHER: Cloudflare.DurableObject("OtherDO", { scriptName: "other-app" }),\n        ROOM:',
       );
       expect(findingsFor(project, "BL-707")).toEqual([]);
     });

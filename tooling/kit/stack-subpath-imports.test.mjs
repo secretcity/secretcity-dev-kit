@@ -13,12 +13,13 @@ const REGISTER = new URL(
   import.meta.url,
 ).href;
 const CHILD = fileURLToPath(new URL("./stack-state-and-dev/evaluate-stack.mjs", import.meta.url));
-const appFile = readFileSync(join(root, "infra/app.ts"), "utf8");
+const appFile = readFileSync(join(root, "tooling/kit/fixtures/infra-app.ts.txt"), "utf8");
 
 function evaluateWith(appSource, stage) {
   const folder = mkdtempSync(join(root, ".stack-subpath-"));
   try {
     mkdirSync(join(folder, "infra"));
+    writeFileSync(join(folder, "infra/context.ts"), readFileSync(join(root, "infra/context.ts")));
     copyFileSync(join(root, "alchemy.run.ts"), join(folder, "alchemy.run.ts"));
     copyFileSync(join(root, "service.yaml"), join(folder, "service.yaml"));
     writeFileSync(join(folder, "infra/app.ts"), appSource);

@@ -48,7 +48,7 @@ import {
   stateStoreHash,
   summarizeDocument,
 } from "./infra-plan.mjs";
-import { exportBucketName } from "./state-store.mjs";
+import { baselineCheckRefusal, exportBucketName } from "./state-store.mjs";
 
 export const STAGE = "prod";
 
@@ -75,6 +75,10 @@ async function preflight(ctx, { inClone }) {
   if (environment) throw new Stop(environment);
   const globalKey = globalKeyProblem(ctx.env);
   if (globalKey) throw new Stop(globalKey);
+  // The same refusal `vp run deploy` had: a shell that carries BASELINE_CHECK_* is a checker's, and a
+  // run in it could bind a placeholder instead of the person's secrets.
+  const leftover = baselineCheckRefusal(ctx.env ?? {});
+  if (leftover !== "") throw new Stop(leftover);
 
   const settings = ctx.settings();
   const names = namesProblem({ stack: settings.stack, stateStore: settings.stateStore });

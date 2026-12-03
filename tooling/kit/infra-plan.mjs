@@ -23,6 +23,7 @@ import {
 } from "./infra-guard.mjs";
 import { describeHolder } from "./infra-lock.mjs";
 import { launchInClone } from "./infra-clone.mjs";
+import { baselineCheckRefusal } from "./state-store.mjs";
 import {
   stackFlagFor,
   stackNameProblem,
@@ -195,6 +196,9 @@ export function planBody(document) {
 
 /** Stops with exit 3 when the credentials or manifest are not usable. */
 function loadSettingsOrStop(ctx) {
+  // A shell that carries BASELINE_CHECK_* is a checker's: no plan is made in it (as for `deploy`).
+  const leftover = baselineCheckRefusal(ctx.env ?? {});
+  if (leftover !== "") throw new Stop(leftover);
   const settings = ctx.settings();
   const problem = namesProblem({ stack: settings.stack, stateStore: settings.stateStore });
   if (problem) throw new Stop(problem);

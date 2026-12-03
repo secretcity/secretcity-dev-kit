@@ -15,6 +15,15 @@ import { parseDocument } from "yaml";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 // Only template/app is generated; template/service is hand-written.
 const templateRoot = join(root, "packages/create-app/template/app");
+// The shipped default of the app-owned infra/app.ts, kept identical to it in the kit. Kit tests build
+// their fixtures from this copy, never from the app's own infra/app.ts, which an app edits. It is a
+// .txt so no tool treats it as source.
+const defaultAppRelative = "tooling/kit/fixtures/infra-app.ts.txt";
+const defaultAppPath = join(root, defaultAppRelative);
+// An app made from the kit has kit-app.json (written by kit:init) or, before that, the Copier answers
+// file; the kit itself has only `.copier-answers.yml.jinja`.
+const isApp = (folder = root) =>
+  existsSync(join(folder, "kit-app.json")) || existsSync(join(folder, ".copier-answers.yml"));
 const skipped = new Set(["node_modules", ".cloudflare", ".wrangler", "dist", ".alchemy"]);
 
 /** Every file under `directory` as a path relative to it, with forward slashes. */
@@ -99,8 +108,10 @@ export function computeTemplate() {
     "dev.mjs",
     Buffer.from(adaptDevScript(readFileSync(join(root, "tooling/kit/dev.mjs"), "utf8"))),
   );
-  // The app-owned extension point of the stack.
-  files.set("infra/app.ts", readFileSync(join(root, "infra/app.ts")));
+  // The kit-owned contract of the extension point, and the app-owned extension point itself.
+  files.set("infra/context.ts", readFileSync(join(root, "infra/context.ts")));
+  // An app's own infra/app.ts is its own: the template always carries the kit's shipped default.
+  files.set("infra/app.ts", readFileSync(isApp() ? defaultAppPath : join(root, "infra/app.ts")));
   return files;
 }
 
@@ -127,13 +138,45 @@ export function describeDrift(wanted, actual) {
   return lines;
 }
 
+/**
+ * {@link describeDrift} for the template on disk. An app made from the kit (it has kit-app.json or .copier-answers.yml)
+ * owns infra/app.ts, so its edits there are not drift; every other template file must still match.
+ */
+export function templateDrift(wanted, actual, folder = root) {
+  if (!isApp(folder)) return describeDrift(wanted, actual);
+  const w = new Map(wanted);
+  const a = new Map(actual);
+  w.delete("infra/app.ts");
+  a.delete("infra/app.ts");
+  return describeDrift(w, a);
+}
+
+/** In the kit, the default-app fixture must equal infra/app.ts; an app's infra/app.ts is its own. */
+export function fixtureDrift(folder = root) {
+  if (isApp(folder)) return [];
+  const shipped = readFileSync(join(folder, "infra/app.ts"));
+  const fixture = existsSync(join(folder, defaultAppRelative))
+    ? readFileSync(join(folder, defaultAppRelative))
+    : undefined;
+  return fixture !== undefined && digest(fixture) === digest(shipped)
+    ? []
+    : [`changed  ${defaultAppRelative}`];
+}
+
 function run() {
+  if (!isApp()) {
+    // In the kit the fixture follows infra/app.ts; check mode only reports.
+    if (!process.argv.includes("--check")) {
+      mkdirSync(dirname(defaultAppPath), { recursive: true });
+      writeFileSync(defaultAppPath, readFileSync(join(root, "infra/app.ts")));
+    }
+  }
   const wanted = computeTemplate();
   if (process.argv.includes("--check")) {
-    const drift = describeDrift(wanted, currentTemplate());
+    const drift = [...templateDrift(wanted, currentTemplate()), ...fixtureDrift()];
     if (drift.length > 0) {
       console.error(
-        `packages/create-app/template differs from apps/web:\n${drift.join("\n")}\nRun \`vp run create-app:sync-template\`.`,
+        `packages/create-app/template or tooling/kit/fixtures/infra-app.ts.txt differs from what the kit produces:\n${drift.join("\n")}\nRun \`vp run create-app:sync-template\`.`,
       );
       process.exitCode = 1;
     }

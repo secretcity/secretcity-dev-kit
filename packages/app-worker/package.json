@@ -14,6 +14,7 @@
     ".": "./src/index.ts",
     "./access": "./src/access.ts",
     "./app-roles": "./src/app-roles.ts",
+    "./app-secret": "./src/app-secret.mjs",
     "./app-roles-binding": "./src/app-roles-binding.ts",
     "./directory": "./src/directory.ts",
     "./preview-agent": "./src/preview-agent.ts",

@@ -9,6 +9,13 @@
 /** What the process looked like when this module ran. */
 export const loadedMode = Object.freeze({
   isLocalDev: process.env.ALCHEMY_DEV === "true",
+  // True only in the child process that baseline-check starts to evaluate the stack: its recorder
+  // hook (stack-evaluator/register.mjs) sets this global, and the child's environment carries
+  // BASELINE_CHECK_STACK_FILE. Both are needed: a variable alone never counts, and neither does a
+  // global alone.
+  isEvaluation:
+    globalThis[Symbol.for("secretcity.baseline-check.evaluating")] === true &&
+    process.env.BASELINE_CHECK_STACK_FILE !== undefined,
   alchemyDev: process.env.ALCHEMY_DEV,
   alchemyStage: process.env.ALCHEMY_STAGE,
   argv: Object.freeze([...process.argv]),

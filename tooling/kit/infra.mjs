@@ -156,6 +156,11 @@ export function makeContext({
   // Credentials and the stack's inputs reach Alchemy in this process's environment only.
   const prepareEnvironment = () => {
     process.env.CI = "true";
+    // BASELINE_CHECK_* is the baseline checker's own; none of it reaches Alchemy (the refusal stops a
+    // run that carries it, and this takes it out of the environment Alchemy reads regardless).
+    for (const name of Object.keys(process.env)) {
+      if (name.startsWith("BASELINE_CHECK_")) delete process.env[name];
+    }
     // Alchemy reads these in this process, so any left in the shell could move the plan to another
     // mode, profile or store. The same three survive here as in `alchemyInvocation`.
     for (const name of Object.keys(process.env)) {
@@ -447,7 +452,9 @@ export function makeContext({
           ask: (question, options) => ctx.ask(question, options),
           // The credentials come from this checkout's .env or environment; the clone has neither.
           env: {
-            ...process.env,
+            ...Object.fromEntries(
+              Object.entries(process.env).filter(([name]) => !name.startsWith("BASELINE_CHECK_")),
+            ),
             // The clone's own tools, not the checkout's.
             PATH: `${join(folder, "node_modules", ".bin")}:${withoutNodeModulesBin(process.env.PATH)}`,
             CLOUDFLARE_API_TOKEN: loaded.token,
