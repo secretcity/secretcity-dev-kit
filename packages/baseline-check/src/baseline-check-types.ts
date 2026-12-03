@@ -86,6 +86,11 @@ export interface BaselineProject {
   readonly kind: "web" | "service";
   /** Reads a repo-relative file, or `undefined` when absent. */
   readFile(repoRelativePath: string): string | undefined;
+  /** What a repo-relative path is, without following a symbolic link; `size` is a file's byte length. */
+  inspectPath(repoRelativePath: string): {
+    readonly kind: "file" | "link" | "directory" | "missing";
+    readonly size: number;
+  };
   /** Lists repo-relative file paths directly inside a repo-relative directory. */
   listDirectory(repoRelativePath: string): readonly string[];
   /** Finds a workspace package directory (absolute) such as `@secretcity/app-worker`. */

@@ -1,0 +1,799 @@
+// What an app made from the kit owns, and how the kit's tools read the files that say so. One module,
+// so the checker (tooling/kit/check-upstream.mjs), `kit:init`, `kit:detach` and baseline rule BL-801
+// cannot disagree. The design is docs/design/stay-upgradable.md; its section 1 is frozen.
+//
+// Plain TypeScript with erasable syntax: Node runs it directly. It reads nothing outside this
+// package, so baseline-check stays portable (`vp run baseline:portable`).
+import { parse as parseYaml } from "yaml";
+
+export const RULE_BEGIN = "<!-- kit-rule:stay-upgradable:begin -->" as const;
+export const RULE_END = "<!-- kit-rule:stay-upgradable:end -->" as const;
+export const RULE_DETACHED = "<!-- kit-rule:stay-upgradable:detached -->" as const;
+
+/** What an app owns by default. `kit:init` writes it to `kit-app.json`. */
+export const DEFAULT_PATHS: readonly string[] = [
+  "AGENTS.app.md",
+  "README.md",
+  ".env.example",
+  ".dev.vars.example",
+  "docs/app/",
+  "apps/web/src/routes/",
+  "apps/web/src/app/",
+  "apps/web/worker/app/",
+  "apps/web/public/app/",
+  "apps/web/tests/",
+  "migrations/",
+];
+
+/** Kit files where an app may set keys. `.+` at the end of a key means "may add entries to this map". */
+export const DEFAULT_VALUES: Readonly<Record<string, readonly string[]>> = {
+  "service.yaml": [
+    "id",
+    "app",
+    "repository",
+    "forge",
+    "lifecycle",
+    "brand",
+    "access",
+    "alchemy",
+    "cloudflare.domain",
+    "frame",
+    "doppler",
+    "migrations",
+    "addons",
+  ],
+  "package.json": ["name", "version"],
+  "apps/web/package.json": ["dependencies.+", "devDependencies.+"],
+  "pnpm-workspace.yaml": ["catalog.+"],
+};
+
+/** The most an app may list under `values`: the same object as the default. */
+export const KIT_VALUES: Readonly<Record<string, readonly string[]>> = DEFAULT_VALUES;
+
+/** An entry in `paths` must equal one of these, or lie inside one (a folder ends in `/`). */
+export const CLAIMABLE: readonly string[] = [
+  "AGENTS.app.md",
+  "README.md",
+  "LICENSE",
+  ".env.example",
+  ".dev.vars.example",
+  "docs/app/",
+  "apps/web/src/routes/",
+  "apps/web/src/app/",
+  "apps/web/worker/app/",
+  "apps/web/public/app/",
+  "apps/web/tests/",
+  "migrations/",
+  "apps/<name>/",
+  "packages/ui/themes/<name>/",
+];
+
+/** Always the kit's, even inside an owned folder (the snapshot adds its migrations and theme folders). */
+export const RESERVED_FILES: readonly string[] = [
+  "apps/web/src/routes/__root.tsx",
+  "apps/web/src/routes/profile.tsx",
+];
+export const RESERVED_PREFIXES: readonly string[] = [
+  "apps/web/src/routes/admin.",
+  "apps/web/src/routes/admin/",
+  "migrations/9",
+];
+
+/** Files that are the app's whatever `paths` says. */
+export const BUILT_IN_OWNED: readonly string[] = ["kit-app.json", ".copier-answers.yml"];
+
+/** Words that name an agent or a tool, not a person (a speed bump, not a control). */
+export const AGENT_NAMES: readonly string[] = [
+  "agent",
+  "anthropic",
+  "assistant",
+  "bot",
+  "chatgpt",
+  "claude",
+  "codex",
+  "copilot",
+  "cursor",
+  "devin",
+  "gemini",
+  "gpt",
+  "llm",
+  "openai",
+];
+
+export type Upstream = "tracked" | "standalone";
+
+export interface KitApp {
+  schemaVersion: 1;
+  upstream: Upstream;
+  kit: { repository: string; tag: string };
+  paths: string[];
+  values: Record<string, string[]>;
+  detached?: { on: string; record: string };
+  /** A tracked app whose person removed the rule block: the dated record that says so. */
+  ruleRemoved?: { on: string; record: string };
+}
+
+export type KitMode = "conflict" | "overlay" | "app" | "kit" | "app-missing-manifest" | "none";
+
+/** Which kind of repository this is, from the files at its root. First match wins. */
+export function detectKitMode(exists: (path: string) => boolean): KitMode {
+  if (exists("kit-overlay.json") && exists("kit-app.json")) return "conflict";
+  if (exists("kit-overlay.json")) return "overlay";
+  if (exists("kit-app.json")) return "app";
+  if (exists("copier.yml") && !exists(".copier-answers.yml")) return "kit";
+  if (exists(".copier-answers.yml") || exists("tooling/kit/kit-files.json")) {
+    return "app-missing-manifest";
+  }
+  return "none";
+}
+
+const MAX_MANIFEST_BYTES = 64 * 1024;
+const MAX_PATHS = 200;
+const MAX_ENTRY_LENGTH = 200;
+const PATH_GRAMMAR = /^[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*\/?$/;
+const TAG_SHAPE = /^v\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
+const KEY_SEGMENT = /^[A-Za-z][A-Za-z0-9_-]*$/;
+const RECORD_PATH = /^decisions\/\d{4}-detach-from-kit\.md$/;
+const REMOVAL_RECORD_PATH = /^docs\/app\/decisions\/\d{4}-remove-upgrade-rule\.md$/;
+
+/** Shows a value in a message with every non-ASCII or non-printing character as `U+XXXX`. */
+export function show(value: string): string {
+  let shown = "";
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    shown +=
+      code < 0x20 || code > 0x7e
+        ? `U+${code.toString(16).toUpperCase().padStart(4, "0")}`
+        : character;
+  }
+  return `"${shown.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+}
+
+/** True when `path` is the entry, or inside the entry when the entry is a folder (ends in `/`). */
+export function coveredBy(path: string, entry: string): boolean {
+  return entry.endsWith("/") ? path.startsWith(entry) : path === entry;
+}
+
+/** The theme folder names the kit's file list holds (`packages/ui/themes/<name>/...`). */
+export function themeFolders(kitFiles: readonly string[] | undefined): string[] {
+  const found = new Set<string>();
+  for (const file of kitFiles ?? []) {
+    const match = /^packages\/ui\/themes\/([^/]+)\//.exec(file);
+    if (match?.[1]) found.add(match[1]);
+  }
+  return [...found];
+}
+
+/**
+ * The reserved entry that makes `path` the kit's, or `undefined`. `path` may be a file or an entry
+ * of `paths`; `kitFiles` are the snapshot's paths (without them the migrations and theme folders
+ * the kit ships are not known).
+ */
+export function reservedEntry(path: string, kitFiles?: readonly string[]): string | undefined {
+  for (const file of RESERVED_FILES) if (path === file) return file;
+  for (const prefix of RESERVED_PREFIXES) if (path.startsWith(prefix)) return prefix;
+  for (const file of kitFiles ?? []) {
+    if (file.startsWith("migrations/") && (path === file || path.startsWith(`${file}/`))) {
+      return file;
+    }
+  }
+  for (const name of themeFolders(kitFiles)) {
+    if (path.startsWith(`packages/ui/themes/${name}/`)) return `packages/ui/themes/${name}/`;
+  }
+  return undefined;
+}
+
+function claimable(entry: string, kitFiles?: readonly string[]): boolean {
+  for (const area of CLAIMABLE) {
+    if (area.includes("<name>")) continue;
+    if (area.endsWith("/") ? entry.startsWith(area) : entry === area) return true;
+  }
+  const app = /^apps\/([^/]+)\//.exec(entry);
+  if (app?.[1] && app[1] !== "web" && app[1] !== "reference") return true;
+  const theme = /^packages\/ui\/themes\/([^/]+)\/$/.exec(entry);
+  if (theme?.[1] && !themeFolders(kitFiles).includes(theme[1])) return true;
+  return false;
+}
+
+/** Why `entry` breaks the path grammar (empty list: it does not). Overlays use this alone. */
+export function checkPathGrammar(entry: string): string[] {
+  const named = show(entry);
+  if (entry.length > MAX_ENTRY_LENGTH) {
+    return [`path entry ${named.slice(0, 40)}... is longer than ${MAX_ENTRY_LENGTH} characters`];
+  }
+  if (entry === "") return ["a path entry is empty"];
+  if (entry.startsWith("/") || entry.startsWith("~") || /^[A-Za-z]:/.test(entry)) {
+    return [`path entry ${named} is absolute; paths are relative to the repository root`];
+  }
+  if (entry.includes("\\")) return [`path entry ${named} uses a backslash; separate with /`];
+  if (!PATH_GRAMMAR.test(entry)) {
+    return [
+      `path entry ${named} uses a character outside letters, digits and . _ @ + - /, or an empty segment`,
+    ];
+  }
+  const segments = entry.split("/");
+  if (segments.some((segment) => segment === "." || segment === "..")) {
+    return [`path entry ${named} has a "." or ".." segment`];
+  }
+  return [];
+}
+
+/** Why `entry` is not a valid `paths` entry (empty list: it is valid). */
+export function checkPathEntry(entry: string, kitFiles?: readonly string[]): string[] {
+  const named = show(entry);
+  const grammar = checkPathGrammar(entry);
+  if (grammar.length > 0) return grammar;
+  const reserved = reservedEntry(entry, kitFiles);
+  if (reserved !== undefined) {
+    return [`path entry ${named} is always the kit's (${reserved}), even inside an owned folder`];
+  }
+  if (!claimable(entry, kitFiles)) {
+    return [`path entry ${named} is not a path an app may own; docs/upgrades.md lists them`];
+  }
+  return [];
+}
+
+// ----------------------------------------------------------------------------------------------
+// Strict JSON: no comments, no trailing commas, no duplicate keys, no byte-order mark.
+
+type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+type Parsed = { ok: true; value: JsonValue } | { ok: false; problem: string };
+
+function parseStrictJson(text: string): Parsed {
+  if (text.charCodeAt(0) === 0xfeff) {
+    return { ok: false, problem: "it starts with a byte-order mark; save it as plain UTF-8" };
+  }
+  let index = 0;
+  const fail = (what: string): never => {
+    let line = 1;
+    let column = 1;
+    for (let at = 0; at < index && at < text.length; at += 1) {
+      if (text[at] === "\n") {
+        line += 1;
+        column = 1;
+      } else column += 1;
+    }
+    throw new StrictJsonError(`${what} at line ${line}, column ${column}`);
+  };
+  const space = () => {
+    while (index < text.length && " \t\n\r".includes(text[index] ?? "")) index += 1;
+  };
+  const stringToken = (): string => {
+    const match = /^"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"/.exec(
+      text.slice(index),
+    );
+    if (!match) return fail("a string is malformed (or not in double quotes)");
+    index += match[0].length;
+    return JSON.parse(match[0]) as string;
+  };
+  const value = (depth: number): JsonValue => {
+    if (depth > 32) return fail("it is nested too deeply");
+    space();
+    const here = text[index];
+    if (here === "{") {
+      index += 1;
+      const object: { [key: string]: JsonValue } = Object.create(null);
+      space();
+      if (text[index] === "}") {
+        index += 1;
+        return object;
+      }
+      while (true) {
+        space();
+        if (text[index] !== '"') return fail("an object key must be a string");
+        const key = stringToken();
+        if (Object.hasOwn(object, key)) return fail(`the key ${show(key)} is given twice`);
+        space();
+        if (text[index] !== ":") return fail("a colon is missing");
+        index += 1;
+        object[key] = value(depth + 1);
+        space();
+        if (text[index] === ",") {
+          index += 1;
+          continue;
+        }
+        if (text[index] === "}") {
+          index += 1;
+          return object;
+        }
+        return fail("a comma or closing brace is missing");
+      }
+    }
+    if (here === "[") {
+      index += 1;
+      const list: JsonValue[] = [];
+      space();
+      if (text[index] === "]") {
+        index += 1;
+        return list;
+      }
+      while (true) {
+        list.push(value(depth + 1));
+        space();
+        if (text[index] === ",") {
+          index += 1;
+          continue;
+        }
+        if (text[index] === "]") {
+          index += 1;
+          return list;
+        }
+        return fail("a comma or closing bracket is missing");
+      }
+    }
+    if (here === '"') return stringToken();
+    const literal = /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(
+      text.slice(index),
+    );
+    if (!literal)
+      return fail(`unexpected character ${show(here ?? "")} (strict JSON has no comments)`);
+    index += literal[0].length;
+    return JSON.parse(literal[0]) as JsonValue;
+  };
+  try {
+    const parsed = value(0);
+    space();
+    if (index < text.length) fail("there is text after the end of the object");
+    return { ok: true, value: parsed };
+  } catch (error) {
+    if (error instanceof StrictJsonError) return { ok: false, problem: error.message };
+    throw error;
+  }
+}
+
+class StrictJsonError extends Error {}
+
+const isObject = (value: unknown): value is { [key: string]: unknown } =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+function unknownKeys(
+  object: { [key: string]: unknown },
+  allowed: readonly string[],
+  where: string,
+) {
+  return Object.keys(object)
+    .filter((key) => !allowed.includes(key))
+    .map(
+      (key) =>
+        `${where}has a key the kit does not know, ${show(key)} (a later field needs a later schemaVersion)`,
+    );
+}
+
+function checkRepository(value: unknown): string[] {
+  if (typeof value !== "string" || value === "") {
+    return ["kit.repository must be the kit's Git repository as an https:// URL"];
+  }
+  if (/[\s\u0000-\u001f\u007f]/u.test(value)) return ["kit.repository contains whitespace"];
+  const match = /^https:\/\/([^/?#]*)(\/[^?#]*)?([?#].*)?$/.exec(value);
+  if (!match) return ["kit.repository must start with https://"];
+  const [, authority = "", path = "", rest = ""] = match;
+  if (authority.includes("@")) {
+    return ["kit.repository carries a user name or password: remove it"];
+  }
+  if (rest !== "") return ["kit.repository must have no query and no fragment"];
+  if (!/^[A-Za-z0-9.-]+(?::\d{1,5})?$/.test(authority)) {
+    return ["kit.repository has no valid host"];
+  }
+  if (!/^\/[A-Za-z0-9._~/-]+$/.test(path) || path.includes("//")) {
+    return ["kit.repository must name a repository path, such as /owner/name.git"];
+  }
+  return [];
+}
+
+function isCalendarDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
+
+export interface KitAppContext {
+  /** Every path the kit's snapshot holds: makes the kit's migrations and theme folders reserved. */
+  kitFiles?: readonly string[];
+  /** True when the repository-relative path is a symbolic link. */
+  isLink?: (path: string) => boolean;
+}
+
+/** Validates `kit-app.json` text. Problems never echo a value that failed because it may hold a credential. */
+export function parseKitApp(
+  text: string,
+  context: KitAppContext = {},
+): { ok: true; value: KitApp } | { ok: false; problems: string[] } {
+  if (Buffer.byteLength(text, "utf8") > MAX_MANIFEST_BYTES) {
+    return { ok: false, problems: ["it is larger than 64 KiB"] };
+  }
+  const parsed = parseStrictJson(text);
+  if (!parsed.ok) return { ok: false, problems: [parsed.problem] };
+  const root = parsed.value;
+  if (!isObject(root)) return { ok: false, problems: ["it must be a JSON object"] };
+
+  const problems: string[] = [];
+  problems.push(
+    ...unknownKeys(
+      root,
+      ["schemaVersion", "upstream", "kit", "paths", "values", "detached", "ruleRemoved"],
+      "",
+    ),
+  );
+  if (root.schemaVersion !== 1) {
+    problems.push("schemaVersion must be exactly 1 (this checker does not know any other number)");
+  }
+  const upstream = root.upstream;
+  if (upstream !== "tracked" && upstream !== "standalone") {
+    problems.push('upstream must be exactly "tracked" or "standalone"');
+  }
+
+  const kit = root.kit;
+  let repository = "";
+  let tag = "";
+  if (!isObject(kit)) {
+    problems.push("kit must be an object with repository and tag");
+  } else {
+    problems.push(...unknownKeys(kit, ["repository", "tag"], "kit "));
+    const repositoryProblems = checkRepository(kit.repository);
+    problems.push(...repositoryProblems);
+    if (repositoryProblems.length === 0) repository = String(kit.repository);
+    if (typeof kit.tag !== "string" || !TAG_SHAPE.test(kit.tag)) {
+      problems.push(
+        `kit.tag must be a release tag such as v2.0.0${typeof kit.tag === "string" ? `, not ${show(kit.tag)}` : ""}`,
+      );
+    } else tag = kit.tag;
+  }
+
+  const paths: string[] = [];
+  if (!Array.isArray(root.paths) || root.paths.length < 1 || root.paths.length > MAX_PATHS) {
+    problems.push(`paths must be a list of 1 to ${MAX_PATHS} entries`);
+  } else {
+    const seen = new Set<string>();
+    const seenLower = new Map<string, string>();
+    for (const entry of root.paths as unknown[]) {
+      if (typeof entry !== "string") {
+        problems.push("every entry in paths must be a string");
+        continue;
+      }
+      const entryProblems = checkPathEntry(entry, context.kitFiles);
+      problems.push(...entryProblems);
+      if (entryProblems.length > 0) continue;
+      if (seen.has(entry)) {
+        problems.push(`path entry ${show(entry)} is listed twice`);
+        continue;
+      }
+      const earlier = seenLower.get(entry.toLowerCase());
+      if (earlier !== undefined) {
+        problems.push(
+          `path entries ${show(earlier)} and ${show(entry)} differ only in letter case`,
+        );
+        continue;
+      }
+      seen.add(entry);
+      seenLower.set(entry.toLowerCase(), entry);
+      paths.push(entry);
+      if (context.isLink) {
+        const parts = entry.replace(/\/$/, "").split("/");
+        for (let length = 1; length <= parts.length; length += 1) {
+          const prefix = parts.slice(0, length).join("/");
+          if (context.isLink(prefix)) {
+            problems.push(
+              `path entry ${show(entry)} is, or passes through, a symbolic link (${show(prefix)})`,
+            );
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  const values: Record<string, string[]> = {};
+  if (!isObject(root.values)) {
+    problems.push("values must be an object that maps a kit file to the keys the app may set");
+  } else {
+    for (const [file, keys] of Object.entries(root.values)) {
+      const allowed = Object.hasOwn(KIT_VALUES, file) ? KIT_VALUES[file] : undefined;
+      if (allowed === undefined) {
+        problems.push(`values names ${show(file)}, a kit file the app may not set keys in`);
+        continue;
+      }
+      if (!Array.isArray(keys) || keys.length === 0) {
+        problems.push(`values[${show(file)}] must be a non-empty list of keys`);
+        continue;
+      }
+      const listed = new Set<string>();
+      const accepted: string[] = [];
+      for (const key of keys as unknown[]) {
+        if (typeof key !== "string") {
+          problems.push(`values[${show(file)}] holds a key that is not a string`);
+          continue;
+        }
+        const segments = (key.endsWith(".+") ? key.slice(0, -2) : key).split(".");
+        if (!segments.every((segment) => KEY_SEGMENT.test(segment))) {
+          problems.push(`values[${show(file)}] has the malformed key ${show(key)}`);
+          continue;
+        }
+        if (!allowed.includes(key)) {
+          problems.push(
+            `values[${show(file)}] may not list the key ${show(key)}: it stays the kit's`,
+          );
+          continue;
+        }
+        if (listed.has(key)) {
+          problems.push(`values[${show(file)}] lists the key ${show(key)} twice`);
+          continue;
+        }
+        listed.add(key);
+        accepted.push(key);
+      }
+      values[file] = accepted;
+    }
+  }
+
+  let detached: { on: string; record: string } | undefined;
+  if (root.detached !== undefined) {
+    if (upstream === "tracked") {
+      problems.push('detached is only for a standalone app; remove it while upstream is "tracked"');
+    } else if (!isObject(root.detached)) {
+      problems.push("detached must be an object with on and record");
+    } else {
+      const found = root.detached;
+      problems.push(...unknownKeys(found, ["on", "record"], "detached "));
+      if (typeof found.on !== "string" || !isCalendarDate(found.on)) {
+        problems.push("detached.on must be a date as YYYY-MM-DD");
+      }
+      if (typeof found.record !== "string" || !RECORD_PATH.test(found.record)) {
+        problems.push("detached.record must be a path such as decisions/0005-detach-from-kit.md");
+      }
+      if (
+        typeof found.on === "string" &&
+        typeof found.record === "string" &&
+        isCalendarDate(found.on) &&
+        RECORD_PATH.test(found.record)
+      ) {
+        detached = { on: found.on, record: found.record };
+      }
+    }
+  } else if (upstream === "standalone") {
+    problems.push('detached is required while upstream is "standalone" (kit:detach writes it)');
+  }
+
+  let ruleRemoved: { on: string; record: string } | undefined;
+  if (root.ruleRemoved !== undefined) {
+    if (upstream === "standalone") {
+      problems.push(
+        "ruleRemoved is only for a tracked app; a standalone app has its detach record",
+      );
+    } else if (!isObject(root.ruleRemoved)) {
+      problems.push("ruleRemoved must be an object with on and record");
+    } else {
+      const found = root.ruleRemoved;
+      problems.push(...unknownKeys(found, ["on", "record"], "ruleRemoved "));
+      if (typeof found.on !== "string" || !isCalendarDate(found.on)) {
+        problems.push("ruleRemoved.on must be a date as YYYY-MM-DD");
+      }
+      if (typeof found.record !== "string" || !REMOVAL_RECORD_PATH.test(found.record)) {
+        problems.push(
+          "ruleRemoved.record must be a path such as docs/app/decisions/0001-remove-upgrade-rule.md",
+        );
+      }
+      if (
+        typeof found.on === "string" &&
+        typeof found.record === "string" &&
+        isCalendarDate(found.on) &&
+        REMOVAL_RECORD_PATH.test(found.record)
+      ) {
+        ruleRemoved = { on: found.on, record: found.record };
+      }
+    }
+  }
+
+  if (problems.length > 0) return { ok: false, problems };
+  const app: KitApp = {
+    schemaVersion: 1,
+    upstream: upstream as Upstream,
+    kit: { repository, tag },
+    paths,
+    values,
+  };
+  if (detached) app.detached = detached;
+  if (ruleRemoved) app.ruleRemoved = ruleRemoved;
+  return { ok: true, value: app };
+}
+
+// ----------------------------------------------------------------------------------------------
+// The rule block in AGENTS.md
+
+export type RuleBlock =
+  | { state: "present"; beginLine: number; endLine: number; text: string }
+  | { state: "removed" }
+  | { state: "detached"; line: number; on: string; record: string }
+  | { state: "malformed"; problems: { line?: number; problem: string }[] };
+
+const DETACHED_NOTE =
+  /^<!-- kit-rule:stay-upgradable:detached --> This app left the secretcity dev kit on (\d{4}-\d{2}-\d{2}) and is now its own standalone repository: it takes no further kit releases\. The decision is in (decisions\/\d{4}-detach-from-kit\.md)\.$/;
+
+/** Newlines as `\n`, one leading byte-order mark dropped. */
+export function normaliseText(text: string): string {
+  const unmarked = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  return unmarked.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+}
+
+function isNearMarker(line: string): boolean {
+  const flat = line
+    .normalize("NFKC")
+    .replace(/\p{Cf}/gu, "")
+    .toLowerCase();
+  return (
+    flat.includes("kit-rule") ||
+    flat.includes("stay-upgradable") ||
+    flat.includes("stay upgradable")
+  );
+}
+
+/** Reads the stay-upgradable rule block out of AGENTS.md text. */
+export function parseRuleBlock(text: string | undefined): RuleBlock {
+  if (text === undefined) {
+    return { state: "malformed", problems: [{ problem: "AGENTS.md is missing" }] };
+  }
+  const lines = normaliseText(text).split("\n");
+  const begins: number[] = [];
+  const ends: number[] = [];
+  const detachedLines: number[] = [];
+  lines.forEach((line, at) => {
+    if (line === RULE_BEGIN) begins.push(at + 1);
+    else if (line === RULE_END) ends.push(at + 1);
+    else if (line.startsWith(RULE_DETACHED)) detachedLines.push(at + 1);
+  });
+  const markers = [...begins, ...ends];
+  const inside =
+    markers.length > 0 ? [Math.min(...markers), Math.max(...markers)] : ([0, 0] as const);
+  const near: number[] = [];
+  lines.forEach((line, at) => {
+    const number = at + 1;
+    if (line === RULE_BEGIN || line === RULE_END || line.startsWith(RULE_DETACHED)) return;
+    if (markers.length > 0 && number >= (inside[0] ?? 0) && number <= (inside[1] ?? 0)) return;
+    if (isNearMarker(line)) near.push(number);
+  });
+
+  const problems: { line?: number; problem: string }[] = [];
+  if (begins.length === 1 && ends.length === 0)
+    problems.push({ problem: "one begin marker and no end marker" });
+  if (begins.length === 0 && ends.length === 1)
+    problems.push({ problem: "no begin marker and one end marker" });
+  if (begins.length > 1) problems.push({ problem: `${begins.length} begin markers` });
+  if (ends.length > 1) problems.push({ problem: `${ends.length} end markers` });
+  if (begins.length === 1 && ends.length === 1 && (ends[0] ?? 0) < (begins[0] ?? 0)) {
+    problems.push({ line: ends[0] ?? 0, problem: "the end marker comes before the begin marker" });
+  }
+  for (const line of near)
+    problems.push({ line, problem: `line ${line} looks like a marker but is not one` });
+  if (detachedLines.length > 0 && markers.length > 0) {
+    problems.push({
+      line: detachedLines[0] ?? 0,
+      problem: "a detached note and a rule block together",
+    });
+  }
+  let detachedMatch: RegExpExecArray | null = null;
+  if (detachedLines.length > 0) {
+    const first = lines[(detachedLines[0] ?? 1) - 1] ?? "";
+    detachedMatch = DETACHED_NOTE.exec(first);
+    if (detachedLines.length > 1 || detachedMatch === null) {
+      problems.push({
+        line: detachedLines[0] ?? 0,
+        problem: "the detached note is not in the kit's form",
+      });
+    }
+  }
+  if (problems.length > 0) return { state: "malformed", problems };
+
+  if (begins.length === 1 && ends.length === 1) {
+    const [beginLine = 0, endLine = 0] = [begins[0], ends[0]];
+    return {
+      state: "present",
+      beginLine,
+      endLine,
+      text: lines.slice(beginLine - 1, endLine).join("\n"),
+    };
+  }
+  if (detachedMatch && detachedLines.length === 1) {
+    return {
+      state: "detached",
+      line: detachedLines[0] ?? 0,
+      on: detachedMatch[1] ?? "",
+      record: detachedMatch[2] ?? "",
+    };
+  }
+  return { state: "removed" };
+}
+
+// ----------------------------------------------------------------------------------------------
+// Free text a person supplies to `kit:detach`, and the decision record it writes
+
+/** Why `value` is not acceptable as `--approved-by` or `--reason` (empty list: it is). Pass the value after NFC and trimming. */
+export function checkFreeText(value: string, field: "approved-by" | "reason"): string[] {
+  const flag = `--${field}`;
+  const text = value.normalize("NFC").replace(/^ +| +$/g, "");
+  if (text === "") return [`${flag} is empty.`];
+  const bad = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}\p{Cs}]/u.exec(text);
+  if (bad) {
+    const code = (bad[0].codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0");
+    return [
+      `${flag} has a control or invisible character (U+${code}); give one line of plain text.`,
+    ];
+  }
+  const limit = field === "approved-by" ? 100 : 300;
+  if ([...text].length > limit) return [`${flag} is longer than ${limit} characters.`];
+  if (!/\p{L}/u.test(text)) return [`${flag} has no letter.`];
+  if (field === "approved-by") {
+    const words = text.toLowerCase().split(/[^\p{L}\p{N}]+/u);
+    if (words.some((word) => AGENT_NAMES.includes(word))) {
+      return [
+        `${flag} names an agent or a tool. The approver is the person who owns this app, by name.`,
+      ];
+    }
+  }
+  return [];
+}
+
+/** Why the decision record at `path` is not a valid detach record (empty list: it is). `text` is `undefined` when the file is absent. */
+export function validateDetachRecord(path: string, text: string | undefined): string[] {
+  return validateDecisionRecord("detach", path, text);
+}
+
+/** The same check for the record that lets the person remove the rule block (`kind` "remove-rule"). */
+export function validateDecisionRecord(
+  kind: "detach" | "remove-rule",
+  path: string,
+  text: string | undefined,
+): string[] {
+  const pattern = kind === "detach" ? RECORD_PATH : REMOVAL_RECORD_PATH;
+  const tag = kind === "detach" ? "detach-from-kit" : "remove-upgrade-rule";
+  const heading =
+    kind === "detach"
+      ? "# Detach from the secretcity dev kit"
+      : "# Remove the stay-upgradable rule";
+  if (!pattern.test(path)) {
+    return [
+      `the record path ${show(path)} is not ${kind === "detach" ? "decisions" : "docs/app/decisions"}/<four digits>-${tag}.md`,
+    ];
+  }
+  if (text === undefined) return [`the record ${path} does not exist`];
+  if (Buffer.byteLength(text, "utf8") > MAX_MANIFEST_BYTES)
+    return [`the record ${path} is larger than 64 KiB`];
+  const front = /^---\n([\s\S]*?)\n---\n/.exec(normaliseText(text));
+  if (!front) return [`the record ${path} has no front matter`];
+  let data: unknown;
+  try {
+    data = parseYaml(front[1] ?? "", { uniqueKeys: true });
+  } catch {
+    return [`the front matter of ${path} is not valid YAML`];
+  }
+  if (!isObject(data)) return [`the front matter of ${path} is not a map`];
+  const problems: string[] = [];
+  if (data.type !== "decision") problems.push(`${path} front matter needs type: decision`);
+  if (data.status !== "accepted") problems.push(`${path} front matter needs status: accepted`);
+  if (typeof data.date !== "string" || !isCalendarDate(data.date)) {
+    problems.push(`${path} front matter needs an ISO date`);
+  }
+  if (!Array.isArray(data.deciders) || data.deciders.length === 0) {
+    problems.push(`${path} front matter needs a non-empty deciders list`);
+  } else {
+    for (const decider of data.deciders as unknown[]) {
+      if (typeof decider !== "string") {
+        problems.push(`${path} deciders holds an entry that is not a string`);
+        continue;
+      }
+      const trimmed = decider.normalize("NFC").replace(/^ +| +$/g, "");
+      for (const problem of checkFreeText(trimmed, "approved-by")) {
+        problems.push(`${path} deciders: ${problem.replace(/^--approved-by /, "an entry ")}`);
+      }
+    }
+  }
+  if (!Array.isArray(data.tags) || !(data.tags as unknown[]).includes(tag)) {
+    problems.push(`${path} front matter needs ${tag} in tags`);
+  }
+  if (!normaliseText(text).split("\n").includes(heading)) {
+    problems.push(`${path} is missing the heading "${heading}"`);
+  }
+  return problems;
+}

@@ -7,6 +7,7 @@ import { directoryRules } from "./rules/directory-rules.ts";
 import { identityRules } from "./rules/identity-rules.ts";
 import { lookAndFeelRules } from "./rules/look-and-feel-rules.ts";
 import { routingRules } from "./rules/routing-rules.ts";
+import { upgradabilityRules } from "./rules/upgradability-rules.ts";
 import { workerRules } from "./rules/worker-rules.ts";
 
 /** Every rule baseline-check knows, in id order. */
@@ -20,6 +21,7 @@ export const BASELINE_RULES: readonly (StaticRule | ManualRule)[] = [
   ...workerRules,
   ...alchemyRules,
   ...deliveryRules,
+  ...upgradabilityRules,
 ].sort((left, right) => left.id.localeCompare(right.id));
 
 /** The baseline version these rules implement. */

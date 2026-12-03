@@ -1,8 +1,11 @@
-// The overlay check, for a copy of the kit that carries its own files on top of a kit release
-// (docs/overlay.md). It fails when the copy has changed a kit file instead of adding its own, so
-// every kit change is made in the kit and every copy can take the next release without conflicts.
+// The overlay's rules, for a copy of the kit that carries its own files on top of a kit release
+// (docs/overlay.md). The check fails when the copy has changed a kit file instead of adding its own,
+// so every kit change is made in the kit and every copy can take the next release without conflicts.
 //   vp run kit:overlay-check                     check the working tree against the kit release
 //   vp run kit:overlay-check -- --outgoing <rev> check one commit is safe to send to the kit
+//
+// The command is an alias of vp run kit:upstream-check: both run tooling/kit/check-upstream.mjs, which
+// imports the functions below. Running this file directly does the same.
 //
 // The copy lists what it owns in kit-overlay.json at the repository root. Without that file this
 // is the kit itself, and the check passes with nothing to do.
@@ -13,13 +16,9 @@
 //     "values": { "service.yaml": ["brand.theme", "forge"] },       kit files where it may set keys
 //     "forbidden": ["git.example.internal", "@example.com"]        text that must never reach the kit
 //   }
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { checkPathGrammar, coveredBy } from "@secretcity/baseline-check/upgradability";
 import { parseDocument } from "yaml";
-
-const root = new URL("../../", import.meta.url);
-const manifestPath = new URL("kit-overlay.json", root);
 
 /**
  * Files the generators write from the theme, the brand and the frame settings. A copy with its own
@@ -41,6 +40,8 @@ export const GENERATED = [
   "apps/web/public/apple-touch-icon.png",
   "apps/web/public/site.webmanifest",
   "packages/create-app/template/",
+  // The kit's description of its own files: rewritten by `vp run kit:files`, which ready holds current.
+  "tooling/kit/kit-files.json",
 ];
 
 /** Files where only a generated block may differ: the block is cut out before comparing. */
@@ -62,6 +63,8 @@ export function withoutLines(text, patterns) {
 }
 
 const startsWithAny = (path, prefixes) => prefixes.some((prefix) => path.startsWith(prefix));
+/** True when the path is one of the entries, or inside one that is a folder (ends in `/`). */
+const ownedBy = (path, entries) => entries.some((entry) => coveredBy(path, entry));
 
 /** Validates kit-overlay.json and returns it with defaults. Throws on a malformed manifest. */
 export function parseOverlay(text) {
@@ -75,6 +78,7 @@ export function parseOverlay(text) {
   }
   for (const path of overlay?.paths ?? []) {
     if (path.startsWith("/") || path.includes("..")) problems.push(`path ${path} must be relative`);
+    else problems.push(...checkPathGrammar(path));
   }
   const values = overlay?.values ?? {};
   if (typeof values !== "object" || Array.isArray(values)) {
@@ -141,7 +145,7 @@ export function withoutBlock(text, [begin, end]) {
 export function overlayProblems(changed, overlay, read) {
   const problems = [];
   for (const path of changed) {
-    if (startsWithAny(path, overlay.paths) || path === "kit-overlay.json") continue;
+    if (ownedBy(path, overlay.paths) || path === "kit-overlay.json") continue;
     if (startsWithAny(path, GENERATED)) continue;
     if (Object.hasOwn(GENERATED_BLOCKS, path)) {
       const block = GENERATED_BLOCKS[path];
@@ -189,7 +193,7 @@ export function overlayProblems(changed, overlay, read) {
 export function outgoingProblems({ files, addedLines }, overlay) {
   const problems = [];
   for (const path of files) {
-    if (startsWithAny(path, overlay.paths) || path === "kit-overlay.json") {
+    if (ownedBy(path, overlay.paths) || path === "kit-overlay.json") {
       problems.push(`${path} belongs to the copy, not the kit`);
     } else if (Object.hasOwn(overlay.values, path)) {
       problems.push(`${path} holds the copy's own values; send the kit's change by hand`);
@@ -202,81 +206,12 @@ export function outgoingProblems({ files, addedLines }, overlay) {
   return problems;
 }
 
-function git(args) {
-  return execFileSync("git", args, { cwd: fileURLToPath(root), encoding: "utf8" });
-}
-
-function readAt(revision, path) {
-  try {
-    return git(["show", `${revision}:${path}`]);
-  } catch {
-    return undefined;
-  }
-}
-
-function run() {
-  if (!existsSync(manifestPath)) {
-    console.log("No kit-overlay.json: this is the kit itself, so there is no overlay to check.");
-    return;
-  }
-  const overlay = parseOverlay(readFileSync(manifestPath, "utf8"));
-  const { tag, remote } = overlay.core;
-  try {
-    git(["rev-parse", "--verify", "--quiet", `${tag}^{commit}`]);
-  } catch {
-    console.error(
-      `The kit release ${tag} is not in this clone. Run \`git fetch ${remote} --tags\`, then run this again.`,
-    );
-    process.exit(1);
-  }
-
-  const argv = process.argv.slice(2).filter((arg) => arg !== "--");
-  const outgoing = argv.indexOf("--outgoing");
-  if (outgoing !== -1) {
-    const revision = argv[outgoing + 1];
-    if (!revision) {
-      console.error("--outgoing needs a commit, such as HEAD or a1b2c3d.");
-      process.exit(1);
-    }
-    const files = git(["diff-tree", "--no-commit-id", "--name-only", "-r", revision])
-      .split("\n")
-      .filter(Boolean);
-    const addedLines = git(["show", "--format=", revision])
-      .split("\n")
-      .filter((line) => line.startsWith("+") && !line.startsWith("+++"));
-    const problems = outgoingProblems({ files, addedLines }, overlay);
-    if (problems.length > 0) {
-      console.error(`Commit ${revision} must not go to the kit as it stands:`);
-      for (const problem of problems) console.error(`- ${problem}`);
-      process.exit(1);
-    }
-    console.log(
-      `Commit ${revision} touches kit files only and carries none of the copy's forbidden text. Cherry-pick it onto a branch of the kit: git switch -c core/<slug> ${remote}/main && git cherry-pick ${revision}`,
-    );
-    return;
-  }
-
-  // Committed and uncommitted changes against the release, and files not yet tracked.
-  const changed = [
-    ...git(["diff", "--name-only", tag]).split("\n"),
-    ...git(["ls-files", "--others", "--exclude-standard"]).split("\n"),
-  ].filter(Boolean);
-  const read = (path, side) => {
-    if (side === "core") return readAt(tag, path);
-    const file = new URL(path, root);
-    return existsSync(file) ? readFileSync(file, "utf8") : undefined;
-  };
-  const problems = overlayProblems([...new Set(changed)].sort(), overlay, read);
-  if (problems.length > 0) {
-    console.error(
-      `This copy changes ${problems.length} kit file(s) against ${tag}. Make the change in the kit and take it with the next release, or add the file to kit-overlay.json if the copy owns it:`,
-    );
-    for (const { path, reason } of problems) console.error(`- ${path}: ${reason}`);
-    process.exit(1);
-  }
-  console.log(
-    `The copy changes no kit file against ${tag}: ${overlay.paths.length} path(s) of its own, values in ${Object.keys(overlay.values).join(", ") || "no kit file"}.`,
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { runCheck } = await import("./check-upstream.mjs");
+  process.exit(
+    runCheck({
+      root: fileURLToPath(new URL("../../", import.meta.url)),
+      argv: process.argv.slice(2),
+    }),
   );
 }
-
-if (process.argv[1] === fileURLToPath(import.meta.url)) run();

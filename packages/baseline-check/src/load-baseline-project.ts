@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -222,6 +222,15 @@ export function loadBaselineProject(options: LoadBaselineProjectOptions): Baseli
     uiFiles,
     kind,
     readFile,
+    inspectPath(repoRelativePath) {
+      try {
+        const found = lstatSync(join(repoRoot, repoRelativePath));
+        const kind = found.isSymbolicLink() ? "link" : found.isDirectory() ? "directory" : "file";
+        return { kind, size: found.size };
+      } catch {
+        return { kind: "missing", size: 0 };
+      }
+    },
     listDirectory(repoRelativePath) {
       const directory = join(repoRoot, repoRelativePath);
       return existsSync(directory) && statSync(directory).isDirectory()

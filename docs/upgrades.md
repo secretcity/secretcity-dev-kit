@@ -1,0 +1,51 @@
+# Keeping an app upgradable
+
+An app made from the kit takes later kit releases with `copier update`. That works only while the app has not edited the files the kit ships: every edit becomes a conflict at the next update. So an app changes **the files it owns** and nothing else, and where it needs different behaviour it sets an option or uses an extension point. This page says which files an app owns and lists the extension points. The design is in [`design/stay-upgradable.md`](design/stay-upgradable.md).
+
+## What the app owns: `kit-app.json`
+
+`vp run kit:init` writes `kit-app.json` at the app's root. It lists what the app owns:
+
+| Field      | Holds                                                                                                                                                                                |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `upstream` | `tracked` while the app takes kit releases; `standalone` after the person detaches it                                                                                                |
+| `kit`      | The kit's address and the release tag the app was made from or last updated to. After `copier update`, set `kit.tag` to the release it took                                          |
+| `paths`    | The files and folders the app owns. A folder ends in `/`; an entry without a final `/` names one file exactly                                                                        |
+| `values`   | Kit files where the app may set the listed keys, such as `service.yaml` `brand`. A key ending in `.+` lets the app add entries to that map (dependencies) and never change the kit's |
+
+An entry in `paths` must be one of the app's own places (the table below, any `apps/<name>/` other than `web`, or a new theme folder `packages/ui/themes/<name>/`). Anything else the kit ships, such as `tooling/`, `skills/`, `AGENTS.md` or `apps/web/worker/entry.ts`, is refused, and so are the kit's own routes (`__root`, `profile`, `admin.*`) and migrations (every file the kit ships and every number from 9000 up). If an app needs one of those, take it to the kit as a proposed option, or ask the person about detaching.
+
+`vp run kit:upstream-check`, part of `vp run ready`, compares the working tree with the snapshot of the kit in `tooling/kit/kit-files.json` and fails on a kit file that differs. Outputs the generators write (tokens, brand, the route tree, the lock file) may differ. `vp run kit:overlay-check` is the same command, kept for overlays.
+
+## Where each kind of change goes
+
+| You want to                              | Put it in                                                                                                  |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Add a page                               | `apps/web/src/routes/<name>.tsx`, and its components in `apps/web/src/app/`                                |
+| Add a link to the left rail              | `apps/web/src/app/navigation.ts` (`appNavigation`), merged above the kit's Administration group            |
+| Add or override styles                   | `apps/web/src/app/app.css`, imported last by `src/style.css`                                               |
+| Add a Worker route (an API for the app)  | `apps/web/worker/app/routes.ts` (`appRoutes`): called after sign-in and the role check, before "not found" |
+| Declare a tool the app offers            | `apps/web/worker/app/tools.ts` (`appTools`); the kit passes the list to each route as `context.tools`      |
+| Add a D1 table                           | `migrations/00NN_<name>.sql`, numbered below 9000 and above the app's last                                 |
+| Add static files                         | `apps/web/public/app/`                                                                                     |
+| Add end-to-end tests and fixtures        | `apps/web/tests/`; unit tests sit beside the code they test, in the folders above                          |
+| Write the app's own rules for agents     | `AGENTS.app.md`, which `AGENTS.md` tells agents to read; it adds to the kit's rules and never weakens them |
+| Write the app's own docs and decisions   | `docs/app/` (decisions in `docs/app/decisions/`)                                                           |
+| Name the app, set sign-in, domain, theme | `service.yaml` keys listed in `kit-app.json` `values` (the options in [`overlay.md`](overlay.md), rule 3)  |
+| Start a theme                            | `packages/ui/themes/<name>/` (a new folder; the kit's themes stay the kit's), then set `brand.theme`       |
+| Add a headless service                   | `apps/<name>/`, with its own `service.yaml`                                                                |
+| Turn on an add-on (after 2.0)            | `addons` in `service.yaml`. The key is listed now so the option arrives without a breaking change          |
+
+When none of these fits, say so and propose an option for the kit. A gap the kit finds becomes an option, not an edit to a kit file.
+
+## When a check fails
+
+`kit:upstream-check` names each file, why it is the kit's, and three ways forward: move the change to a file the app owns, use an option or extension point, or ask the person about detaching. It never helps to change `kit-app.json` `paths` to make a file the app's: the checker accepts only the places in the table above.
+
+## Two things only the person decides
+
+**Detaching** makes the app a standalone repository with no further direct update support from the kit: no `copier update`, no kit migrations, no `align-app`. Run by the person's approval, as `vp run kit:detach -- --approved-by "<name>" --reason "<one line>"`. It writes a decision record, sets `upstream` to `standalone` and replaces the rule in `AGENTS.md` with a one-line note. It is reversible only by hand.
+
+**Removing the rule** is a different choice. The person may not want the reminder in `AGENTS.md`, and the app still takes kit releases. Run by the person, at a terminal, as `vp run kit:remove-rule -- --approved-by "<name>" [--reason "<one line>"]`. It writes a dated record in `docs/app/decisions/` that names the person, notes it in `kit-app.json` (`ruleRemoved`), and deletes the rule block. The app stays `tracked`, and the check still reports every kit file that differs, as warnings that do not fail. The command refuses when `CI` is set or when it is not attached to a terminal, so an agent cannot run it unattended. A missing rule block without that record fails the check and baseline rule BL-801.
+
+An agent never runs either command on its own judgement, and never removes the block or widens `paths` to make a check pass.

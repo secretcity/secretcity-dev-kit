@@ -34,6 +34,8 @@ import {
   resolveAssistantSetting,
 } from "../src/lib/app-settings.ts";
 import { parseAppDisplayName } from "../src/lib/app-profile.ts";
+import { appRoutes } from "./app/routes.ts";
+import { appTools } from "./app/tools.ts";
 
 const MAX_SETTINGS_REQUEST_BYTES = 4_096;
 
@@ -257,6 +259,19 @@ async function handleApplicationRequest(
       return saved.ok
         ? Response.json(saved.value, { headers: { "cache-control": "no-store" } })
         : appUserStoreFailureResponse(saved.error);
+    }
+
+    // The app's own routes (worker/app/routes.ts, the app's file), after sign-in and the role check.
+    for (const route of appRoutes) {
+      const answer = await route({
+        request,
+        url,
+        env,
+        deploymentKey,
+        user: appUser.value,
+        tools: appTools,
+      });
+      if (answer) return answer;
     }
 
     if (isApiRequest) return Response.json({ error: "not-found" }, { status: 404 });

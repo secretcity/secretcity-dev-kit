@@ -33,7 +33,7 @@ Some copies of the kit are kits themselves: a team's kit with its own theme, cod
 | `values`    | Kit files in which the overlay may set the listed keys (dotted paths). Any other difference in those files fails                    |
 | `forbidden` | Text that must never reach the kit: internal hostnames, address domains, team names. `--outgoing` refuses a commit that carries any |
 
-`vp run kit:overlay-check`, part of `vp run ready`, compares the working tree with `core.tag` and fails on any kit file the overlay changed. The outputs the generators write from the theme, brand and frame settings are allowed to differ (`GENERATED` in `tooling/kit/check-overlay.mjs`), and `vp run ready` already holds each to its source. In the kit, with no `kit-overlay.json`, the check passes with nothing to do. Copier leaves `kit-overlay.json` out of the apps an overlay makes.
+`vp run kit:overlay-check` (the same command as `vp run kit:upstream-check`, which every app runs too; [`upgrades.md`](upgrades.md)), part of `vp run ready`, compares the working tree with `core.tag` and fails on any kit file the overlay changed. The outputs the generators write from the theme, brand and frame settings are allowed to differ (`GENERATED` in `tooling/kit/check-overlay.mjs`), and `vp run ready` already holds each to its source. Entries in `paths` follow the same grammar as an app's: an entry ending in `/` is a folder, and any other entry names one file exactly. The check also holds `tooling/kit/kit-files.json`, the kit's description of its own files, current (`vp run kit:files` rewrites it). In the kit, with no `kit-overlay.json`, the check passes with nothing to do. Copier leaves `kit-overlay.json` out of the apps an overlay makes.
 
 ## The overlay's own rules for agents
 

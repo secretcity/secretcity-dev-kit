@@ -4,6 +4,15 @@ Releases are Git tags (`copier copy --vcs-ref <tag>`). The baseline contract the
 
 ## Unreleased
 
+### Added
+
+- **Apps stay upgradable.** Every app made from the kit carries `kit-app.json`, which lists the files it owns, and the stay-upgradable rule in `AGENTS.md`. `vp run kit:upstream-check` (part of `ready`; `kit:overlay-check` is the same command) fails when an app edits a kit file, using the snapshot in `tooling/kit/kit-files.json` that `vp run kit:files` writes. Baseline rule BL-801 holds `kit-app.json` and the rule block. `vp run kit:remove-rule` lets the person remove the rule with a dated record while the app keeps taking releases. Extension points for the app's Worker routes and tools, navigation entries, styles and agent rules are in [`docs/upgrades.md`](docs/upgrades.md).
+- `kit:init` writes `kit-app.json` and `AGENTS.app.md`, and no longer edits the Worker test.
+
+### Changed
+
+- Overlay `paths` entries follow the path grammar, and an entry without a final `/` names one file exactly. A missing `core.tag` in the clone now exits 2 instead of 1.
+
 ### Changed
 
 - **A lean starter.** `apps/web` starts with one starter page instead of the demo pages. The pattern, guide, colour, Kumo and shell pages moved to the kit's reference site in `apps/reference`: a static React site built from `packages/ui`, with no Worker and no sign-in. Copier leaves it out of an app, and `echarts` is no longer an app dependency.
