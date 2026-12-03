@@ -23,7 +23,8 @@ function HomeRoute() {
         add your first page: create a file under <code>src/routes</code> and add it to the
         navigation. Read <code>AGENTS.md</code> for how this app is built and what to keep, and
         <code> docs/design-system.md</code> before you change how anything looks. The kit's
-        reference site shows every pattern with sample data.
+        reference site, <a href="https://kit.secretcity.dev">kit.secretcity.dev</a>, shows every
+        pattern with sample data, and <code>docs/ui-patterns.md</code> has copy-ready recipes.
       </p>
     </section>
   );
