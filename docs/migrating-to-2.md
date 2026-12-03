@@ -7,7 +7,7 @@ An app made from a 1.x kit takes 2.0 with `copier update`. The kit ships a migra
 Start from a clean Git tree on a branch. Then, in order:
 
 1. `copier update --trust --vcs-ref v2.0.0`. `--trust` is required: Copier refuses to run a template's migrations without it. The migration prints what it wrote and what it kept; read it, or read `docs/app/migration-2-0.md` afterwards.
-2. `git rm <the files the notes list>`. The notes end with the exact command: it removes the originals of the page and library files the migration copied to folders your app owns (step 4 below). Skip it when the notes list none.
+2. `git rm -f <the files the notes list>`. The notes end with the exact command: it removes the originals of the page and library files the migration copied to folders your app owns (step 4 below). Skip it when the notes list none.
 3. `vp install`
 4. `vp run build`. It writes the route tree again.
 5. `vp run create-app:sync-template`. It brings the generated copy of the template app up to date.
@@ -19,7 +19,7 @@ The migration runs once. Its second step does its work only when its first step 
 ## What the migration does before the update
 
 1. **Copies the demo files you import or edited.** 2.0 moved the pattern, guide, colour, Kumo and shell pages out of `apps/web` and into the kit's reference site. If one of your own files imports one of them (or a demo component such as `pattern-parts.tsx`, or the sample data in `lib/pattern-samples.ts`), the migration copies it, and what it imports in turn, to `apps/web/src/app/demo/`, a folder your app owns, and points your files at the copies. If you edited a demo file, such as the landing page, your edited version is copied there even when nothing imports it; the update would otherwise delete it. A release file you edited that 2.0 deletes and that is not a demo file is kept at `docs/app/migration-2-0/<name>.1x.txt`, with the command to put it back. The originals are not deleted here. If a copied file imports a package 2.0 no longer ships in `apps/web`, such as `echarts`, the migration says so, and you add it to `apps/web/package.json` after the update.
-2. **Copies your own pages and libraries to folders you own.** Files that 1.x's `add-page` put in `apps/web/src/pages/` or `apps/web/src/lib/` (and any other of your TypeScript files in a folder 2.0 gives to the kit) are copied to `apps/web/src/app/<same path>`, or `apps/web/worker/app/<same path>` for the Worker. Every import is followed, in the copies and in your routes. The originals stay, because the migration never deletes your files; the notes list them with the exact `git rm`.
+2. **Copies your own pages and libraries to folders you own.** Files that 1.x's `add-page` put in `apps/web/src/pages/` or `apps/web/src/lib/` (and any other of your TypeScript files in a folder 2.0 gives to the kit) are copied to `apps/web/src/app/<same path>`, or `apps/web/worker/app/<same path>` for the Worker. Every import is followed, in the copies and in your routes. The originals stay, because the migration never deletes your files; the notes list them with the exact `git rm -f`.
 3. **Converts the bindings you added to `cloudflare.config.ts`.** In 2.0 the Alchemy stack declares the Worker, and your own resources and secrets go in `infra/app.ts`. The migration reads the config, tells the kit's own bindings from yours by comparing with the release you copied, and writes yours to `infra/app.ts` after the update (Copier puts the kit's empty file in place first, so the converted file waits at `docs/app/migration-2-0/infra-app.ts.txt`):
 
    | In `cloudflare.config.ts`                                     | In `infra/app.ts`                                                                          |
@@ -74,7 +74,7 @@ Moving the Worker from Workers Builds to Alchemy is a person's job, in this orde
 
 The migration also leaves these for you:
 
-- The originals of the files it copied (`git rm` is in the notes), so `vp run kit:upstream-check` passes. Files that are not TypeScript are listed, not copied: move each to `apps/web/src/app/`.
+- The originals of the files it copied (`git rm -f` is in the notes), so `vp run kit:upstream-check` passes. Files that are not TypeScript are listed, not copied: move each to `apps/web/src/app/`.
 - Your routes: move each one into a handler of `migratedRoutes`.
 - If the update left conflict markers, the migration lists the files. Resolve them, then run the steps under "Run it".
 - Remove what you no longer need: the demo copies once you stop using them, and `docs/app/migration-2-0/` (the saved `.1x.txt` files and the stash) once `infra/app.ts` is right.

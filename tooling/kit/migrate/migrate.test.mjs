@@ -594,7 +594,7 @@ export const primaryNavigation = [
       );
       expect(existsSync(join(app, "apps/web/src/pages/chores-page.tsx"))).toBe(true);
       expect(out.join("\n")).toContain(
-        "git rm apps/web/src/lib/chores-data.ts apps/web/src/pages/chores-page.tsx",
+        "git rm -f apps/web/src/lib/chores-data.ts apps/web/src/pages/chores-page.tsx",
       );
     });
 

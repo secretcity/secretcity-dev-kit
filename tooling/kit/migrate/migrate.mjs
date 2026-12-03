@@ -768,7 +768,7 @@ function renderNotes(notes, removals = []) {
     ...notes.map((note) => `- ${note}`),
     "",
     removals.length > 0
-      ? `Remove the originals of the files copied above: \`git rm ${removals.join(" ")}\`.`
+      ? `Remove the originals of the files copied above: \`git rm -f ${removals.join(" ")}\`.`
       : undefined,
     removals.length > 0 ? "" : undefined,
     "Next: run `vp install`, `vp run build`, `vp run create-app:sync-template` and `vp run ready`. If the update left conflict markers, `ready` fails until they are resolved.",
