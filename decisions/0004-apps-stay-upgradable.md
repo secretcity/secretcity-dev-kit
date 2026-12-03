@@ -68,13 +68,13 @@ Overlays keep `kit-overlay.json`. One shared checker reads either file. The kit 
 
 The overlay check is generalised into `kit:upstream-check` (`kit:overlay-check` stays as an alias) and is part of `vp run ready`. It compares the working tree with `kit.tag` and:
 
-| State                                                                      | Result                    |
-| -------------------------------------------------------------------------- | ------------------------- |
-| `upstream: tracked`, rule block present, kit file edited                   | Fails                     |
-| `upstream: tracked`, `paths` or `values` outside the kit's ownable list    | Fails                     |
-| `upstream: tracked`, rule block removed, with a removal record (section 8) | Reports the drift, passes |
-| `upstream: tracked`, rule block missing, no removal record                 | Fails                     |
-| `upstream: standalone`, with a detach record (section 5)                   | Passes with nothing to do |
+| State                                                                      | Result                                    |
+| -------------------------------------------------------------------------- | ----------------------------------------- |
+| `upstream: tracked`, rule block present, kit file edited                   | Fails                                     |
+| `upstream: tracked`, `paths` or `values` outside the kit's ownable list    | Fails                                     |
+| `upstream: tracked`, rule block removed, with a removal record (section 8) | Reports the drift and the removal, passes |
+| `upstream: tracked`, rule block missing, no removal record                 | Fails                                     |
+| `upstream: standalone`, with a detach record (section 5)                   | Reports the detach, passes                |
 
 Its error names the file, says why the file is the kit's, and gives the three ways forward: move the change to a path the app owns; use an option or an extension point; or ask the person whether to detach.
 
@@ -119,7 +119,7 @@ Neither the kit nor an agent removes the rule block on its own. A `copier update
 
 Removing the block does not detach the app. It keeps `kit-app.json` with `upstream: tracked`, keeps taking kit releases, and `kit:upstream-check` then reports drift without failing. The removal record is separate from a detach record, and the app can still detach later with `kit:detach`.
 
-What is closed is only the agent's route: deleting the block by hand, or widening `paths` or `values`, to make a check pass. Without a removal record a missing block fails the baseline rule, and a claim outside the ownable list fails the check.
+The agent's route (deleting the block by hand, or widening `paths` or `values`, to make a check pass) is made visible, not closed. Without a removal record a missing block fails the baseline rule, and a claim outside the ownable list fails the check. But an agent can write a removal record by hand, just as it can write a detach record. So on every run, `kit:upstream-check` prints that the rule was removed, by whom, on what date, and the record's path; for a detached app it prints the same for the detach record. Every later reviewer sees it.
 
 ## Consequences
 
