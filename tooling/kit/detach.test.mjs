@@ -1,0 +1,445 @@
+import { execFileSync } from "node:child_process";
+import { readdirSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, test } from "vite-plus/test";
+import {
+  parseRuleBlock,
+  validateDetachRecord,
+  RULE_BEGIN,
+} from "@secretcity/baseline-check/upgradability";
+import { detachRecordText, runDetach } from "./detach.mjs";
+import { runRemoveRule } from "./remove-rule.mjs";
+import { check, inKit, kitRoot, makeApp } from "./upgrade-fixture.mjs";
+
+const APPROVAL = ["--approved-by", "Sam Example", "--reason", "We need our own worker layout."];
+// The kit's own decision records take the first numbers, so the first detach record comes after them.
+const nextRecord = (app) => {
+  const highest = Math.max(
+    0,
+    ...readdirSync(app.path("decisions")).flatMap((name) => {
+      const match = /^(\d{4})-/.exec(name);
+      return match ? [Number(match[1])] : [];
+    }),
+  );
+  return `decisions/${String(highest + 1).padStart(4, "0")}-detach-from-kit.md`;
+};
+
+// These tests exercise the kit's own files (copier.yml, the snapshot), so they run in the kit and not in an app made from it.
+describe.skipIf(!inKit)("kit:detach", () => {
+  const apps = [];
+  const fresh = (options = {}) => {
+    const app = makeApp({ commit: true, ...options });
+    apps.push(app);
+    return app;
+  };
+  afterEach(() => {
+    for (const app of apps.splice(0)) app.dispose();
+  });
+
+  const run = (app, argv, options = {}) => {
+    const out = [];
+    const err = [];
+    const exitCode = runDetach({
+      root: app.root,
+      argv,
+      now: new Date(2026, 11, 3, 14, 0),
+      write: (line) => out.push(line),
+      warn: (line) => err.push(line),
+      ...options,
+    });
+    return { exitCode, out: out.join("\n"), err: err.join("\n") };
+  };
+  const clean = (app) => app.git("status", "--porcelain");
+  // BL-801 is an error for an app that claims baseline 2.0.0 or later, and a warning below.
+  const claimTwoPointZero = (app) => app.edit("service.yaml", "version: 1.2.0", "version: 2.0.0");
+  const baseline = (app) => {
+    // The command line the kit ships; exit 1 when any rule errors.
+    try {
+      const out = execFileSync(
+        process.execPath,
+        [join(kitRoot, "packages/baseline-check/bin/baseline-check.mjs"), app.root, "--json"],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+      );
+      return JSON.parse(out).findings.filter((item) => item.ruleId === "BL-801");
+    } catch (error) {
+      return JSON.parse(error.stdout).findings.filter((item) => item.ruleId === "BL-801");
+    }
+  };
+
+  test.each([
+    [[], /needs the person's approval, given as both --approved-by/],
+    [["--approved-by", "Sam Example"], /needs the person's approval/],
+    [["--reason", "x reason"], /needs the person's approval/],
+    [["--approved-by", "", "--reason", "x reason"], /--approved-by is empty/],
+    [["--approved-by", "  ", "--reason", "x reason"], /--approved-by is empty/],
+    [["--approved-by", "Sam", "--reason", ""], /--reason is empty/],
+    [["--approved-by", "Sam\nstatus: x", "--reason", "x reason"], /control or invisible/],
+    [["--approved-by", "Sam‮", "--reason", "x reason"], /control or invisible/],
+    [["--approved-by", "Sam", "--reason", "one\ntwo"], /control or invisible/],
+    [["--approved-by", "---", "--reason", "x reason"], /has no letter/],
+    [["--approved-by", "S".repeat(101), "--reason", "x reason"], /longer than 100/],
+    [["--approved-by", "Sam", "--reason", "r".repeat(301)], /longer than 300/],
+    [["--approved-by", "Claude", "--reason", "x reason"], /names an agent or a tool/],
+    [["--approved-by", "the assistant", "--reason", "x reason"], /names an agent or a tool/],
+    [["--approved-by", "Sam", "--approved-by", "Pat", "--reason", "x reason"], /given twice/],
+    [[...APPROVAL, "--yes"], /Unknown argument --yes/],
+    [[...APPROVAL, "--force"], /Unknown argument --force/],
+    [[...APPROVAL, "positional"], /Unknown argument positional/],
+    [["--approved-by", "--reason", "x reason"], /--approved-by needs a value/],
+  ])("it refuses a bad command line and writes nothing: %j", (argv, pattern) => {
+    const app = fresh();
+    const result = run(app, argv);
+    expect(result.exitCode).toBe(2);
+    expect(result.err).toMatch(/^kit:detach: refused\./);
+    expect(result.err).toMatch(pattern);
+    expect(result.out).toBe("");
+    expect(clean(app)).toBe(true);
+    expect(app.git("diff", "--quiet")).toBe(true);
+  });
+
+  test("it runs unattended once both flags are given: the person's approval is the agent's to relay", () => {
+    const app = fresh();
+    // No terminal check: `runDetach` takes no `interactive` argument, unlike `runRemoveRule`.
+    const result = run(app, APPROVAL);
+    expect(result.exitCode).toBe(0);
+  });
+
+  test("the record holds the date, approver, reason, last tag and what stops working", () => {
+    const app = fresh();
+    const RECORD = nextRecord(app);
+    const result = run(app, APPROVAL);
+    expect(result.exitCode).toBe(0);
+    expect(result.out).toBe(`kit:detach: this app is now a standalone repository.
+Wrote ${RECORD}
+Changed kit-app.json ("upstream": "standalone")
+Changed .copier-answers.yml (_detached: true)
+Changed AGENTS.md (the rule block is now a one-line note)
+Review these 4 files with the person and commit them together, as one commit of their own.`);
+    const record = app.read(RECORD);
+    expect(validateDetachRecord(RECORD, record)).toEqual([]);
+    expect(record).toContain("date: 2026-12-03");
+    expect(record).toContain('deciders: ["Sam Example"]');
+    expect(record).toContain("We need our own worker layout.");
+    expect(record).toContain("Approved by Sam Example on 2026-12-03.");
+    expect(record).toContain("The last kit release it took is v1.2.0.");
+    expect(record).toContain(
+      'kit: { repository: "https://github.com/secretcity/secretcity-dev-kit.git", tag: "v1.2.0", commit: "v1.2.0" }',
+    );
+    for (const stops of ["`copier update`", "`align-app`", "Kit migrations"]) {
+      expect(record).toContain(stops);
+    }
+    expect(record).toContain("## Reversing this");
+    expect(record).toContain("Detaching is reversible only by hand.");
+  });
+
+  test("kit-app.json becomes standalone and points at the record; nothing else in it changes", () => {
+    const app = fresh();
+    const RECORD = nextRecord(app);
+    const before = JSON.parse(app.read("kit-app.json"));
+    run(app, APPROVAL);
+    const after = JSON.parse(app.read("kit-app.json"));
+    expect(after.upstream).toBe("standalone");
+    expect(after.detached).toEqual({ on: "2026-12-03", record: RECORD });
+    const { upstream: _a, ...restBefore } = before;
+    const { upstream: _b, detached: _c, ...restAfter } = after;
+    expect(restAfter).toEqual(restBefore);
+    expect(Object.keys(after)).toEqual([...Object.keys(before), "detached"]);
+  });
+
+  test("copier answers keep every key and gain _detached", () => {
+    const app = fresh({
+      answers:
+        "# Changes here will be overwritten by Copier\n_commit: v1.2.0\n_src_path: gh:secretcity/secretcity-dev-kit\nforge: github\nname: Chores",
+    });
+    run(app, APPROVAL);
+    expect(app.read(".copier-answers.yml")).toBe(
+      "# Changes here will be overwritten by Copier\n_commit: v1.2.0\n_src_path: gh:secretcity/secretcity-dev-kit\nforge: github\nname: Chores\n_detached: true\n",
+    );
+  });
+
+  test("a copy without answers says so in the record and writes nothing there", () => {
+    const app = fresh();
+    const RECORD = nextRecord(app);
+    app.remove(".copier-answers.yml");
+    app.git("add", "-A");
+    app.git("commit", "-q", "-m", "no answers");
+    const result = run(app, APPROVAL);
+    expect(result.exitCode).toBe(0);
+    expect(result.out).not.toContain(".copier-answers.yml");
+    expect(app.read(RECORD)).toContain("There was no `.copier-answers.yml`");
+    expect(validateDetachRecord(RECORD, app.read(RECORD))).toEqual([]);
+  });
+
+  test("the rule block becomes the one-line note and nothing else in AGENTS.md changes", () => {
+    const app = fresh();
+    const RECORD = nextRecord(app);
+    const before = app.read("AGENTS.md");
+    run(app, APPROVAL);
+    const after = app.read("AGENTS.md");
+    const note = `<!-- kit-rule:stay-upgradable:detached --> This app left the secretcity dev kit on 2026-12-03 and is now its own standalone repository: it takes no further kit releases. The decision is in ${RECORD}.`;
+    expect(parseRuleBlock(after)).toEqual({
+      state: "detached",
+      line: expect.any(Number),
+      on: "2026-12-03",
+      record: RECORD,
+    });
+    expect(after).toContain(`\n${note}\n`);
+    expect(after).not.toContain(RULE_BEGIN);
+    // The kit's text with the block's lines swapped for the note: nothing the person typed is in it.
+    const lines = before.split("\n");
+    const begin = lines.indexOf(RULE_BEGIN);
+    const end = lines.indexOf("<!-- kit-rule:stay-upgradable:end -->");
+    expect(after).toBe([...lines.slice(0, begin), note, ...lines.slice(end + 1)].join("\n"));
+    expect(after).not.toContain("Sam Example");
+  });
+
+  test("a removed block gets the note under the title", () => {
+    const app = fresh();
+    expect(
+      runRemoveRule({
+        root: app.root,
+        argv: ["--approved-by", "Sam Example"],
+        interactive: true,
+        now: new Date(2026, 11, 2),
+        write: () => {},
+        warn: () => {},
+      }),
+    ).toBe(0);
+    app.git("add", "-A");
+    app.git("commit", "-q", "-m", "remove the rule");
+    const result = run(app, APPROVAL);
+    expect(result.exitCode).toBe(0);
+    const agents = app.read("AGENTS.md");
+    expect(parseRuleBlock(agents).state).toBe("detached");
+    const lines = agents.split("\n");
+    const title = lines.findIndex((line) => line.startsWith("# "));
+    expect(lines[title + 1]).toBe("");
+    expect(lines[title + 2]).toMatch(/^<!-- kit-rule:stay-upgradable:detached --> /);
+    expect(lines[title + 3]).toBe("");
+    // The earlier removal's marker in kit-app.json goes, because only a tracked app has one.
+    expect(JSON.parse(app.read("kit-app.json")).ruleRemoved).toBeUndefined();
+    expect(app.read("docs/app/decisions/0001-remove-upgrade-rule.md")).toContain(
+      "Remove the stay-upgradable rule",
+    );
+  });
+
+  test("the record number follows the highest in decisions/", () => {
+    const app = fresh();
+    app.write("decisions/0009-something.md", "x\n");
+    app.write("decisions/notes.md", "x\n");
+    app.git("add", "-A");
+    app.git("commit", "-q", "-m", "records");
+    const result = run(app, APPROVAL);
+    expect(result.out).toContain("Wrote decisions/0010-detach-from-kit.md");
+    expect(JSON.parse(app.read("kit-app.json")).detached.record).toBe(
+      "decisions/0010-detach-from-kit.md",
+    );
+  });
+
+  test("a detached app passes the check, which prints the record, and passes BL-801", async () => {
+    const app = fresh();
+    const RECORD = nextRecord(app);
+    expect(run(app, APPROVAL).exitCode).toBe(0);
+    // Edit a kit file and delete the snapshot: a standalone app has nothing to compare.
+    app.write("apps/web/worker/entry.ts", "export {};\n");
+    app.remove("tooling/kit/kit-files.json");
+    claimTwoPointZero(app);
+    const result = await check(app);
+    expect(result.exitCode).toBe(0);
+    expect(result.out).toBe(
+      `kit:upstream-check: this app is standalone since 2026-12-03 (${RECORD}). It takes no kit releases, so there is nothing to check.`,
+    );
+    const json = await check(app, ["--json"]);
+    expect(JSON.parse(json.out)).toMatchObject({ mode: "app", state: "standalone", exitCode: 0 });
+    expect(baseline(app).filter((item) => item.severity === "error")).toEqual([]);
+  });
+
+  test("a detached app without its record fails both the check and BL-801", async () => {
+    const app = fresh();
+    const RECORD = nextRecord(app);
+    expect(run(app, APPROVAL).exitCode).toBe(0);
+    app.remove(RECORD);
+    claimTwoPointZero(app);
+    const result = await check(app);
+    expect(result.exitCode).toBe(1);
+    expect(result.err).toContain(`the record ${RECORD} does not exist`);
+    expect(result.err).toContain("only `vp run kit:detach` writes the record");
+    const found = baseline(app).filter((item) => item.severity === "error");
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.map((item) => item.message).join("\n")).toContain("does not exist");
+  });
+
+  test("a hand-set standalone, with no detach, fails the check and BL-801", async () => {
+    const app = fresh();
+    app.write(
+      "kit-app.json",
+      JSON.stringify({ ...JSON.parse(app.read("kit-app.json")), upstream: "standalone" }),
+    );
+    claimTwoPointZero(app);
+    expect((await check(app)).exitCode).toBe(1);
+    expect(baseline(app).filter((item) => item.severity === "error").length).toBeGreaterThan(0);
+  });
+
+  test("detaching is not removing the rule, and removing the rule is not detaching", () => {
+    const app = fresh();
+    run(app, APPROVAL);
+    app.git("add", "-A");
+    app.git("commit", "-q", "-m", "detach");
+    // Nothing in the detached app can remove a rule that is not there, and it never set ruleRemoved.
+    expect(JSON.parse(app.read("kit-app.json")).ruleRemoved).toBeUndefined();
+    const removal = [];
+    expect(
+      runRemoveRule({
+        root: app.root,
+        argv: ["--approved-by", "Sam Example"],
+        interactive: true,
+        write: () => {},
+        warn: (line) => removal.push(line),
+      }),
+    ).toBe(1);
+    expect(removal.join("\n")).toContain("already standalone");
+    // And a second detach refuses.
+    const again = run(app, APPROVAL);
+    expect(again.exitCode).toBe(1);
+    expect(again.err).toContain("This app is already standalone");
+
+    // Removing the rule leaves the app tracked: no record named detach, no `detached`, no `_detached`.
+    const other = fresh();
+    runRemoveRule({
+      root: other.root,
+      argv: ["--approved-by", "Sam Example"],
+      interactive: true,
+      write: () => {},
+      warn: () => {},
+    });
+    const manifest = JSON.parse(other.read("kit-app.json"));
+    expect(manifest.upstream).toBe("tracked");
+    expect(manifest.detached).toBeUndefined();
+    expect(other.read(".copier-answers.yml")).not.toContain("_detached");
+    expect(other.read("AGENTS.md")).not.toContain("kit-rule:stay-upgradable:detached");
+  });
+
+  test("a dry run writes nothing and shows the record", () => {
+    const app = fresh();
+    const result = run(app, [...APPROVAL, "--dry-run"]);
+    expect(result.exitCode).toBe(0);
+    expect(result.out).toContain(
+      `kit:detach: dry run; nothing written.\nWould write ${nextRecord(app)}\nWould change kit-app.json`,
+    );
+    expect(result.out).toContain("# Detach from the secretcity dev kit");
+    expect(clean(app)).toBe(true);
+    expect(app.git("diff", "--quiet")).toBe(true);
+  });
+
+  describe("it refuses on the repository's state and writes nothing", () => {
+    const expectRefused = (app, pattern, argv = APPROVAL) => {
+      const before = ["kit-app.json", "AGENTS.md", ".copier-answers.yml"].map((file) =>
+        app.read(file),
+      );
+      const result = run(app, argv);
+      expect(result.exitCode).toBe(1);
+      expect(result.err).toMatch(/^kit:detach: refused\./);
+      expect(result.err).toMatch(pattern);
+      expect(
+        ["kit-app.json", "AGENTS.md", ".copier-answers.yml"].map((file) => app.read(file)),
+      ).toEqual(before);
+      expect(
+        readdirSync(app.path("decisions")).filter((name) => name.includes("detach-from-kit")),
+      ).toEqual([]);
+    };
+
+    test("an uncommitted change or an untracked file", () => {
+      const dirty = fresh();
+      dirty.write("notes.txt", "x");
+      expectRefused(dirty, /Commit or stash your changes first/);
+      const edited = fresh();
+      edited.edit("README.md", "#", "# ");
+      expectRefused(edited, /Commit or stash your changes first/);
+    });
+
+    test("a malformed rule block", () => {
+      const app = fresh();
+      app.write(
+        "AGENTS.md",
+        app.read("AGENTS.md").replace("<!-- kit-rule:stay-upgradable:end -->", ""),
+      );
+      app.git("commit", "-qam", "break the block");
+      expectRefused(
+        app,
+        /rule block in AGENTS\.md is malformed: one begin marker and no end marker/,
+      );
+    });
+
+    test("an unparsable answers file", () => {
+      const app = fresh({ answers: "_commit: v1.2.0\n: [unclosed\n" });
+      expectRefused(app, /\.copier-answers\.yml is not valid YAML/);
+    });
+
+    test("a missing or invalid manifest, the kit itself and a folder that is not a repository", () => {
+      const invalid = fresh();
+      invalid.write("kit-app.json", "{}\n");
+      invalid.git("commit", "-qam", "bad manifest");
+      expectRefused(invalid, /kit-app\.json is invalid/);
+
+      const missing = fresh();
+      missing.remove("kit-app.json");
+      missing.git("add", "-A");
+      missing.git("commit", "-q", "-m", "no manifest");
+      expect(run(missing, APPROVAL).err).toContain(
+        "kit-app.json is missing or both manifests are here",
+      );
+
+      const kit = fresh();
+      kit.write("copier.yml", "_subdirectory: x\n");
+      kit.remove("kit-app.json");
+      kit.remove(".copier-answers.yml");
+      expect(run(kit, APPROVAL).err).toContain("this is the kit itself");
+    });
+
+    test("an overlay", () => {
+      const app = fresh();
+      app.write("kit-overlay.json", "{}\n");
+      app.remove("kit-app.json");
+      expect(run(app, APPROVAL).err).toContain("this is an overlay");
+    });
+
+    test("decisions as a symbolic link", () => {
+      const app = fresh();
+      app.remove("decisions");
+      app.git("add", "-A");
+      app.git("commit", "-q", "-m", "x");
+      symlinkSync("docs", join(app.root, "decisions"));
+      app.git("add", "-A");
+      app.git("commit", "-q", "-m", "link");
+      expectRefused(app, /decisions is a symbolic link/);
+    });
+  });
+
+  test("markdown and front matter in the values stay text", () => {
+    for (const reason of [
+      "<!-- kit-rule:stay-upgradable:begin -->",
+      "[link](javascript:alert(1))",
+      "| a | b |",
+      "# heading",
+      "- item",
+      "`code`",
+      'x", "y',
+      "---",
+    ]) {
+      const text = detachRecordText({
+        date: "2026-12-03",
+        approvedBy: 'Sam "Quote" <Example>',
+        reason,
+        kit: { repository: "https://github.com/o/r.git", tag: "v1.2.0" },
+      });
+      expect(validateDetachRecord("decisions/0005-detach-from-kit.md", text)).toEqual([]);
+      const lines = text.split("\n");
+      expect(lines.filter((line) => line.startsWith("<!-- kit-rule"))).toEqual([]);
+      expect(
+        lines.filter((line) => /^#{1,6} /.test(line)).map((line) => line.replace(/^(#+) .*/, "$1"))
+          .length,
+      ).toBe(5);
+      expect(text).toContain('deciders: ["Sam \\"Quote\\" <Example>"]');
+    }
+  });
+});

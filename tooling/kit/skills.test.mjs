@@ -117,6 +117,25 @@ for (const name of skillNames) {
   });
 }
 
+test("the skills that change an app tell the agent to keep it upgradable, and that only the person approves a detach", () => {
+  for (const name of ["new-app", "align-app", "add-page", "add-resource"]) {
+    const text = readFileSync(join(skillsDirectory, name, "SKILL.md"), "utf8");
+    expect(text, `${name} runs the upgrade check`).toContain("vp run kit:upstream-check");
+    expect(text, `${name} links the extension points`).toContain("docs/upgrades.md");
+    expect(text, `${name} says to take a kit change to the kit`).toMatch(/take it to the kit/i);
+    expect(text, `${name} says to ask the person`).toMatch(/ask the person/i);
+    expect(text, `${name} names the detach command`).toContain(
+      'vp run kit:detach -- --approved-by "<their name>" --reason "<one line>"',
+    );
+    expect(text, `${name} says never to detach on its own`).toMatch(
+      /Never detach on your own judgement or to make a check pass/,
+    );
+    expect(text, `${name} says detaching needs the person's express approval`).toMatch(
+      /express approval|expressly approved/,
+    );
+  }
+});
+
 test("path and link extraction ignores placeholders, globs and commands", () => {
   const body =
     "`apps/web/worker/entry.ts` `apps/<app>/x.ts` `migrations/9001_*` `vp run docs/x` " +

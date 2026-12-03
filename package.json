@@ -24,6 +24,7 @@
     "kit:overlay-check": "node tooling/kit/check-upstream.mjs",
     "kit:files": "node tooling/kit/kit-files.mjs",
     "kit:remove-rule": "node tooling/kit/remove-rule.mjs",
+    "kit:detach": "node tooling/kit/detach.mjs",
     "baseline:sync-migrations": "node tooling/kit/sync-baseline-migrations.mjs",
     "kit:init": "node tooling/kit/init-app.mjs",
     "catalog:validate": "node tooling/catalog/src/validate-service-manifest.mjs",
