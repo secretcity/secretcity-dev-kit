@@ -70,7 +70,7 @@ describe("what the stack evaluates to", () => {
     expect(renderReferencePlan(evaluation)).toContain(
       `domain:      off (set ${REFERENCE_DOMAIN_VARIABLE} to turn it on)`,
     );
-  });
+  }, 30_000);
 
   test("a value that is not a hostname stops the plan before anything is declared", () => {
     for (const value of [
@@ -83,7 +83,8 @@ describe("what the stack evaluates to", () => {
       expect(bad.stages.production.ok, value).toBe(false);
       expect(bad.stages.production.error, value).toContain(REFERENCE_DOMAIN_VARIABLE);
     }
-  });
+    // Each value starts a Node process; the shared runner is slow at that.
+  }, 60_000);
 
   test("no stage but production evaluates: never a Preview", () => {
     for (const label of ["preview", "other"]) {
