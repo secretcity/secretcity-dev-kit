@@ -40,7 +40,7 @@ _migrations:
         let standalone;
         try { standalone = String(JSON.parse(manifest).upstream).trim().toLowerCase() === "standalone"; }
         catch { standalone = /"upstream"\s*:\s*"standalone"/i.test(manifest); }
-        const answers = read(".copier-answers.yml").split(/\r?\n/).filter((line) => !/^\s*#/.test(line)).join("\n");
+        const answers = read(".copier-answers.yml").split(/\r\n|[\r\n\u0085\u2028\u2029]/).filter((line) => !/^\s*#/.test(line)).join("\n");
         const detached = /(^|[\s{,])_detached\s*:\s*["']?(true|yes|on|y)["']?\s*($|[\s,}#])/im.test(answers);
         if (standalone || detached) {
           console.error("copier update refused: this app was detached from the secretcity dev kit, so it takes no kit releases. Its decision record is in decisions/.");

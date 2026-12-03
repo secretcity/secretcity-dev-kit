@@ -466,6 +466,7 @@
     "tooling/kit/detach-review.test.mjs": {"sha256":"6c6a96a52037a0ff46201f7cb9efe556de34303aeb74e7bda31082c146017034"},
     "tooling/kit/detach-round2.test.mjs": {"sha256":"7442f19503ba13ce3747759d8893509fb5e356850c502b69c412a363de6029f6"},
     "tooling/kit/detach-round3.test.mjs": {"sha256":"694f448b6e996a67efcb6c3eceb967093f1807316a08ce6a151d1928dedce47e"},
+    "tooling/kit/detach-round4.test.mjs": {"sha256":"2c6992e6dea1c17948edb5e37942ed004cd31ffedf7b3f1dfc7b4fe851df4bd7"},
     "tooling/kit/detach.mjs": {"sha256":"c0cb06fa0ad9fd471e83db9c47d6f77dc642b756454c5a80e911885594207cab"},
     "tooling/kit/detach.test.mjs": {"sha256":"ce6e7ce4c65750bf0cb15fa139298b28b99deb899ec50507520cbea0aaaf50e1"},
     "tooling/kit/init-app.mjs": {"sha256":"be61140d9121048e6fad35f51c354f22565b7cef9428eb866e1b574bad4d2fd4"},
