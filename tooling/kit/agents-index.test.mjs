@@ -343,4 +343,30 @@ describe("the docs and skills index", () => {
     expect(result.exitCode).toBe(1);
     expect(result.err).toContain("malformed");
   });
+  test("an AGENTS.md that is already malformed says so, with line numbers, and does not blame the generated file", () => {
+    const folder = copyTree();
+    const agents = `${readFileSync(join(folder, "AGENTS.md"), "utf8")}\nWe stay upgradable.\n`;
+    writeFileSync(join(folder, "AGENTS.md"), agents);
+    const written = run(folder, []);
+    expect(written.exitCode).toBe(1);
+    expect(written.err).toContain("already malformed");
+    expect(written.err).toMatch(/line \d+ looks like a marker/);
+    expect(written.err).not.toContain("generated file");
+    const checked = run(folder, ["--check"]);
+    expect(checked.exitCode).toBe(1);
+    expect(checked.err).toContain("already malformed");
+    expect(checked.err).not.toContain("not written");
+    expect(readFileSync(join(folder, "AGENTS.md"), "utf8")).toBe(agents);
+  });
+
+  test("a doc file with an upper-case or long extension is refused, naming it, never skipped", () => {
+    for (const name of ["Runbook.MD", "runbook.Md", "runbook.markdown", "RUNBOOK.MARKDOWN"]) {
+      const folder = copyTree();
+      mkdirSync(join(folder, "docs", "app"), { recursive: true });
+      writeFileSync(join(folder, "docs", "app", name), "# Runbook\n\nBody.\n");
+      const result = run(folder, []);
+      expect(result.exitCode, name).toBe(1);
+      expect(result.err).toContain(`docs/app/${name}`);
+    }
+  });
 });

@@ -191,7 +191,7 @@ export function collectEntries(root) {
     const docsDirectory = join(root, directory);
     if (!existsSync(docsDirectory)) continue;
     for (const entry of readdirSync(docsDirectory, { withFileTypes: true })) {
-      if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
+      if (!entry.isFile() || !/\.(md|markdown)$/i.test(entry.name)) continue;
       const path = `${directory}/${entry.name}`;
       if (!DOC_FILE_NAME.test(entry.name)) {
         throw new IndexError(
@@ -352,13 +352,13 @@ function readIdentity(root, agents) {
 export const writesLlms = (root) => existsSync(join(root, "copier.yml"));
 
 /** The files this tree should hold: `{ path, text }` for AGENTS.md and, in the kit, llms.txt. Throws IndexError. */
-export function expectedFiles(root) {
+export function expectedFiles(root, { check = false } = {}) {
   const entries = collectEntries(root);
   const current = readFileSync(join(root, AGENTS_PATH), "utf8");
   for (const doc of entries.docs) checkRenderedLine(doc.path, docLine(doc));
   for (const skill of entries.skills) checkRenderedLine(skill.path, skillLine(skill));
   const agents = replaceIndexBlock(current, renderIndexBlock(entries));
-  checkWholeFile(current, agents);
+  checkWholeFile(current, agents, check);
   const bytes = Buffer.byteLength(agents);
   if (bytes > MAX_AGENTS_BYTES) throw new IndexError(sizeMessage(entries, agents, bytes));
   const files = [{ path: AGENTS_PATH, text: agents }];
@@ -372,24 +372,33 @@ export function expectedFiles(root) {
  * The backstop: the new AGENTS.md must still have exactly one index block and a rule block the
  * upgrade checks read the way they read the old one. Refuses to write it otherwise.
  */
-function checkWholeFile(before, after) {
+function checkWholeFile(before, after, check) {
   const count = (text, needle) => text.split(needle).length - 1;
+  // Under --check nothing is written, so the messages do not say that nothing was.
+  const outcome = check ? "" : ", so it was not written";
   if (count(after, END_MARKER) !== 1 || count(after, "<!-- agents-index:begin") !== 1) {
     throw new IndexError(
-      `${AGENTS_PATH}: the generated file would hold more than one index block, so it was not written.`,
+      `${AGENTS_PATH}: the generated file would hold more than one index block${outcome}.`,
     );
   }
   const was = parseRuleBlock(before);
   const now = parseRuleBlock(after);
   if (now.state === "malformed") {
     const problems = now.problems.map((item) => item.problem).join("; ");
+    if (was.state === "malformed") {
+      // The text outside the index already breaks the rule block; the generator did not cause it.
+      const lines = was.problems.flatMap((item) => (item.line === undefined ? [] : [item.line]));
+      throw new IndexError(
+        `${AGENTS_PATH} is already malformed: the stay-upgradable rule block reads as malformed in the current file (${was.problems.map((item) => item.problem).join("; ")}${lines.length > 0 ? `; line numbers are in the current file` : ""}). Fix it by hand; the generator leaves text outside the index alone and will not run until the rule block reads as present.`,
+      );
+    }
     throw new IndexError(
-      `${AGENTS_PATH}: the stay-upgradable rule block reads as malformed in the generated file (${problems}), so it was not written.`,
+      `${AGENTS_PATH}: the stay-upgradable rule block would read as malformed in the generated file (${problems})${outcome}.`,
     );
   }
   if (was.state === "present" && (now.state !== "present" || now.text !== was.text)) {
     throw new IndexError(
-      `${AGENTS_PATH}: the generated file would change the stay-upgradable rule block, so it was not written.`,
+      `${AGENTS_PATH}: the generated file would change the stay-upgradable rule block${outcome}.`,
     );
   }
 }
@@ -422,7 +431,7 @@ export function runAgentsIndex({ root, argv, write = console.log, warn = console
   }
   let files;
   try {
-    files = expectedFiles(root);
+    files = expectedFiles(root, { check: args.includes("--check") });
   } catch (error) {
     if (!(error instanceof IndexError)) throw error;
     warn(`agents-index: ${error.message}`);
