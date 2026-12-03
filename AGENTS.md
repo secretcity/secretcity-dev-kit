@@ -34,7 +34,7 @@ If `AGENTS.overlay.md` exists, read it next: this copy is an overlay of the kit 
 
 ## Start here
 
-Load `new-app` to start from the kit. Run `vp run ready` before you hand back; its `baseline-check` names the rule, file:line and fix. Tell the person which checks ran and what you could not test. The app starts with one starter page. Eight copy-ready recipes are in [`docs/ui-patterns.md`](docs/ui-patterns.md), and every pattern is on the kit's reference site, https://kit.secretcity.dev (an app made from the kit does not carry its source): find the nearest with `use-pattern-pages`. Read [`docs/design-system.md`](docs/design-system.md) before your first UI change.
+Load `new-app` to start from the kit. Run `vp run ready` before you hand back; its `baseline-check` names the rule, file:line and fix. Tell the person which checks ran and what you could not test. The app starts with one starter page. Copy a screen from the recipes in [`docs/ui-patterns.md`](docs/ui-patterns.md) with `use-pattern-pages`; every pattern is on https://kit.secretcity.dev. Read [`docs/design-system.md`](docs/design-system.md) before your first UI change.
 
 <!-- agents-index:begin (written by `vp run agents:generate`; do not edit by hand) -->
 
