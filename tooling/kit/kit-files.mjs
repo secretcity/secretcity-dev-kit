@@ -23,11 +23,14 @@ import { GENERATED_BLOCKS, GENERATED_LINES } from "./check-overlay.mjs";
 import { IDENTITY_FILES } from "./kit-app.mjs";
 
 export const SNAPSHOT_PATH = "tooling/kit/kit-files.json";
+export const NOT_THE_KIT =
+  "A folder is the kit (or an overlay of it) only when service.yaml's repository equals the committed snapshot's kit.repository and, when GITHUB_REPOSITORY is set, that too; an app has its own repository.";
 const SNAPSHOT_LIMIT_BYTES = 8 * 1024 * 1024;
 const PATH_GRAMMAR = /^[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*$/;
 
 /** Files whose text the checker compares by structure, so the snapshot keeps it. */
 export const TEXT_FILES = [
+  "apps/web/public/_headers",
   ...Object.keys(KIT_VALUES),
   ...Object.keys(GENERATED_BLOCKS),
   ...Object.keys(GENERATED_LINES),
@@ -102,6 +105,37 @@ export function readExcludes(copierText) {
     else plain.push(entry);
   }
   return { plain, forgeExcluded };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Whose repository this is
+
+/** What the folder says about itself that deleting `kit-app.json` cannot change (see `isKitRepository`). */
+export function readKitEvidence(root, env = process.env) {
+  const read = (path) => {
+    try {
+      return readFileSync(join(root, path), "utf8");
+    } catch {
+      return undefined;
+    }
+  };
+  const attempt = (action) => {
+    try {
+      return action();
+    } catch {
+      return undefined;
+    }
+  };
+  return {
+    serviceRepository: attempt(() => parseYaml(read("service.yaml") ?? "")?.repository),
+    snapshotRepository: attempt(() => JSON.parse(read(SNAPSHOT_PATH) ?? "")?.kit?.repository),
+    githubRepository: env.GITHUB_REPOSITORY,
+  };
+}
+
+/** The mode of the folder at `root`, by the one shared function. */
+export function modeOf(root, env = process.env, exists = (path) => existsSync(join(root, path))) {
+  return detectKitMode(exists, readKitEvidence(root, env));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -250,17 +284,23 @@ export const staleText = (differences) =>
 // vp run kit:files
 
 /** Runs `kit:files`; returns the exit code. Output goes through `write` (stdout) and `warn` (stderr). */
-export function runKitFiles({ root, argv, write = console.log, warn = console.error }) {
+export function runKitFiles({
+  root,
+  argv,
+  write = console.log,
+  warn = console.error,
+  env = process.env,
+}) {
   const args = argv[0] === "--" ? argv.slice(1) : argv;
   const unknown = args.find((arg) => arg !== "--check");
   if (unknown !== undefined) {
     warn(`kit:files: unknown argument ${unknown}. Options: --check.`);
     return 2;
   }
-  const mode = detectKitMode((path) => existsSync(join(root, path)));
+  const mode = modeOf(root, env);
   if (mode !== "kit" && mode !== "overlay") {
     warn(
-      "kit:files: refused. The snapshot describes the kit an app was copied from; in an app, rewriting it would bless the app's own edits. It changes only with copier update.",
+      `kit:files: refused. The snapshot describes the kit an app was copied from; in an app, rewriting it would bless the app's own edits. It changes only with copier update.${mode === "app-missing-manifest" ? ` ${NOT_THE_KIT}` : ""}`,
     );
     return 2;
   }

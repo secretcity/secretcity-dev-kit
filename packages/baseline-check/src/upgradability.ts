@@ -73,14 +73,102 @@ export const RESERVED_FILES: readonly string[] = [
   "apps/web/src/routes/__root.tsx",
   "apps/web/src/routes/profile.tsx",
 ];
+/**
+ * The kit's routes are the files `__root.`, `profile.` and `admin.` (any extension, so a `.lazy.tsx`
+ * companion is the kit's too) and the folders `profile/` and `admin/`.
+ */
 export const RESERVED_PREFIXES: readonly string[] = [
+  "apps/web/src/routes/__root.",
+  "apps/web/src/routes/profile.",
+  "apps/web/src/routes/profile/",
   "apps/web/src/routes/admin.",
   "apps/web/src/routes/admin/",
   "migrations/9",
 ];
 
+/** What an overlay may own besides what an app may: the two notes an overlay adds at its root. */
+export const OVERLAY_CLAIMABLE: readonly string[] = ["AGENTS.overlay.md", "CHANGELOG.overlay.md"];
+
+/** The only kind of kit release an overlay may build on: a plain tag, never `HEAD` or a branch. */
+export const RELEASE_TAG = /^v\d+\.\d+\.\d+$/;
+
+/** Files that are never an owned path of an app or an overlay, whatever else is true of them. */
+const NEVER_OWNED: readonly string[] = [
+  "kit-app.json",
+  "kit-overlay.json",
+  "tooling/kit/kit-files.json",
+];
+
 /** Files that are the app's whatever `paths` says. */
 export const BUILT_IN_OWNED: readonly string[] = ["kit-app.json", ".copier-answers.yml"];
+
+/**
+ * Names that start an agent's or a model's name (`ClaudeCode`, `GPT4o`): a name that begins with one,
+ * once lookalikes and non-letters are folded away, is refused. A speed bump, not a control: the named
+ * record, which every run of the check prints, is the control.
+ */
+export const AGENT_NAME_PREFIXES: readonly string[] = [
+  "claude",
+  "gpt",
+  "chatgpt",
+  "gemini",
+  "codex",
+  "copilot",
+  "llama",
+  "mistral",
+  "deepseek",
+  "qwen",
+  "grok",
+  "anthropic",
+  "openai",
+  "assistant",
+  "agent",
+];
+
+/** Cyrillic and Greek letters that look like Latin ones, folded to them (the input is lower case). */
+const LOOKALIKES: Readonly<Record<string, string>> = {
+  а: "a",
+  в: "b",
+  с: "c",
+  ԁ: "d",
+  е: "e",
+  һ: "h",
+  н: "h",
+  і: "i",
+  ј: "j",
+  к: "k",
+  м: "m",
+  о: "o",
+  р: "p",
+  ѕ: "s",
+  т: "t",
+  у: "y",
+  х: "x",
+  ѵ: "v",
+  ӏ: "l",
+  α: "a",
+  β: "b",
+  γ: "y",
+  ε: "e",
+  η: "n",
+  ι: "i",
+  κ: "k",
+  ν: "v",
+  ο: "o",
+  ρ: "p",
+  τ: "t",
+  υ: "u",
+  χ: "x",
+};
+
+/** A name as it reads to a person: NFKC, lower case, lookalike letters made Latin. */
+function foldName(value: string): string {
+  let folded = "";
+  for (const character of value.normalize("NFKC").toLowerCase()) {
+    folded += LOOKALIKES[character] ?? character;
+  }
+  return folded;
+}
 
 /** Words that name an agent or a tool, not a person (a speed bump, not a control). */
 export const AGENT_NAMES: readonly string[] = [
@@ -115,12 +203,54 @@ export interface KitApp {
 
 export type KitMode = "conflict" | "overlay" | "app" | "kit" | "app-missing-manifest" | "none";
 
-/** Which kind of repository this is, from the files at its root. First match wins. */
-export function detectKitMode(exists: (path: string) => boolean): KitMode {
+/** What a folder says about whose repository it is. Deleting the manifest cannot change any of it. */
+export interface KitEvidence {
+  /** `repository` in the folder's `service.yaml`, as `owner/name`. */
+  serviceRepository?: string | undefined;
+  /** `kit.repository` in the committed snapshot, an https Git address. */
+  snapshotRepository?: string | undefined;
+  /** `GITHUB_REPOSITORY` when the check runs in GitHub Actions. */
+  githubRepository?: string | undefined;
+}
+
+/** `owner/name` from an https Git address or from `owner/name` itself, lower case; else `undefined`. */
+export function repositoryCoordinate(address: string | undefined): string | undefined {
+  if (typeof address !== "string") return undefined;
+  const text = address.trim();
+  const match = /^(?:https:\/\/[A-Za-z0-9.-]+\/)?([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+)\/?$/.exec(
+    text,
+  );
+  return match?.[1]?.replace(/\.git$/, "").toLowerCase();
+}
+
+/**
+ * True only when this folder is the repository its own snapshot describes: `service.yaml`'s
+ * repository equals the snapshot's `kit.repository`, and, when `GITHUB_REPOSITORY` is set, equals
+ * that too. An app made from the kit has its own repository, so it never passes; a copy that only
+ * deleted `kit-app.json` is still an app.
+ */
+export function isKitRepository(evidence: KitEvidence | undefined): boolean {
+  const service = repositoryCoordinate(evidence?.serviceRepository);
+  const snapshot = repositoryCoordinate(evidence?.snapshotRepository);
+  if (service === undefined || snapshot === undefined || service !== snapshot) return false;
+  const host = evidence?.githubRepository;
+  if (host !== undefined && host !== "" && repositoryCoordinate(host) !== service) return false;
+  return true;
+}
+
+/**
+ * Which kind of repository this is, from the files at its root. First match wins. The kit and an
+ * overlay of it need the evidence of `isKitRepository`; without it the folder is an app that has
+ * lost its manifest. Without evidence at all, fail closed the same way.
+ */
+export function detectKitMode(exists: (path: string) => boolean, evidence?: KitEvidence): KitMode {
   if (exists("kit-overlay.json") && exists("kit-app.json")) return "conflict";
-  if (exists("kit-overlay.json")) return "overlay";
+  if (exists("kit-overlay.json"))
+    return isKitRepository(evidence) ? "overlay" : "app-missing-manifest";
   if (exists("kit-app.json")) return "app";
-  if (exists("copier.yml") && !exists(".copier-answers.yml")) return "kit";
+  if (exists("copier.yml") && !exists(".copier-answers.yml")) {
+    return isKitRepository(evidence) ? "kit" : "app-missing-manifest";
+  }
   if (exists(".copier-answers.yml") || exists("tooling/kit/kit-files.json")) {
     return "app-missing-manifest";
   }
@@ -188,10 +318,16 @@ function claimable(entry: string, kitFiles?: readonly string[]): boolean {
     if (area.includes("<name>")) continue;
     if (area.endsWith("/") ? entry.startsWith(area) : entry === area) return true;
   }
+  // A name that case-folds to one of the kit's is the kit's (a case-insensitive disk would merge them).
   const app = /^apps\/([^/]+)\//.exec(entry);
-  if (app?.[1] && app[1] !== "web" && app[1] !== "reference") return true;
+  if (app?.[1] && !["web", "reference"].includes(app[1].toLowerCase())) return true;
   const theme = /^packages\/ui\/themes\/([^/]+)\/$/.exec(entry);
-  if (theme?.[1] && !themeFolders(kitFiles).includes(theme[1])) return true;
+  if (
+    theme?.[1] &&
+    !themeFolders(kitFiles).some((name) => name.toLowerCase() === theme[1]?.toLowerCase())
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -219,10 +355,18 @@ export function checkPathGrammar(entry: string): string[] {
 }
 
 /** Why `entry` is not a valid `paths` entry (empty list: it is valid). */
-export function checkPathEntry(entry: string, kitFiles?: readonly string[]): string[] {
+export function checkPathEntry(
+  entry: string,
+  kitFiles?: readonly string[],
+  options: { overlay?: boolean } = {},
+): string[] {
   const named = show(entry);
   const grammar = checkPathGrammar(entry);
   if (grammar.length > 0) return grammar;
+  if (NEVER_OWNED.includes(entry) || NEVER_OWNED.some((file) => entry.toLowerCase() === file)) {
+    return [`path entry ${named} is never owned: it says what is owned, or describes the kit`];
+  }
+  if (options.overlay && OVERLAY_CLAIMABLE.includes(entry)) return [];
   const reserved = reservedEntry(entry, kitFiles);
   if (reserved !== undefined) {
     return [`path entry ${named} is always the kit's (${reserved}), even inside an owned folder`];
@@ -725,8 +869,13 @@ export function checkFreeText(value: string, field: "approved-by" | "reason"): s
   if ([...text].length > limit) return [`${flag} is longer than ${limit} characters.`];
   if (!/\p{L}/u.test(text)) return [`${flag} has no letter.`];
   if (field === "approved-by") {
-    const words = text.toLowerCase().split(/[^\p{L}\p{N}]+/u);
-    if (words.some((word) => AGENT_NAMES.includes(word))) {
+    const folded = foldName(text);
+    const words = folded.split(/[^\p{L}\p{N}]+/u);
+    const letters = folded.replace(/[^\p{L}]/gu, "");
+    if (
+      words.some((word) => AGENT_NAMES.includes(word)) ||
+      AGENT_NAME_PREFIXES.some((prefix) => letters.startsWith(prefix))
+    ) {
       return [
         `${flag} names an agent or a tool. The approver is the person who owns this app, by name.`,
       ];
@@ -735,9 +884,18 @@ export function checkFreeText(value: string, field: "approved-by" | "reason"): s
   return [];
 }
 
+/** What a decision record says and why it is not valid (empty `problems`: it is). */
+export interface DecisionRecord {
+  problems: string[];
+  /** The people the record names as having decided, read from its front matter. */
+  deciders: string[];
+  /** The record's own date. */
+  date: string | undefined;
+}
+
 /** Why the decision record at `path` is not a valid detach record (empty list: it is). `text` is `undefined` when the file is absent. */
 export function validateDetachRecord(path: string, text: string | undefined): string[] {
-  return validateDecisionRecord("detach", path, text);
+  return readDecisionRecord("detach", path, text).problems;
 }
 
 /** The same check for the record that lets the person remove the rule block (`kind` "remove-rule"). */
@@ -746,6 +904,68 @@ export function validateDecisionRecord(
   path: string,
   text: string | undefined,
 ): string[] {
+  return readDecisionRecord(kind, path, text).problems;
+}
+
+/** The folders a record's path passes through, outermost first. */
+export function recordFolders(path: string): string[] {
+  const parts = path.split("/").slice(0, -1);
+  return parts.map((_part, at) => parts.slice(0, at + 1).join("/"));
+}
+
+/**
+ * Why the record at `path` cannot be read: the file, or a folder above it, is a symbolic link (so it
+ * could resolve outside the repository). `isLink` says whether a repository-relative path is one.
+ */
+export function recordLinkProblems(path: string, isLink: (path: string) => boolean): string[] {
+  if (isLink(path)) return [`the record ${path} is a symbolic link`];
+  for (const folder of recordFolders(path)) {
+    if (isLink(folder)) return [`the record ${path} is in ${folder}, which is a symbolic link`];
+  }
+  return [];
+}
+
+/** A problem when the record's own date is not the date `kit-app.json` gives (`on`); else empty. */
+export function recordDateProblems(
+  record: { date: string | undefined },
+  on: string,
+  path: string,
+  field: "detached.on" | "ruleRemoved.on",
+): string[] {
+  if (record.date === undefined || record.date === on) return [];
+  return [`kit-app.json ${field} is ${on}, but the record ${path} is dated ${record.date}`];
+}
+
+/** `Sam`, `Sam and Alex`, `Sam, Alex and Kim`. */
+export function nameList(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** The sentence every run prints for a removed rule: who, when, and where the record is. */
+export function removalSentence(
+  record: { deciders: readonly string[]; date?: string | undefined },
+  path: string,
+): string {
+  return `The stay-upgradable rule was removed by ${nameList(record.deciders)} on ${record.date} (${path}).`;
+}
+
+/** The sentence every run prints for a detached app. */
+export function detachSentence(
+  record: { deciders: readonly string[]; date?: string | undefined },
+  path: string,
+): string {
+  return `The app was detached from the kit, approved by ${nameList(record.deciders)} on ${record.date} (${path}).`;
+}
+
+/** Reads a decision record: its problems, and the deciders and date it names. `text` is `undefined` when the file is absent. */
+export function readDecisionRecord(
+  kind: "detach" | "remove-rule",
+  path: string,
+  text: string | undefined,
+): DecisionRecord {
+  const details: DecisionRecord = { problems: [], deciders: [], date: undefined };
+  const refuse = (...problems: string[]): DecisionRecord => ({ ...details, problems });
   const pattern = kind === "detach" ? RECORD_PATH : REMOVAL_RECORD_PATH;
   const tag = kind === "detach" ? "detach-from-kit" : "remove-upgrade-rule";
   const heading =
@@ -753,28 +973,28 @@ export function validateDecisionRecord(
       ? "# Detach from the secretcity dev kit"
       : "# Remove the stay-upgradable rule";
   if (!pattern.test(path)) {
-    return [
+    return refuse(
       `the record path ${show(path)} is not ${kind === "detach" ? "decisions" : "docs/app/decisions"}/<four digits>-${tag}.md`,
-    ];
+    );
   }
-  if (text === undefined) return [`the record ${path} does not exist`];
+  if (text === undefined) return refuse(`the record ${path} does not exist`);
   if (Buffer.byteLength(text, "utf8") > MAX_MANIFEST_BYTES)
-    return [`the record ${path} is larger than 64 KiB`];
+    return refuse(`the record ${path} is larger than 64 KiB`);
   const front = /^---\n([\s\S]*?)\n---\n/.exec(normaliseText(text));
-  if (!front) return [`the record ${path} has no front matter`];
+  if (!front) return refuse(`the record ${path} has no front matter`);
   let data: unknown;
   try {
     data = parseYaml(front[1] ?? "", { uniqueKeys: true });
   } catch {
-    return [`the front matter of ${path} is not valid YAML`];
+    return refuse(`the front matter of ${path} is not valid YAML`);
   }
-  if (!isObject(data)) return [`the front matter of ${path} is not a map`];
+  if (!isObject(data)) return refuse(`the front matter of ${path} is not a map`);
   const problems: string[] = [];
   if (data.type !== "decision") problems.push(`${path} front matter needs type: decision`);
   if (data.status !== "accepted") problems.push(`${path} front matter needs status: accepted`);
   if (typeof data.date !== "string" || !isCalendarDate(data.date)) {
     problems.push(`${path} front matter needs an ISO date`);
-  }
+  } else details.date = data.date;
   if (!Array.isArray(data.deciders) || data.deciders.length === 0) {
     problems.push(`${path} front matter needs a non-empty deciders list`);
   } else {
@@ -784,9 +1004,11 @@ export function validateDecisionRecord(
         continue;
       }
       const trimmed = decider.normalize("NFC").replace(/^ +| +$/g, "");
-      for (const problem of checkFreeText(trimmed, "approved-by")) {
+      const named = checkFreeText(trimmed, "approved-by");
+      for (const problem of named) {
         problems.push(`${path} deciders: ${problem.replace(/^--approved-by /, "an entry ")}`);
       }
+      if (named.length === 0) details.deciders.push(trimmed);
     }
   }
   if (!Array.isArray(data.tags) || !(data.tags as unknown[]).includes(tag)) {
@@ -795,5 +1017,5 @@ export function validateDecisionRecord(
   if (!normaliseText(text).split("\n").includes(heading)) {
     problems.push(`${path} is missing the heading "${heading}"`);
   }
-  return problems;
+  return { ...details, problems };
 }
