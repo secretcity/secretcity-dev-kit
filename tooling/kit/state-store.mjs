@@ -429,29 +429,20 @@ function requireToken(token, { env, stateStore, stage, now }, why) {
  *   `recursive` and `logLevel` options, not positional arguments.
  * - `deploy`: `alchemy deploy --yes`. `--yes` makes Alchemy create or upgrade a store even in CI, so
  *   this needs `storeChecked`, `stateStore` and the account id in `env`.
- * - `dev`: `alchemy dev` always upgrades an outdated store and creates a missing one, CI or not
- *   (alchemy/src/Cli/exec.ts:78), so it needs the same token.
+ * - `dev`: always refused. `alchemy dev` upgrades an outdated store and creates a missing one, CI or
+ *   not (alchemy/src/Cli/exec.ts:78), and the kit's local dev is `cf dev` with local state.
  * - `bootstrap`: `alchemy state bootstrap`, the one command that creates or upgrades the store. It
  *   takes no arguments and refuses when the caller's environment sets `CI`; the child's has none.
  *
  * Options: `env`, `args` (see the allowlist above), `storeChecked` (a token from
  * {@link confirmStoreCurrent}, bound to account, store and stage, ten minutes), `stateStore` (the
- * `service.yaml` setting the token is compared with), `statePath`, `recursive`, `logLevel`, and
- * `now` (for tests). Every `--yes`, whether the kind adds it or the caller passes it, needs the
- * token. Returns `{ command, args, env }` for `spawnSync`. The base environment is never mutated.
+ * `service.yaml` setting the token is compared with), `statePath`, `recursive` and `logLevel`.
+ * Every `--yes`, whether the kind adds it or the caller passes it, needs the token, checked against
+ * the real clock. Returns `{ command, args, env }` for `spawnSync`. The base environment is never mutated.
  */
 export function alchemyInvocation(
   kind,
-  {
-    env = {},
-    args = [],
-    storeChecked,
-    stateStore,
-    statePath,
-    recursive = false,
-    logLevel,
-    now = Date.now(),
-  } = {},
+  { env = {}, args = [], storeChecked, stateStore, statePath, recursive = false, logLevel } = {},
 ) {
   const base = { ...env };
   const alchemy = (...rest) => ["exec", "alchemy", ...rest];
@@ -464,7 +455,12 @@ export function alchemyInvocation(
     delete base.CI;
     return { command: "vp", args: alchemy("state", "bootstrap"), env: base };
   }
-  if (!["plan", "read", "deploy", "dev"].includes(kind)) {
+  if (kind === "dev") {
+    throw refuse(
+      "Alchemy dev mode is not supported; `vp run dev` uses `cf dev` with local state. `alchemy dev` would create or upgrade the state store even with CI set.",
+    );
+  }
+  if (!["plan", "read", "deploy"].includes(kind)) {
     throw new Error(`unknown Alchemy command kind: ${kind}`);
   }
 
@@ -493,13 +489,11 @@ export function alchemyInvocation(
   }
 
   if (kind === "deploy") yes = true;
-  if (yes || kind === "dev") {
+  if (yes) {
     requireToken(
       storeChecked,
-      { env: base, stateStore, stage, now },
-      kind === "dev"
-        ? "`alchemy dev` creates or upgrades the state store even when CI is set"
-        : "--yes lets Alchemy create or upgrade the state store",
+      { env: base, stateStore, stage, now: Date.now() },
+      "--yes lets Alchemy create or upgrade the state store",
     );
   }
   return {
