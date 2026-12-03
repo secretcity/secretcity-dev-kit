@@ -40,6 +40,7 @@ const STACK_ENV = {
 function stackCopy({ appFile, serviceYaml } = {}) {
   const folder = mkdtempSync(join(root, ".stack-copy-"));
   mkdirSync(join(folder, "infra"));
+  writeFileSync(join(folder, "infra/context.ts"), readFileSync(join(root, "infra/context.ts")));
   copyFileSync(join(root, "alchemy.run.ts"), join(folder, "alchemy.run.ts"));
   writeFileSync(join(folder, "infra/app.ts"), appFile ?? readFileSync(join(root, "infra/app.ts")));
   writeFileSync(

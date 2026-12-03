@@ -1,23 +1,5 @@
 import * as Effect from "effect/Effect";
-import type * as Redacted from "effect/Redacted";
-
-/**
- * What the stack tells your app file about the stage it is building.
- *
- * - `stage`: `prod`, `pr-<n>` for a pull request Preview, or the local stage `alchemy dev` uses.
- * - `isProduction`: true only for the `prod` stage.
- * - `isLocal`: true under `alchemy dev` (vp run dev), where resources are local emulations.
- * - `name(base)`: a resource name that is safe to create in this stage: `<service id>-<base>` in
- *   production and `<service id>-<base>-<stage>` elsewhere, so a Preview never shares a resource
- *   with production (baseline BL-704).
- */
-export interface AppInfraContext {
-  readonly stage: string;
-  readonly isProduction: boolean;
-  readonly isLocal: boolean;
-  name(base: string): string;
-  secret(name: string): Effect.Effect<Redacted.Redacted<string>>;
-}
+import type { AppInfraContext } from "./context.ts";
 
 /**
  * Your app's own Cloudflare resources and Worker bindings. This file is yours: the kit never
@@ -49,9 +31,9 @@ export interface AppInfraContext {
  * }
  * ```
  *
- * Do not reuse the names the kit binds: APP_ENV, ACCESS_TEAM_DOMAIN, ACCESS_AUD, APP_ROLES, DB,
- * ASSETS, LOCAL_USER_EMAIL, LOCAL_USER_GROUPS, PREVIEW_AGENT_CLIENT_ID, PREVIEW_AGENT_ROLE. The
- * stack refuses a duplicate.
+ * Do not reuse a name the kit binds (`KIT_BINDINGS` in infra/context.ts). The stack refuses a
+ * duplicate. What `context` holds is described by `AppInfraContext` in infra/context.ts, which the
+ * kit owns and may extend.
  */
 export default function appInfra(_context: AppInfraContext) {
   return Effect.succeed({ env: {} });

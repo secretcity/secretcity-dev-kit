@@ -17,6 +17,7 @@ import { parseDocument } from "yaml";
 // not imported here: it is imported inside the Worker's program (below), after this file has read
 // the mode, the stage and service.yaml, so app code can run only once those are fixed.
 import { resolveAppSecret } from "@secretcity/app-worker/app-secret";
+import { KIT_BINDINGS } from "./infra/context.ts";
 import { loadedMode, requireUnchangedMode } from "@secretcity/app-worker/stack-mode";
 import {
   appEnvironmentFor,
@@ -144,20 +145,6 @@ const appSecret = (name: string) =>
       ),
     catch: (error) => new Error(`alchemy.run.ts: ${(error as Error).message}`),
   }).pipe(Effect.orDie);
-
-/** Names the kit binds itself; the app file in infra/app.ts may not bind them again. */
-const KIT_BINDINGS = [
-  "APP_ENV",
-  "ACCESS_TEAM_DOMAIN",
-  "ACCESS_AUD",
-  "APP_ROLES",
-  "DB",
-  "ASSETS",
-  "LOCAL_USER_EMAIL",
-  "LOCAL_USER_GROUPS",
-  "PREVIEW_AGENT_CLIENT_ID",
-  "PREVIEW_AGENT_ROLE",
-];
 
 /**
  * The app's Worker, built from apps/web with Vite and uploaded by Alchemy. Declared once here so

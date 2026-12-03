@@ -99,7 +99,8 @@ export function computeTemplate() {
     "dev.mjs",
     Buffer.from(adaptDevScript(readFileSync(join(root, "tooling/kit/dev.mjs"), "utf8"))),
   );
-  // The app-owned extension point of the stack.
+  // The kit-owned contract of the extension point, and the app-owned extension point itself.
+  files.set("infra/context.ts", readFileSync(join(root, "infra/context.ts")));
   files.set("infra/app.ts", readFileSync(join(root, "infra/app.ts")));
   return files;
 }

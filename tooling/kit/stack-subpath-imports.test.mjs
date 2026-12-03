@@ -19,6 +19,7 @@ function evaluateWith(appSource, stage) {
   const folder = mkdtempSync(join(root, ".stack-subpath-"));
   try {
     mkdirSync(join(folder, "infra"));
+    writeFileSync(join(folder, "infra/context.ts"), readFileSync(join(root, "infra/context.ts")));
     copyFileSync(join(root, "alchemy.run.ts"), join(folder, "alchemy.run.ts"));
     copyFileSync(join(root, "service.yaml"), join(folder, "service.yaml"));
     writeFileSync(join(folder, "infra/app.ts"), appSource);

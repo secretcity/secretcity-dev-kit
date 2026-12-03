@@ -54,6 +54,7 @@ function stackCopy(appFile) {
   cpSync(join(root, "alchemy.run.ts"), join(folder, "alchemy.run.ts"));
   cpSync(join(root, "service.yaml"), join(folder, "service.yaml"));
   mkdirSync(join(folder, "infra"));
+  writeFileSync(join(folder, "infra/context.ts"), readFileSync(join(root, "infra/context.ts")));
   writeFileSync(join(folder, "infra/app.ts"), appFile);
   return folder;
 }

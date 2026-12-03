@@ -14,6 +14,7 @@ function evaluateWithApp(header, body, wholeDefaultExport) {
   const folder = mkdtempSync(join(root, ".stack-secret-"));
   try {
     mkdirSync(join(folder, "infra"));
+    writeFileSync(join(folder, "infra/context.ts"), readFileSync(join(root, "infra/context.ts")));
     copyFileSync(join(root, "alchemy.run.ts"), join(folder, "alchemy.run.ts"));
     copyFileSync(join(root, "service.yaml"), join(folder, "service.yaml"));
     writeFileSync(
