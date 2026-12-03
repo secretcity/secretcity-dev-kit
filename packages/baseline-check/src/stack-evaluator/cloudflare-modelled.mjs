@@ -80,14 +80,22 @@ function physicalName(props) {
 function record(standIn) {
   if (counted.resources.has(standIn)) return;
   counted.resources.add(standIn);
-  recorded.resources.push({
+  const entry = {
     family: standIn.family,
     kind: standIn.kind,
     id: standIn.id,
     name: standIn.name,
     stage: current.stage,
-  });
+  };
+  entries.set(standIn, entry);
+  recorded.resources.push(entry);
 }
+
+/** The recorded entry of each stand-in, so a removal policy applied later can be written to it. */
+const entries = new WeakMap();
+
+/** The key the alchemy recorder's `RemovalPolicy.retain()` / `.destroy()` use to reach an entry. */
+export const REMOVAL_POLICY_KEY = Symbol.for("secretcity.baseline-check.removal-policy");
 
 function declare(family, kind) {
   const construct = (id, props = {}) => {
@@ -106,7 +114,15 @@ function declare(family, kind) {
         return standIn;
       }),
     );
-    const made = { [Symbol.iterator]: yieldable[Symbol.iterator] };
+    const made = {
+      [Symbol.iterator]: yieldable[Symbol.iterator],
+      // Alchemy's resources are Effects, so `.pipe(RemovalPolicy.retain())` works on them.
+      pipe: (...steps) => steps.reduce((value, step) => step(value), made),
+      [REMOVAL_POLICY_KEY]: (policy) => {
+        const entry = entries.get(standIn);
+        if (entry !== undefined) entry.removalPolicy = policy;
+      },
+    };
     standIns.set(made, standIn);
     standIns.set(standIn, standIn);
     return made;

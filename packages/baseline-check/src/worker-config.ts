@@ -309,6 +309,9 @@ export function normaliseStackWorker(
       kind: resource.kind,
       id: resource.id,
       name: resource.name,
+      ...(typeof resource.removalPolicy === "string"
+        ? { removalPolicy: resource.removalPolicy }
+        : {}),
     })),
   };
 }
