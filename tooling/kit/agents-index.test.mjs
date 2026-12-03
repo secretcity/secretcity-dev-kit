@@ -16,6 +16,7 @@ import { parseRuleBlock } from "@secretcity/baseline-check/upgradability";
 import {
   clip,
   collectEntries,
+  KIT_ONLY_DOCS,
   MAX_AGENTS_BYTES,
   readDoc,
   readSkill,
@@ -72,7 +73,9 @@ describe("the docs and skills index", () => {
     const { docs, skills } = collectEntries(root);
     expect(docs.length).toBeGreaterThan(0);
     expect(skills.length).toBeGreaterThan(0);
-    for (const { path } of [...docs, ...skills]) {
+    for (const { path } of [...docs, ...skills].filter(
+      ({ path }) => !KIT_ONLY_DOCS.includes(path),
+    )) {
       expect(agents, `AGENTS.md must link ${path}`).toContain(`](${path})`);
     }
     let llms;
@@ -373,5 +376,21 @@ describe("the docs and skills index", () => {
       expect(result.exitCode, name).toBe(1);
       expect(result.err).toContain(`docs/app/${name}`);
     }
+  });
+});
+
+describe("docs that stay in the kit", () => {
+  test("KIT_ONLY_DOCS is the docs copier.yml leaves out of an app, and AGENTS.md does not list them", () => {
+    const excluded = [
+      ...readFileSync(join(root, "copier.yml"), "utf8").matchAll(
+        /^\s+- (docs\/[a-z0-9-]+\.md)\s*$/gm,
+      ),
+    ]
+      .map((match) => match[1])
+      .sort();
+    expect([...KIT_ONLY_DOCS].sort()).toEqual(excluded);
+    const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
+    for (const path of KIT_ONLY_DOCS) expect(agents).not.toContain(`](${path})`);
+    expect(readFileSync(join(root, "llms.txt"), "utf8")).toContain("docs/reference-site.md");
   });
 });

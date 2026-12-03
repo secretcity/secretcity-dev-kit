@@ -348,12 +348,24 @@ function readIdentity(root, agents) {
   return { name, repository, summary: plain(paragraph.replace(/\n/g, " ")) };
 }
 
+/**
+ * Docs that stay in the kit: copier.yml leaves them out of an app, so AGENTS.md (which is copied
+ * into the app) must not list them. llms.txt, which is the kit's own, does. A test holds this list
+ * equal to the docs copier.yml excludes.
+ */
+export const KIT_ONLY_DOCS = ["docs/reference-site.md"];
+
 /** True in the kit and its overlays (`copier.yml` is not copied into an app). */
 export const writesLlms = (root) => existsSync(join(root, "copier.yml"));
 
 /** The files this tree should hold: `{ path, text }` for AGENTS.md and, in the kit, llms.txt. Throws IndexError. */
 export function expectedFiles(root, { check = false } = {}) {
-  const entries = collectEntries(root);
+  const everything = collectEntries(root);
+  // AGENTS.md is copied into every app, so it lists only the docs an app has (KIT_ONLY_DOCS).
+  const entries = {
+    ...everything,
+    docs: everything.docs.filter((doc) => !KIT_ONLY_DOCS.includes(doc.path)),
+  };
   const current = readFileSync(join(root, AGENTS_PATH), "utf8");
   for (const doc of entries.docs) checkRenderedLine(doc.path, docLine(doc));
   for (const skill of entries.skills) checkRenderedLine(skill.path, skillLine(skill));
@@ -363,7 +375,7 @@ export function expectedFiles(root, { check = false } = {}) {
   if (bytes > MAX_AGENTS_BYTES) throw new IndexError(sizeMessage(entries, agents, bytes));
   const files = [{ path: AGENTS_PATH, text: agents }];
   if (writesLlms(root)) {
-    files.push({ path: LLMS_PATH, text: renderLlms(entries, readIdentity(root, agents)) });
+    files.push({ path: LLMS_PATH, text: renderLlms(everything, readIdentity(root, agents)) });
   }
   return files;
 }

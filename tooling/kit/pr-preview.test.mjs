@@ -8,12 +8,16 @@ import { fileURLToPath } from "node:url";
 import { describe, it } from "vite-plus/test";
 import { EXIT, fixtureFetch, main } from "./pr-preview.mjs";
 
+// The kit is "secretcity-dev-kit"; a copy made from it has its own id, and its Worker names follow.
+const ID = /^id:\s*(\S+)/m.exec(
+  readFileSync(new URL("../../service.yaml", import.meta.url), "utf8"),
+)[1];
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const FAKE_TOKEN = "fake-token-value-for-tests-only-0123456789";
 const FAKE_CLIENT_SECRET = "fake-client-secret-for-tests-only";
 const AUD = "b".repeat(64);
-const WORKER_URL = "https://secretcity-dev-kit-pr-12.example-subdomain.workers.dev";
+const WORKER_URL = `https://${ID}-pr-12.example-subdomain.workers.dev`;
 const OWNER = "github:123456789#12";
 const FIXTURES = "tooling/kit/fixtures/pr-preview/";
 const fixturePath = (name) => `${ROOT}${FIXTURES}${name}`;
@@ -52,7 +56,7 @@ function world({ state, runResult = () => ({ status: 0 }), fetchImpl } = {}) {
     }
     return {
       status: 0,
-      stdout: JSON.stringify({ "secretcity-dev-kit/pr-12/Web": { status: "created" } }),
+      stdout: JSON.stringify({ [`${ID}/pr-12/Web`]: { status: "created" } }),
       stderr: "",
     };
   };
@@ -110,7 +114,7 @@ describe("deploys pr-<n> on opened, synchronize and reopened", () => {
       assert.equal(result.run.length, 0, "a dry run starts no process");
       assert.match(
         result.outputs,
-        /^url=https:\/\/secretcity-dev-kit-pr-12\.[a-z-]+\.workers\.dev$/m,
+        new RegExp(`^url=https:\\/\\/${ID}-pr-12\\.[a-z-]+\\.workers\\.dev$`, "m"),
       );
       assert.match(result.outputs, /^dry-run=true$/m);
       assert.match(result.outputs, /^stopped-at=$/m);
@@ -136,7 +140,7 @@ describe("deploys pr-<n> on opened, synchronize and reopened", () => {
       assert.equal(call.env.PREVIEW_CLOUDFLARE_API_TOKEN, undefined);
       assert.equal(call.env.PREVIEW_VERIFIER_CLIENT_SECRET, undefined);
     }
-    assert.match(result.outputs, /^url=https:\/\/secretcity-dev-kit-pr-12\./m);
+    assert.match(result.outputs, new RegExp(`^url=https:\\/\\/${ID}-pr-12\\.`, "m"));
     assert.match(result.outputs, /^dry-run=false$/m);
   });
 });
@@ -457,7 +461,7 @@ describe("refusals start no Alchemy process", () => {
   it("a url output for another host is refused and its value is not written", async () => {
     const evil = {
       previewOwner: OWNER,
-      url: "https://secretcity-dev-kit-pr-12.example.workers.dev.evil.test",
+      url: `https://${ID}-pr-12.example.workers.dev.evil.test`,
     };
     const result = await run(
       "deploy",

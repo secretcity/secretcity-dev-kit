@@ -13,6 +13,10 @@ const DOCUMENTS = [
   "skills/ui-guidelines/SKILL.md",
 ];
 
+// An app made from the kit does not carry the reference site (copier.yml leaves it out), so the
+// checks that read the site's files run only where it is.
+const inKit = existsSync(join(root, "apps/reference"));
+
 const read = (path) => readFileSync(join(root, path), "utf8");
 
 /** The route paths of the reference site, read from each route file's `createFileRoute("...")`. */
@@ -44,7 +48,7 @@ export function findPinnedSources(text) {
   return [...text.matchAll(pattern)].map(([, tag, file]) => ({ tag, file }));
 }
 
-test("every kit.secretcity.dev link has a route in the reference site", () => {
+test.skipIf(!inKit)("every kit.secretcity.dev link has a route in the reference site", () => {
   const routes = referenceRoutePaths();
   for (const path of DOCUMENTS) {
     const missing = findSitePaths(read(path)).filter((site) => !routes.has(site));
@@ -52,16 +56,19 @@ test("every kit.secretcity.dev link has a route in the reference site", () => {
   }
 });
 
-test("every pinned source link names a file that exists and the one release tag", () => {
-  const releaseTag = /^Release tag: `(v\d+\.\d+\.\d+)`/m.exec(read("docs/ui-patterns.md"))?.[1];
-  expect(releaseTag, "docs/ui-patterns.md states `Release tag: vX.Y.Z`").toBeDefined();
-  for (const path of DOCUMENTS) {
-    for (const { tag, file } of findPinnedSources(read(path))) {
-      expect(tag, `${path}: ${file} is pinned to the wrong tag`).toBe(releaseTag);
-      expect(existsSync(join(root, file)), `${path}: ${file} does not exist`).toBe(true);
+test.skipIf(!inKit)(
+  "every pinned source link names a file that exists and the one release tag",
+  () => {
+    const releaseTag = /^Release tag: `(v\d+\.\d+\.\d+)`/m.exec(read("docs/ui-patterns.md"))?.[1];
+    expect(releaseTag, "docs/ui-patterns.md states `Release tag: vX.Y.Z`").toBeDefined();
+    for (const path of DOCUMENTS) {
+      for (const { tag, file } of findPinnedSources(read(path))) {
+        expect(tag, `${path}: ${file} is pinned to the wrong tag`).toBe(releaseTag);
+        expect(existsSync(join(root, file)), `${path}: ${file} does not exist`).toBe(true);
+      }
     }
-  }
-});
+  },
+);
 
 test("the doc has eight recipes, each with a site page and a pinned source", () => {
   const text = read("docs/ui-patterns.md");

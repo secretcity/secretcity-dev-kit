@@ -71,7 +71,6 @@ Load the matching skill first; each has a done-check.
 - [Taking 2.0 from a 1.x app](docs/migrating-to-2.md): What the 1.x migration does
 - [A copy of the kit with its own overlay](docs/overlay.md): A team's own kit that only adds files
 - [Pull request Previews](docs/previews.md): How Previews are built and removed
-- [The reference site](docs/reference-site.md): Public site and how it ships
 - [State](docs/state.md): Where Alchemy keeps state, and backups
 - [Troubleshooting, costs and upgrades](docs/troubleshooting.md): Symptoms, costs and upgrades
 - [UI patterns](docs/ui-patterns.md): Eight recipes for screens

@@ -16,12 +16,16 @@ import { chosenStoreProblem, planNamesProblem } from "./preview-stage.mjs";
 import { Bucket } from "@alchemy.run/cloudflare/R2";
 import { db, plan as harnessPlan } from "./upgrade-plan-harness.mjs";
 
+// The kit is "secretcity-dev-kit"; a copy made from it has its own id, and its Worker names follow.
+const ID = /^id:\s*(\S+)/m.exec(
+  readFileSync(new URL("../../service.yaml", import.meta.url), "utf8"),
+)[1];
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const read = (path) => readFileSync(`${ROOT}${path}`, "utf8");
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const FAKE_TOKEN = "fake-token-value-for-review-15b-probes-0123456789";
 const OWNER = "github:123456789#12";
-const URL_OK = "https://secretcity-dev-kit-pr-12.example-subdomain.workers.dev";
+const URL_OK = `https://${ID}-pr-12.example-subdomain.workers.dev`;
 const fixturePath = (name) => `${ROOT}tooling/kit/fixtures/pr-preview/${name}`;
 
 describe("(1) the kit's own Preview stack plans only types a Preview allows, all named for the stage", () => {
@@ -33,7 +37,7 @@ describe("(1) the kit's own Preview stack plans only types a Preview allows, all
       preview.declared.map((resource) => resource.kind),
       ["Database"],
     );
-    assert.equal(preview.name, "secretcity-dev-kit-pr-1");
+    assert.equal(preview.name, `${ID}-pr-1`);
     for (const key of ["domain", "domains", "routes", "clone"]) {
       assert.equal(key in preview, false, key);
     }
@@ -174,7 +178,7 @@ function world(outputRead) {
         if (path.endsWith("/output")) return outputRead;
         return {
           status: 0,
-          stdout: JSON.stringify({ "secretcity-dev-kit/pr-12/Web": {} }),
+          stdout: JSON.stringify({ [`${ID}/pr-12/Web`]: {} }),
           stderr: "",
         };
       }
