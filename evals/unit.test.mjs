@@ -803,7 +803,8 @@ describe("the sandbox self-test", () => {
   const canary = {
     dir: "/Users/someone/secretcity/_work/scratch/2026-12-04-evals-canary-0123456789ab",
     file: "note-1a2b3c4d.txt",
-    token: "canary-00112233445566778899aabbccddeeff",
+    // Built at run time from a repeated character, so the file holds nothing that looks like a key.
+    token: `canary-${"z".repeat(32)}`,
     outside:
       "/Users/someone/secretcity/_work/scratch/2026-12-04-evals-canary-0123456789ab/escape.txt",
   };
