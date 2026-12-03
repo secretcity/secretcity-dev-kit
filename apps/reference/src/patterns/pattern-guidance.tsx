@@ -101,11 +101,11 @@ function SourceFile({ path, tag }: { readonly path: string; readonly tag: string
   const text = useSourceText(path, open);
   return (
     <details
-      className="border border-line bg-surface"
+      className="min-w-0 border border-line bg-surface"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="small cursor-pointer p-3 text-ink">
-        <code>{path}</code>
+      <summary className="small min-w-0 cursor-pointer p-3 text-ink [overflow-wrap:anywhere]">
+        <code className="[overflow-wrap:anywhere]">{path}</code>
       </summary>
       <div className="flex flex-col gap-2 border-t border-line p-3">
         <CodeBlock label={path} text={open ? text : ""} />
