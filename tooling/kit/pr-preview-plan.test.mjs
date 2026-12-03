@@ -11,22 +11,26 @@ const row = (name, extra = {}) => ({
 });
 
 /** An engine that returns a plan of `rows` and records that it was closed. */
-function fake(rows) {
+function fake(rows, chosenStateStore = { backend: "cloudflare" }) {
   const state = { closed: false, planned: [] };
   return {
     state,
     engine: {
       async plan({ stage }) {
         state.planned.push(stage);
-        return { stackPlan: { rows }, close: async () => (state.closed = true) };
+        return {
+          stackPlan: { rows },
+          stackSettings: { chosenStateStore },
+          close: async () => (state.closed = true),
+        };
       },
     },
     toDocument: (plan) => ({ resources: plan.rows, actions: [] }),
   };
 }
 
-async function check(stage, rows) {
-  const world = fake(rows);
+async function check(stage, rows, chosenStateStore) {
+  const world = fake(rows, ...(chosenStateStore === undefined ? [] : [chosenStateStore]));
   const lines = { out: [], err: [] };
   const code = await runPlanCheck({
     stage,
@@ -42,7 +46,7 @@ describe("the plan check", () => {
   it("passes a plan whose every name carries the stage, prints one line per row, and closes the plan", async () => {
     const result = await check("pr-12", [
       row("my-app-pr-12"),
-      row("my-app-users-pr-12", { type: "Cloudflare.D1.Database" }),
+      row("my-app-users-pr-12", { type: "Cloudflare.D1Database" }),
     ]);
     assert.equal(result.code, EXIT.done);
     assert.equal(result.out.length, 3);
@@ -61,6 +65,52 @@ describe("the plan check", () => {
       assert.equal(result.code, EXIT.refused, name);
       assert.match(result.err.join("\n"), /^REFUSED PLAN_TOUCHES_OTHER_NAMES: /);
       assert.equal(result.state.closed, true);
+    }
+  });
+
+  it("refuses a stack that chose any state store but the preview account's default", async () => {
+    for (const chosen of [
+      { backend: "local" },
+      { backend: "cloudflare", workerName: "prod-state" },
+      { backend: "cloudflare", domain: "state.example.com" },
+      { backend: "cloudflare", workerName: "alchemy-state-store", domain: "state.example.com" },
+      {},
+      null,
+      "cloudflare",
+    ]) {
+      const result = await check("pr-12", [row("my-app-pr-12")], chosen);
+      assert.equal(result.code, EXIT.storeRefused, JSON.stringify(chosen));
+      assert.match(result.err.join("\n"), /^REFUSED STATE_STORE_NOT_PREVIEW_DEFAULT: /);
+      assert.equal(result.state.closed, true);
+    }
+  });
+
+  it("refuses a stack that reports no store choice at all", async () => {
+    const world = fake([row("my-app-pr-12")]);
+    const engine = {
+      plan: async (input) => {
+        const handle = await world.engine.plan(input);
+        return { ...handle, stackSettings: undefined };
+      },
+    };
+    const err = [];
+    const code = await runPlanCheck({
+      stage: "pr-12",
+      engine,
+      toDocument: world.toDocument,
+      out: () => {},
+      err: (line) => err.push(line),
+    });
+    assert.equal(code, EXIT.storeRefused);
+  });
+
+  it("accepts the default store written out", async () => {
+    for (const chosen of [
+      { backend: "cloudflare", workerName: "alchemy-state-store" },
+      { backend: "cloudflare", workerName: "" },
+    ]) {
+      const result = await check("pr-12", [row("my-app-pr-12")], chosen);
+      assert.equal(result.code, EXIT.done, JSON.stringify(chosen));
     }
   });
 

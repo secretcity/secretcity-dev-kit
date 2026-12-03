@@ -39,6 +39,8 @@ import {
 } from "./state-store.mjs";
 
 export const EXIT = Object.freeze({ done: 0, failed: 1, usage: 2, refused: 3 });
+/** pr-preview-plan.mjs exits with this when the loaded stack chose a state store other than the default. */
+const PLAN_STORE_REFUSED = 4;
 
 /** The variables the guards put in the Alchemy child's environment; a dry run prints their names. */
 const CHILD_VARIABLES = [
@@ -413,8 +415,12 @@ function readOutputs(deps, childEnv, path) {
       ? { value: undefined }
       : { unreadable: true };
   }
+  // Only an empty answer or the literal `null` means "this stage has no outputs". Anything else
+  // that is not a JSON object is unreadable: the owner check must not pass on text it cannot read.
+  const text = String(result.stdout ?? "").trim();
+  if (text === "" || text === "null") return { value: undefined };
   const parsed = parseCapturedJson(result.stdout);
-  if (parsed === undefined || parsed === null) return { value: undefined };
+  if (parsed === undefined || parsed === null) return { unreadable: true };
   if (typeof parsed !== "object" || Array.isArray(parsed)) return { unreadable: true };
   return { value: parsed };
 }
@@ -470,6 +476,9 @@ async function deploy({
     out,
   });
   if (plan.status === EXIT.refused) throw new PreviewGuardError("PLAN_TOUCHES_OTHER_NAMES");
+  if (plan.status === PLAN_STORE_REFUSED) {
+    throw new PreviewGuardError("STATE_STORE_NOT_PREVIEW_DEFAULT");
+  }
   if (plan.status !== 0) throw new StepFailed("PLAN_FAILED");
   const storeChecked = await mintToken({ input, manifest, reader, accountId, expectedVersion });
   const deployed = runStep({

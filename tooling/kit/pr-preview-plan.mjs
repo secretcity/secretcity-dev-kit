@@ -1,14 +1,21 @@
 // The plan step of a Preview deploy (docs/design/pr-previews.md): plans the stage in this process
 // with the same engine the guarded production plan uses, prints one line per resource, and refuses
 // (exit 3) when the plan adopts anything or names a resource that does not carry the stage as a whole
-// segment (decision record 0003, section 5). It changes nothing: plan only, never an apply.
+// segment (decision record 0003, section 5), or when the loaded stack chose any state store but the
+// preview account's default. It changes nothing: plan only, never an apply.
 //
 // Started only by tooling/kit/pr-preview.mjs, with the guards' environment: `node
 // tooling/kit/pr-preview-plan.mjs pr-<n>`. It refuses to start without CI=true and a preview owner.
 import { fileURLToPath } from "node:url";
-import { PREVIEW_STATE_STORE, isPreviewStage, planNamesProblem } from "./preview-stage.mjs";
+import {
+  PREVIEW_STATE_STORE,
+  chosenStoreProblem,
+  isPreviewStage,
+  planNamesProblem,
+} from "./preview-stage.mjs";
 
-export const EXIT = Object.freeze({ done: 0, failed: 1, usage: 2, refused: 3 });
+/** `refused` is a plan that names or adopts what a Preview must not; `storeRefused` is a stack that chose another store. */
+export const EXIT = Object.freeze({ done: 0, failed: 1, usage: 2, refused: 3, storeRefused: 4 });
 
 const printable = (text) =>
   [...String(text)]
@@ -30,6 +37,12 @@ export async function runPlanCheck({ stage, engine, toDocument, out, err }) {
   let handle;
   try {
     handle = await engine.plan({ stage });
+    // The store the loaded stack actually chose, not a value this script made up.
+    const storeProblem = chosenStoreProblem(handle.stackSettings?.chosenStateStore);
+    if (storeProblem !== "") {
+      err(`REFUSED STATE_STORE_NOT_PREVIEW_DEFAULT: ${storeProblem}`);
+      return EXIT.storeRefused;
+    }
     const document = toDocument(handle.stackPlan);
     for (const row of document.resources) {
       const name = typeof row.props?.name === "string" ? row.props.name : "";

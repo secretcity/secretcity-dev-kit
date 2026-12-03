@@ -245,6 +245,28 @@ describe("ALCHEMY_DEV", () => {
   });
 });
 
+describe("KIT_PREVIEW_OWNER", () => {
+  test("an apply refuses when it is set, before anything is read", async () => {
+    for (const value of ["github:1#1", "x", " "]) {
+      const ctx = makeApplyContext({
+        ctx: { env: { PATH: "/usr/bin", KIT_PREVIEW_OWNER: value } },
+      });
+      const code = planCode({
+        stack: "demo-app",
+        stage: "prod",
+        commit: COMMIT,
+        account: ACCOUNT,
+        stateStore: stateStoreHash(STORE),
+        tools: TOOLS,
+        plan: planDocument(stackPlan([CREATE])),
+      });
+      await expect(runApply([code], ctx), value).rejects.toThrow(/KIT_PREVIEW_OWNER/);
+      expect(ctx.log).toEqual([]);
+      expect(ctx.bucket.calls).toEqual([]);
+    }
+  });
+});
+
 describe("the branch the clone is made from", () => {
   const roots = [];
   afterAll(() => roots.forEach((root) => rmSync(root, { recursive: true, force: true })));

@@ -57,9 +57,10 @@ secrets:
 # the two secrets are masked, hidden variables scoped to the environment `preview/*`). Neither job
 # reads a branch name, title or description. Not interruptible: a cancelled deploy would stop half way.
 # One job per stage at a time. The Preview's address reaches the merge request through the
-# environment ("View app"), so there is no note and no API token.
+# environment ("View app"), so there is no note and no API token. The image is pinned by digest
+# (the tag's multi-architecture index, read from Docker Hub on 4 Dec 2026): change both together.
 preview:deploy:
-  image: node:24.21.0-bookworm
+  image: node:24.21.0-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
   interruptible: false
   resource_group: preview/pr-$CI_MERGE_REQUEST_IID
   rules:
@@ -89,7 +90,7 @@ preview:deploy:
       dotenv: preview.env
 
 preview:teardown:
-  image: node:24.21.0-bookworm
+  image: node:24.21.0-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
   interruptible: false
   resource_group: preview/pr-$CI_MERGE_REQUEST_IID
   rules:

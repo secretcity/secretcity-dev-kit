@@ -177,6 +177,29 @@ describe("teardown", () => {
     assert.match(left.outputs, /^removed=no$/m);
   });
 
+  it("a stage whose output read is the literal null, or empty, is half deployed and so ours", async () => {
+    for (const outputs of [null]) {
+      const w = world({ state: { exists: true, outputs } });
+      const result = await run("teardown", realEnv("github-closed-merged.json"), w);
+      assert.equal(
+        result.run.some((call) => call.args.includes("destroy")),
+        true,
+        JSON.stringify(outputs),
+      );
+    }
+    const w = world({ state: ours });
+    const original = w.deps.run;
+    w.deps.run = (invocation, options) =>
+      invocation.args.includes("state") && invocation.args.at(-1).endsWith("/output")
+        ? { status: 0, stdout: "  \n", stderr: "" }
+        : original(invocation, options);
+    const empty = await run("teardown", realEnv("github-closed-merged.json"), w);
+    assert.equal(
+      empty.run.some((call) => call.args.includes("destroy")),
+      true,
+    );
+  });
+
   it("a real run that finds the stage gone afterwards says removed", async () => {
     let destroyed = false;
     const w = world({ state: ours });
@@ -368,6 +391,17 @@ describe("refusals start no Alchemy process", () => {
     assert.equal(
       w.calls.run.every((call) => call.args.includes("state")),
       true,
+    );
+  });
+
+  it("a plan check that finds another state store stops the deploy with its own code", async () => {
+    const w = world({ runResult: (call) => ({ status: call.command === "node" ? 4 : 0 }) });
+    const result = await run("deploy", realEnv(open), w);
+    assert.equal(result.code, EXIT.refused);
+    assert.match(result.outputs, /^stopped-at=STATE_STORE_NOT_PREVIEW_DEFAULT$/m);
+    assert.equal(
+      w.calls.run.some((call) => call.args.includes("deploy")),
+      false,
     );
   });
 

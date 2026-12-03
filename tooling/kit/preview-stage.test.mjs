@@ -13,6 +13,8 @@ import {
   guardTeardown,
   isPreviewStage,
   ownerMarker,
+  PREVIEW_NAME_PROPS,
+  PREVIEW_PLAN_TYPES,
   planNamesProblem,
   previewStageName,
   previewWorkerName,
@@ -879,13 +881,91 @@ describe("the plan's names", () => {
       "",
     );
     assert.equal(
-      planNamesProblem(
-        [{ fqn: "Out", type: "X", action: "create", props: { name: { $afterApply: true } } }],
-        "pr-12",
-      ),
+      planNamesProblem([{ ...row("x"), props: { name: { $afterApply: true } } }], "pr-12"),
       "",
     );
-    assert.equal(planNamesProblem([{ fqn: "Out", type: "X", action: "create" }], "pr-12"), "");
+  });
+  it("accepts each per-stage type, named through the prop that type uses", () => {
+    const rows = [
+      { fqn: "Web", type: "Cloudflare.Worker", action: "create", props: { name: "app-pr-12" } },
+      {
+        fqn: "Db",
+        type: "Cloudflare.D1Database",
+        action: "create",
+        props: { name: "app-users-pr-12" },
+      },
+      { fqn: "B", type: "Cloudflare.R2.Bucket", action: "create", props: { name: "app-b-pr-12" } },
+      {
+        fqn: "K",
+        type: "Cloudflare.KV.Namespace",
+        action: "create",
+        props: { title: "app-k-pr-12" },
+      },
+      {
+        fqn: "Q",
+        type: "Cloudflare.Queues.Queue",
+        action: "create",
+        props: { name: "app-q-pr-12" },
+      },
+      {
+        fqn: "C",
+        type: "Cloudflare.Queues.Consumer",
+        action: "create",
+        props: { queueId: { $afterApply: true }, scriptName: "app-pr-12" },
+      },
+    ];
+    assert.equal(planNamesProblem(rows, "pr-12"), "");
+    assert.deepEqual(
+      PREVIEW_PLAN_TYPES,
+      rows.map((r) => r.type),
+    );
+  });
+  it("refuses every type outside the allowlist, naming the type", () => {
+    for (const type of [
+      "Cloudflare.Workers.Subdomain",
+      "Cloudflare.Workers.AccountSetting",
+      "Cloudflare.Workers.Route",
+      "Cloudflare.Workers.CronEventSource",
+      "Cloudflare.DNS.Record",
+      "Cloudflare.Access.Application",
+      "Cloudflare.AccountApiToken",
+      "Cloudflare.SomethingNew",
+      "X",
+    ]) {
+      const problem = planNamesProblem(
+        [{ fqn: "Out", type, action: "create", props: { name: "app-pr-12" } }],
+        "pr-12",
+      );
+      assert.ok(problem.includes(type), `${type}: ${problem}`);
+    }
+    assert.notEqual(
+      planNamesProblem([{ fqn: "Out", action: "create", props: { name: "app-pr-12" } }], "pr-12"),
+      "",
+    );
+  });
+  it("refuses every name prop that lacks the stage, not only name", () => {
+    for (const key of PREVIEW_NAME_PROPS) {
+      assert.equal(
+        planNamesProblem([{ ...row("x"), props: { [key]: "app-pr-12" } }], "pr-12"),
+        "",
+        key,
+      );
+      const problem = planNamesProblem(
+        [{ ...row("x"), props: { name: "app-pr-12", [key]: "alchemy-state-store" } }],
+        "pr-12",
+      );
+      assert.ok(problem.includes(key), `${key}: ${problem}`);
+    }
+  });
+  it("refuses a row of an allowed type with no name at all", () => {
+    assert.notEqual(
+      planNamesProblem([{ ...row("x"), props: { other: "app-pr-12" } }], "pr-12"),
+      "",
+    );
+    assert.notEqual(
+      planNamesProblem([{ fqn: "W", type: "Cloudflare.Worker", action: "create" }], "pr-12"),
+      "",
+    );
   });
   it("refuses a name without the segment, a prefix of the number, or a lookalike", () => {
     for (const name of [
@@ -906,7 +986,7 @@ describe("the plan's names", () => {
   it("refuses a prior name that lacks the segment (a delete or an orphan)", () => {
     const orphan = {
       fqn: "Old",
-      type: "X",
+      type: "Cloudflare.D1Database",
       action: "orphaned",
       prior: { props: { name: "my-app-users-production" } },
     };

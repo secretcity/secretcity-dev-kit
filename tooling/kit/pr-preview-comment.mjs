@@ -130,10 +130,15 @@ export function stateFromJobs({ deploy, teardown }) {
       tokenExpires: deploy.tokenExpires,
     };
   }
-  if (deploy.result !== "success") {
+  const verify = VERIFY.has(deploy.verify) ? deploy.verify : "not-run";
+  // The workflow ends a failed verification with `exit 1`, so the job result is "failure" while the
+  // Preview is up: with no stop code and a failed verify, report the verification, not the deploy.
+  if (
+    deploy.result !== "success" &&
+    !(verify === "failed" && keep(deploy.url, URL_PATTERN) !== "")
+  ) {
     return { state: "deploy-failed", code: "DEPLOY_FAILED", tokenExpires: deploy.tokenExpires };
   }
-  const verify = VERIFY.has(deploy.verify) ? deploy.verify : "not-run";
   return {
     state: verify === "failed" ? "verify-failed" : "ready",
     url: deploy.url,

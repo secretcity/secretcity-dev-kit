@@ -98,5 +98,8 @@ export function guardTeardown(input: GuardInput):
     }
   | { action: "nothing"; reason: string; tokenExpires: string };
 export function validatePreviewUrl(url: unknown, input: { stackId: string; stage: string }): string;
+export const PREVIEW_PLAN_TYPES: readonly string[];
+export const PREVIEW_NAME_PROPS: readonly string[];
+export function chosenStoreProblem(chosen: unknown): string;
 export function planNamesProblem(rows: unknown, stage: string): string;
 export function buildChildEnv(input: GuardInput): Record<string, string>;

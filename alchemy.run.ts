@@ -41,9 +41,6 @@ const appRoot = existsSync(join(stackFolder, "apps/web/vite.config.ts")) ? "apps
 // stack id come from it, and the program refuses to run if the file is different afterwards.
 const serviceYamlAtLoad = readFileSync(serviceYaml, "utf8");
 const { stackName, stateStore, adoptWorker } = readStackSettings();
-// What this file read from service.yaml, for the guarded commands to compare with what they checked.
-// `adoptWorker` is "" or the stack id: the guarded plan and apply refuse any adoption it does not allow.
-export const stackSettings = { stackName, stateStore, adoptWorker };
 
 /**
  * Reads the stable app stack identity from service.yaml before Alchemy plans resources, and the
@@ -125,6 +122,30 @@ const isLocalDev = loadedMode.isLocalDev;
  * stage pointed at it would cross the account boundary (decision record 0003, section 5).
  */
 const previewRun = isPreviewRun({ argv: loadedMode.argv, env: process.env });
+
+/**
+ * The state store this run uses, as the options it hands to Alchemy: Alchemy's local state, or the
+ * Cloudflare store with the service.yaml `workerName` and `domain` (never in a Preview, which takes
+ * the default store). `stackSettings.chosenStateStore` reports it so a Preview's plan check can
+ * refuse any store but the default (tooling/kit/pr-preview-plan.mjs).
+ */
+const chosenStateStore: { backend: "local" | "cloudflare"; workerName?: string; domain?: string } =
+  isLocalDev || stateStore.backend === "local"
+    ? { backend: "local" }
+    : {
+        backend: "cloudflare",
+        ...(previewRun
+          ? {}
+          : {
+              ...(stateStore.workerName ? { workerName: stateStore.workerName } : {}),
+              ...(stateStore.domain ? { domain: stateStore.domain } : {}),
+            }),
+      };
+
+// What this file read from service.yaml, for the guarded commands to compare with what they checked.
+// `adoptWorker` is "" or the stack id: the guarded plan and apply refuse any adoption it does not allow.
+// `chosenStateStore` is the store this run uses (above), which can differ from `stateStore` in a Preview.
+export const stackSettings = { stackName, stateStore, adoptWorker, chosenStateStore };
 
 /**
  * Dies when something changed the mode, the stage, the command line or service.yaml since this
@@ -385,14 +406,10 @@ export default Alchemy.Stack(
     state:
       isLocalDev || stateStore.backend === "local"
         ? Alchemy.localState()
-        : Cloudflare.state(
-            previewRun
-              ? {}
-              : {
-                  ...(stateStore.workerName ? { workerName: stateStore.workerName } : {}),
-                  ...(stateStore.domain ? { domain: stateStore.domain } : {}),
-                },
-          ),
+        : Cloudflare.state({
+            ...(chosenStateStore.workerName ? { workerName: chosenStateStore.workerName } : {}),
+            ...(chosenStateStore.domain ? { domain: chosenStateStore.domain } : {}),
+          }),
   },
   Effect.gen(function* () {
     yield* requireSameMode;
