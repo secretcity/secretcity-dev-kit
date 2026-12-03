@@ -34,6 +34,8 @@ import {
   resolveAssistantSetting,
 } from "../src/lib/app-settings.ts";
 import { parseAppDisplayName } from "../src/lib/app-profile.ts";
+import { appRoutes } from "./app/routes.ts";
+import { appTools } from "./app/tools.ts";
 
 const MAX_SETTINGS_REQUEST_BYTES = 4_096;
 
@@ -59,11 +61,17 @@ async function handleApplicationRequest(
     return Response.json({ status: "ok" }, { headers: { "cache-control": "no-store" } });
   }
 
-  const isApiRequest = url.pathname.startsWith("/api/");
-  const isAdminPage = url.pathname === "/admin" || url.pathname.startsWith("/admin/");
+  // The client router matches any letter case and a browser may send a percent-encoded letter, so the
+  // administration gate and the kit-page guard read the path the way the router does.
+  const path = normaliseRequestPath(url.pathname);
+  const isApiRequest = (path ?? url.pathname.toLowerCase()).startsWith("/api/");
+  const isAdminPage = path === "/admin" || path?.startsWith("/admin/") === true;
   const isHtmlPage = request.headers.get("accept")?.includes("text/html") ?? false;
-  const needsAppUser = isApiRequest || isAdminPage || isHtmlPage;
+  const needsAppUser = isApiRequest || isAdminPage || isHtmlPage || path === undefined;
   if (needsAppUser) {
+    if (path === undefined) {
+      return Response.json({ error: "bad-request" }, { status: 400 });
+    }
     if (!env.DB) {
       return Response.json({ error: "database-not-configured" }, { status: 503 });
     }
@@ -87,7 +95,10 @@ async function handleApplicationRequest(
     );
     if (!appUser.ok) return appUserStoreFailureResponse(appUser.error);
 
-    if (isAdminPage && appUser.value.role !== "admin") {
+    // Administration is for admins: the pages, and every /api/admin/ path, before any route (the kit's
+    // or the app's) can answer it.
+    const isAdminApi = path === "/api/admin" || path.startsWith("/api/admin/");
+    if ((isAdminPage || isAdminApi) && appUser.value.role !== "admin") {
       return Response.json({ error: "forbidden" }, { status: 403 });
     }
 
@@ -259,10 +270,42 @@ async function handleApplicationRequest(
         : appUserStoreFailureResponse(saved.error);
     }
 
+    // The app's own routes (worker/app/routes.ts, the app's file), after sign-in and the role check.
+    // They never answer the kit's own pages (/profile and /admin), which are the kit's.
+    const isKitPage = isAdminPage || path === "/profile" || path.startsWith("/profile/");
+    for (const route of isKitPage ? [] : appRoutes) {
+      const answer = await route({
+        request,
+        url,
+        env,
+        deploymentKey,
+        user: appUser.value,
+        tools: appTools,
+      });
+      if (answer) return answer;
+    }
+
     if (isApiRequest) return Response.json({ error: "not-found" }, { status: 404 });
   }
 
   return env.ASSETS.fetch(request);
+}
+
+/**
+ * The request path as the client router reads it: percent-decoded once and lower-cased. `undefined`
+ * (refused) when it still holds a `%` after decoding, or has `//`, or a `.` or `..` segment.
+ */
+function normaliseRequestPath(pathname: string): string | undefined {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return undefined;
+  }
+  if (decoded.includes("%") || decoded.includes("//") || /(^|\/)\.{1,2}(\/|$)/.test(decoded)) {
+    return undefined;
+  }
+  return decoded.toLowerCase();
 }
 
 function getDeploymentKey(appEnvironment: string, requestUrl: URL): string | undefined {

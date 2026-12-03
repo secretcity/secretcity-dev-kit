@@ -1,5 +1,6 @@
 import { GearSix, House } from "@phosphor-icons/react";
 import type { PrimaryNavGroup, SectionSubnavItem } from "@secretcity/ui";
+import { appNavigation } from "../app/navigation.ts";
 import type { AppSection } from "./page-meta.ts";
 
 /**
@@ -8,6 +9,7 @@ import type { AppSection } from "./page-meta.ts";
  * sub-navigation below. docs/ui-patterns.md and https://kit.secretcity.dev show the patterns to build pages from.
  */
 export const primaryNavigation: readonly PrimaryNavGroup[] = [
+  ...appNavigation,
   {
     label: "Workspace",
     items: [{ href: "/", label: "Home", icon: House }],

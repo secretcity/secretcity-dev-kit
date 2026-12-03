@@ -5,9 +5,13 @@
 // description in index.html, then regenerates the tokens of the theme (`--theme`, or the one service.yaml already names) and
 // the brand tile. Run it once, then `vp run ready`.
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { detectKitMode, parseKitApp } from "@secretcity/baseline-check/upgradability";
+import { parse as parseYaml } from "yaml";
+import { defaultKitApp, kitAppText, kitSource } from "./kit-app.mjs";
+import { readSnapshot } from "./kit-files.mjs";
 
 const root = new URL("../../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
@@ -15,8 +19,6 @@ const write = (path, contents) => writeFileSync(new URL(path, root), contents);
 
 /** The Worker configuration `kit:init` renames resources in. */
 const WORKER_CONFIG_PATH = "apps/web/cloudflare.config.ts";
-/** The Worker test whose example hostname carries the stack id. */
-const ENTRY_TEST_PATH = "apps/web/worker/entry.test.ts";
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const APP_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -128,15 +130,7 @@ export function rewriteFiles(identity, files) {
       `$1${escapeHtml(identity.description)}$2`,
     );
 
-  const renamed = [];
-  if (files[ENTRY_TEST_PATH] !== undefined) {
-    renamed.push([
-      ENTRY_TEST_PATH,
-      files[ENTRY_TEST_PATH].replaceAll(`${previousId}.example`, `${identity.id}.example`),
-    ]);
-  }
   return [
-    ...renamed,
     ["service.yaml", forgedService],
     ["package.json", `${JSON.stringify(pkg, null, 2)}\n`],
     [WORKER_CONFIG_PATH, workerConfig],
@@ -148,17 +142,66 @@ function escapeHtml(value) {
   return value.replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
 }
 
+/**
+ * Writes `kit-app.json` (what the app owns) and `AGENTS.app.md` (the app's own rules for agents) when
+ * they are missing. Both are the app's files, so the upgradability check never compares them. A kit
+ * that is not a copy (no `.copier-answers.yml`) and an overlay get neither.
+ */
+function writeUpgradeFiles(mode, identity) {
+  if (mode !== "app" && mode !== "app-missing-manifest") {
+    console.log(
+      `kit:init: this folder is not a copy made by Copier, so no kit-app.json was written. If it is the kit, run vp run kit:files to bring the snapshot up to date.`,
+    );
+    return;
+  }
+  if (mode === "app") {
+    console.log("kit:init: kit-app.json already exists; left as it is.");
+  } else {
+    const snapshot = readSnapshot(fileURLToPath(root));
+    if (!snapshot.ok) {
+      console.error(
+        `kit:init: tooling/kit/kit-files.json is missing or unreadable (${snapshot.why}), so kit-app.json was not written. Take the kit release again with copier.`,
+      );
+      process.exit(1);
+    }
+    const answersText = existsSync(fileURLToPath(new URL(".copier-answers.yml", root)))
+      ? read(".copier-answers.yml")
+      : "";
+    let answers;
+    try {
+      answers = parseYaml(answersText) ?? undefined;
+    } catch {
+      answers = undefined;
+    }
+    const source = kitSource({ answers, snapshot: snapshot.snapshot });
+    if (source.note) console.log(`kit:init: ${source.note}.`);
+    write("kit-app.json", kitAppText(defaultKitApp(source)));
+    console.log(`kit:init: wrote kit-app.json (the kit release is ${source.tag}).`);
+  }
+  if (!existsSync(fileURLToPath(new URL("AGENTS.app.md", root)))) {
+    write(
+      "AGENTS.app.md",
+      `# ${identity.name}: rules for agents\n\nThis app's own rules for agents. They add to AGENTS.md and never weaken it.\n`,
+    );
+    console.log("kit:init: wrote AGENTS.app.md.");
+  }
+}
+
 function run() {
   // `vp run kit:init -- --id …` passes the `--` separator through; drop it.
   const argv = process.argv.slice(2);
   const identity = parseIdentity(argv[0] === "--" ? argv.slice(1) : argv);
-  const paths = [
-    "service.yaml",
-    "package.json",
-    WORKER_CONFIG_PATH,
-    "apps/web/index.html",
-    ENTRY_TEST_PATH,
-  ];
+  const mode = detectKitMode((path) => existsSync(fileURLToPath(new URL(path, root))));
+  if (mode === "app") {
+    const existing = parseKitApp(read("kit-app.json"));
+    if (existing.ok && existing.value.upstream === "standalone") {
+      console.error(
+        "kit:init: refused. This app is standalone; kit:init sets up a copy that takes kit releases.",
+      );
+      process.exit(1);
+    }
+  }
+  const paths = ["service.yaml", "package.json", WORKER_CONFIG_PATH, "apps/web/index.html"];
   const files = Object.fromEntries(paths.map((path) => [path, read(path)]));
   for (const [path, contents] of rewriteFiles(identity, files)) write(path, contents);
   // Lay the rewritten files out the way `vp check` expects.
@@ -189,6 +232,7 @@ function run() {
     [fileURLToPath(new URL("tooling/kit/sync-create-app-template.mjs", root))],
     { stdio: "inherit" },
   );
+  writeUpgradeFiles(mode, identity);
   console.log(
     `Initialised ${identity.name} (${identity.id}). Next: vp run ready, then docs/first-deploy.md.`,
   );

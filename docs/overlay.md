@@ -16,6 +16,7 @@ Some copies of the kit are kits themselves: a team's kit with its own theme, cod
 
 ```json
 {
+  "repository": "acme/kit-overlay",
   "core": { "remote": "upstream", "tag": "v1.1.0" },
   "paths": ["packages/ui/themes/acme/", "AGENTS.overlay.md", "CHANGELOG.overlay.md"],
   "values": {
@@ -26,14 +27,19 @@ Some copies of the kit are kits themselves: a team's kit with its own theme, cod
 }
 ```
 
-| Field       | Holds                                                                                                                               |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `core`      | The kit release the overlay is built on, and the remote it comes from. Update `tag` when a new release is merged                    |
-| `paths`     | The files and folders the overlay owns, as paths from the root; a folder ends in `/`                                                |
-| `values`    | Kit files in which the overlay may set the listed keys (dotted paths). Any other difference in those files fails                    |
-| `forbidden` | Text that must never reach the kit: internal hostnames, address domains, team names. `--outgoing` refuses a commit that carries any |
+| Field        | Holds                                                                                                                                                                                                                                                                   |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repository` | The overlay's own repository as `owner/name`. Required. In CI (`GITHUB_REPOSITORY` set) the check treats the folder as an overlay only when it equals this, and `service.yaml` keeps the kit's `repository`, which the committed snapshot's `kit.repository` must equal |
+| `core`       | The kit release the overlay is built on, and the remote it comes from. `tag` is a release tag (`v1.2.0`), never `HEAD` or a branch. Update it when a new release is merged                                                                                              |
+| `paths`      | The files and folders the overlay owns, as paths from the root; a folder ends in `/`. Limited like an app's (`upgrades.md`), plus `AGENTS.overlay.md` and `CHANGELOG.overlay.md`; never a kit file, the manifests or the snapshot                                       |
+| `values`     | Kit files in which the overlay may set the listed keys (dotted paths). Any other difference in those files fails                                                                                                                                                        |
+| `forbidden`  | Text that must never reach the kit: internal hostnames, address domains, team names. `--outgoing` refuses a commit that carries any                                                                                                                                     |
 
-`vp run kit:overlay-check`, part of `vp run ready`, compares the working tree with `core.tag` and fails on any kit file the overlay changed. The outputs the generators write from the theme, brand and frame settings are allowed to differ (`GENERATED` in `tooling/kit/check-overlay.mjs`), and `vp run ready` already holds each to its source. In the kit, with no `kit-overlay.json`, the check passes with nothing to do. Copier leaves `kit-overlay.json` out of the apps an overlay makes.
+`vp run kit:overlay-check` (the same command as `vp run kit:upstream-check`, which every app runs too; [`upgrades.md`](upgrades.md)), part of `vp run ready`, compares the working tree with `core.tag` and fails on any kit file the overlay changed. The outputs the generators write from the theme, brand and frame settings are allowed to differ (`GENERATED` in `tooling/kit/check-overlay.mjs`), and `vp run ready` already holds each to its source. Entries in `paths` follow the same grammar as an app's: an entry ending in `/` is a folder, and any other entry names one file exactly. The check also holds `tooling/kit/kit-files.json`, the kit's description of its own files, current (`vp run kit:files` rewrites it). In the kit, with no `kit-overlay.json`, the check passes with nothing to do.
+
+An overlay has the same powers as an app and no more: its paths follow the same limits and it builds on a release tag. A `kit-overlay.json` forged in an app therefore gains nothing: the folder is an overlay only when `service.yaml`'s repository is the kit's (an app has its own), the file's `repository` is the repository the check runs in, and the kit file it changes is still reported.
+
+A fork of the kit that keeps the kit's `service.yaml` `repository` fails its own CI, because the repository the CI runs in is not the kit's. That is intended. Until the fork either sets its own `service.yaml` `repository` and becomes an app of the kit, or adds a `kit-overlay.json` that declares its own repository, it has no manifest to check against. Copier leaves `kit-overlay.json` out of the apps an overlay makes.
 
 ## The overlay's own rules for agents
 

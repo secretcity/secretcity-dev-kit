@@ -1,0 +1,4 @@
+/*
+ * This app's own styles, imported last by src/style.css so they come after the kit's. Use design-system
+ * tokens, never colour literals (docs/design-system.md). This file belongs to the app (kit-app.json "paths").
+ */

@@ -3,6 +3,7 @@ import {
   getGitHubRepositoryCoordinate,
   getRepositoryCoordinate,
   parseServiceManifest,
+  resolveAddons,
   serviceManifestWarnings,
   validateServiceManifest,
 } from "./validate-service-manifest.mjs";
@@ -366,5 +367,57 @@ test("cloudflare.domain is optional and takes a hostname", () => {
   expect(check("")).toEqual([]);
   expect(check("https://app.example.com")).toEqual([
     "service.cloudflare.domain must be a hostname, or empty.",
+  ]);
+});
+
+test("the addons map is optional and accepts both reserved keys", () => {
+  const withAddons = (addons) => validateServiceManifest({ ...validV3, addons }, process.cwd());
+  expect(validateServiceManifest(validV3, process.cwd())).toEqual([]);
+  expect(withAddons({})).toEqual([]);
+  expect(withAddons({ intentUi: { pages: ["/", "/admin/design"] } })).toEqual([]);
+  expect(withAddons({ intentUi: {} })).toEqual([]);
+  expect(withAddons({ underTheHood: { enabled: false } })).toEqual([]);
+  expect(withAddons({ underTheHood: {} })).toEqual([]);
+  expect(withAddons({ intentUi: { pages: [] }, underTheHood: { enabled: true } })).toEqual([]);
+});
+
+test("underTheHood.enabled must be a boolean and counts as false when left out", () => {
+  const withAddons = (addons) => validateServiceManifest({ ...validV3, addons }, process.cwd());
+  for (const enabled of ["false", 0, 1, null, "yes"]) {
+    expect(withAddons({ underTheHood: { enabled } }), String(enabled)).toEqual([
+      "service.addons.underTheHood.enabled must be true or false.",
+    ]);
+  }
+  expect(resolveAddons(validV3).underTheHood).toEqual({ enabled: false });
+  expect(resolveAddons({ ...validV3, addons: { underTheHood: {} } }).underTheHood.enabled).toBe(
+    false,
+  );
+  expect(
+    resolveAddons({ ...validV3, addons: { underTheHood: { enabled: true } } }).underTheHood.enabled,
+  ).toBe(true);
+  expect(resolveAddons(validV3).intentUi.pages).toEqual([]);
+});
+
+test("intentUi.pages is a list of route paths that start with a slash", () => {
+  const withPages = (pages) =>
+    validateServiceManifest({ ...validV3, addons: { intentUi: { pages } } }, process.cwd());
+  expect(withPages("/")).toEqual(["service.addons.intentUi.pages must be a list of route paths."]);
+  for (const page of ["admin", "", "//evil.example", "/a b", "/a?x=1", "/a#top", 3, null]) {
+    expect(withPages(["/ok", page]), String(page)).toEqual([
+      "service.addons.intentUi.pages[1] must be a route path that starts with / (no query, fragment or spaces).",
+    ]);
+  }
+  expect(
+    validateServiceManifest({ ...validV3, addons: { intentUi: { page: [] } } }, process.cwd()),
+  ).toEqual(["service.addons.intentUi.page is not a recognized field."]);
+});
+
+test("an add-on name the kit has not reserved is an error that says the names are reserved", () => {
+  const errors = validateServiceManifest({ ...validV3, addons: { analytics: {} } }, process.cwd());
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).toContain("service.addons.analytics is not a reserved add-on name");
+  expect(errors[0]).toContain("The reserved names are intentUi and underTheHood");
+  expect(validateServiceManifest({ ...validV3, addons: [] }, process.cwd())).toEqual([
+    "service.addons must be an object.",
   ]);
 });

@@ -108,6 +108,7 @@ describe("the passing fixture", () => {
         "705",
         "706",
         "707",
+        "801",
       ].map((number) => `BL-${number}`),
     );
   });
@@ -1162,8 +1163,8 @@ describe("a passing kind: service app (service tokens, external resources, no di
     expect(report.findings.filter((f) => f.severity === "warn")).toEqual([]);
     expect(report.rules.filter((rule) => rule.outcome === "fail")).toEqual([]);
     const notes = report.findings.filter((f) => f.severity === "info");
-    expect(notes.map((f) => f.ruleId)).toEqual(["BL-201", "BL-504", "BL-504", "BL-601"]);
-    expect(report.summary).toMatchObject({ errors: 0, warnings: 0, notes: 4 });
+    expect(notes.map((f) => f.ruleId)).toEqual(["BL-201", "BL-504", "BL-504", "BL-601", "BL-801"]);
+    expect(report.summary).toMatchObject({ errors: 0, warnings: 0, notes: 5 });
   });
 
   test("BL-501 still requires authenticateAccessRequest in a Worker that serves requests", () => {
@@ -1519,5 +1520,111 @@ describe("delivery (BL-701 to BL-707)", () => {
       expect(findingsFor(project, "BL-707").map((f) => f.severity)).toEqual(["error"]);
       expect(errorIds(project)).toEqual(["BL-707"]);
     });
+  });
+});
+
+describe("upgradability (BL-801)", () => {
+  const claim2 = (project: FixtureProject) =>
+    project.replaceInFile("service.yaml", "version: 0.5.0", "version: 2.0.0");
+  const ruleBlock = () =>
+    /<!-- kit-rule:stay-upgradable:begin -->[\s\S]*<!-- kit-rule:stay-upgradable:end -->/;
+  const removalRecord = (name = "Sam Example") =>
+    `---\ntype: decision\ndescription: "x"\nstatus: accepted\ndate: 2026-12-03\ndeciders: ["${name}"]\nsupersedes: []\ntags: [decision, remove-upgrade-rule]\n---\n\n# Remove the stay-upgradable rule\n\nText.\n`;
+  const detachRecord = (name = "Sam Example") =>
+    `---\ntype: decision\ndescription: "x"\nstatus: accepted\ndate: 2026-12-03\ndeciders: ["${name}"]\nsupersedes: []\ntags: [decision, detach-from-kit]\n---\n\n# Detach from the secretcity dev kit\n\nText.\n`;
+  const manifest = (project: FixtureProject) =>
+    JSON.parse(readFileSync(`${project.root}/kit-app.json`, "utf8")) as Record<string, unknown>;
+  const writeManifest = (project: FixtureProject, value: unknown) =>
+    project.writeFile("kit-app.json", `${JSON.stringify(value, null, 2)}\n`);
+
+  test("the passing fixture has a valid manifest and a well-formed block", () => {
+    const project = freshFixture();
+    claim2(project);
+    expect(findingsFor(project, "BL-801")).toEqual([]);
+  });
+
+  test("an invalid kit-app.json fails whatever baseline the app claims; below 2.0.0 only a missing one warns", () => {
+    const project = freshFixture();
+    claim2(project);
+    project.removeFile("kit-app.json");
+    expect(errorIds(project)).toContain("BL-801");
+    project.writeFile("kit-app.json", "{}");
+    expect(findingsFor(project, "BL-801").every((item) => item.severity === "error")).toBe(true);
+    project.replaceInFile("service.yaml", "version: 2.0.0", "version: 0.5.0");
+    expect(findingsFor(project, "BL-801").every((item) => item.severity === "error")).toBe(true);
+    expect(errorIds(project)).toContain("BL-801");
+    project.removeFile("kit-app.json");
+    expect(findingsFor(project, "BL-801").every((item) => item.severity === "warn")).toBe(true);
+    expect(errorIds(project)).not.toContain("BL-801");
+  });
+
+  test("a path the kit owns, listed in kit-app.json, fails", () => {
+    const project = freshFixture();
+    claim2(project);
+    const value = manifest(project);
+    (value.paths as string[]).push("apps/web/worker/entry.ts");
+    writeManifest(project, value);
+    const [first] = findingsFor(project, "BL-801");
+    expect(first?.severity).toBe("error");
+    expect(first?.message).toContain("apps/web/worker/entry.ts");
+  });
+
+  test("a malformed rule block fails", () => {
+    const project = freshFixture();
+    claim2(project);
+    project.replaceInFile("AGENTS.md", "<!-- kit-rule:stay-upgradable:end -->", "");
+    expect(errorIds(project)).toContain("BL-801");
+  });
+
+  test("a missing rule block without a removal record fails", () => {
+    const project = freshFixture();
+    claim2(project);
+    const agents = readFileSync(`${project.root}/AGENTS.md`, "utf8");
+    project.writeFile("AGENTS.md", agents.replace(ruleBlock(), ""));
+    expect(errorIds(project)).toContain("BL-801");
+  });
+
+  test("a missing rule block with a valid removal record passes with a note", () => {
+    const project = freshFixture();
+    claim2(project);
+    const agents = readFileSync(`${project.root}/AGENTS.md`, "utf8");
+    project.writeFile("AGENTS.md", agents.replace(ruleBlock(), ""));
+    const record = "docs/app/decisions/0001-remove-upgrade-rule.md";
+    project.writeFile(record, removalRecord());
+    writeManifest(project, { ...manifest(project), ruleRemoved: { on: "2026-12-03", record } });
+    const found = findingsFor(project, "BL-801");
+    expect(found.map((item) => item.severity)).toEqual(["info"]);
+    expect(errorIds(project)).not.toContain("BL-801");
+    // An agent's name does not count as a person's.
+    project.writeFile(record, removalRecord("Claude"));
+    expect(errorIds(project)).toContain("BL-801");
+  });
+
+  test("a standalone app needs its detach record and a detached note", () => {
+    const project = freshFixture();
+    claim2(project);
+    const record = "decisions/0005-detach-from-kit.md";
+    const note =
+      "<!-- kit-rule:stay-upgradable:detached --> This app left the secretcity dev kit on 2026-12-03 and is now its own standalone repository: it takes no further kit releases. The decision is in decisions/0005-detach-from-kit.md.";
+    const agents = readFileSync(`${project.root}/AGENTS.md`, "utf8");
+    project.writeFile("AGENTS.md", agents.replace(ruleBlock(), note));
+    writeManifest(project, {
+      ...manifest(project),
+      upstream: "standalone",
+      detached: { on: "2026-12-03", record },
+    });
+    expect(errorIds(project)).toContain("BL-801"); // no record yet
+    project.writeFile(record, detachRecord());
+    expect(findingsFor(project, "BL-801").filter((item) => item.severity === "error")).toEqual([]);
+    project.writeFile(record, detachRecord("   "));
+    expect(errorIds(project)).toContain("BL-801");
+  });
+
+  test("the kit, an overlay and a monorepo app pass with a note", () => {
+    const project = freshFixture();
+    claim2(project);
+    project.removeFile("kit-app.json");
+    project.removeFile("tooling/kit/kit-files.json");
+    expect(findingsFor(project, "BL-801").map((item) => item.severity)).toEqual(["info"]);
   });
 });

@@ -32,6 +32,8 @@ export default defineConfig({
       // A byte copy of apps/web, kept by `vp run create-app:sync-template`.
       "packages/create-app/template/**",
       "packages/baseline-check/fixtures/**",
+      // The kit's description of its own files, written by `vp run kit:files`.
+      "tooling/kit/kit-files.json",
     ],
   },
   lint: {

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "kit": {
+    "repository": "https://github.com/secretcity/secretcity-dev-kit.git",
+    "version": "2.0.0"
+  },
+  "forgeFiles": {},
+  "files": {
+    "AGENTS.md": {
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "service.yaml": {
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+    }
+  }
+}

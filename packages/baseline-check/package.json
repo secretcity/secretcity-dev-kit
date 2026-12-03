@@ -9,7 +9,8 @@
   },
   "type": "module",
   "exports": {
-    ".": "./src/run-baseline-check.ts"
+    ".": "./src/run-baseline-check.ts",
+    "./upgradability": "./src/upgradability.ts"
   },
   "scripts": {
     "test": "vp test run",

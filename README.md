@@ -95,10 +95,10 @@ The current release is **1.2.0** (tag `v1.2.0`, 1 December 2026). Every release,
 An app made with Copier takes a newer kit release as a reviewable diff. Work on a branch, never on `main`.
 
 ```sh
-copier update --vcs-ref <tag>
+copier update --trust --vcs-ref <tag>
 ```
 
-Copier merges the release into your files and stops at any conflict; resolve each one. Replace `<tag>` with the release tag you are taking (the [CHANGELOG](CHANGELOG.md) lists them). Then regenerate what the release may have changed, one command at a time.
+`--trust` lets Copier run the kit's update guard, a short check that stops the update before it writes anything when the app was detached from the kit. Without it Copier refuses to update. Copier merges the release into your files and stops at any conflict; resolve each one. Replace `<tag>` with the release tag you are taking (the [CHANGELOG](CHANGELOG.md) lists them). Then regenerate what the release may have changed, one command at a time.
 
 ```sh
 vp run tokens:generate

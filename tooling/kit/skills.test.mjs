@@ -101,16 +101,40 @@ for (const name of skillNames) {
 
   test(`skills/${name}/SKILL.md names only repository paths and links that exist`, () => {
     const { body } = readSkillFile(readFileSync(file, "utf8"));
+    // The reference site (apps/reference) stays in the kit: Copier leaves it out of an app, so an
+    // app's copy of a skill may name it without the folder being there.
+    const inKit = existsSync(join(root, "copier.yml"));
     const missingPaths = findMentionedRepositoryPaths(body).filter(
-      (path) => !existsSync(join(root, path)),
+      (path) => !existsSync(join(root, path)) && (inKit || !path.startsWith("apps/reference")),
     );
     expect(missingPaths, "paths in backticks that do not exist").toEqual([]);
     const missingLinks = findRelativeLinkTargets(body).filter(
-      (target) => !existsSync(resolve(dirname(file), target)),
+      (target) =>
+        !existsSync(resolve(dirname(file), target)) &&
+        (inKit || !resolve(dirname(file), target).startsWith(join(root, "apps/reference"))),
     );
     expect(missingLinks, "relative links that do not resolve").toEqual([]);
   });
 }
+
+test("the skills that change an app tell the agent to keep it upgradable, and that only the person approves a detach", () => {
+  for (const name of ["new-app", "align-app", "add-page", "add-resource"]) {
+    const text = readFileSync(join(skillsDirectory, name, "SKILL.md"), "utf8");
+    expect(text, `${name} runs the upgrade check`).toContain("vp run kit:upstream-check");
+    expect(text, `${name} links the extension points`).toContain("docs/upgrades.md");
+    expect(text, `${name} says to take a kit change to the kit`).toMatch(/take it to the kit/i);
+    expect(text, `${name} says to ask the person`).toMatch(/ask the person/i);
+    expect(text, `${name} names the detach command`).toContain(
+      'vp run kit:detach -- --approved-by "<their name>" --reason "<one line>"',
+    );
+    expect(text, `${name} says never to detach on its own`).toMatch(
+      /Never detach on your own judgement or to make a check pass/,
+    );
+    expect(text, `${name} says detaching needs the person's express approval`).toMatch(
+      /express approval|expressly approved/,
+    );
+  }
+});
 
 test("path and link extraction ignores placeholders, globs and commands", () => {
   const body =

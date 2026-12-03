@@ -4,6 +4,16 @@ Releases are Git tags (`copier copy --vcs-ref <tag>`). The baseline contract the
 
 ## Unreleased
 
+### Added
+
+- **Apps stay upgradable.** Every app made from the kit carries `kit-app.json`, which lists the files it owns, and the stay-upgradable rule in `AGENTS.md`. `vp run kit:upstream-check` (part of `ready`; `kit:overlay-check` is the same command) fails when an app edits a kit file, using the snapshot in `tooling/kit/kit-files.json` that `vp run kit:files` writes. Baseline rule BL-801 holds `kit-app.json` and the rule block. `vp run kit:remove-rule` lets the person remove the rule with a dated record while the app keeps taking releases. Extension points for the app's Worker routes and tools, navigation entries, styles and agent rules are in [`docs/upgrades.md`](docs/upgrades.md).
+- `kit:init` writes `kit-app.json` and `AGENTS.app.md`, and no longer edits the Worker test.
+- **`vp run kit:detach`.** With the person's express approval, an agent runs `vp run kit:detach -- --approved-by "<name>" --reason "<one line>"` to turn an app into a standalone repository. It refuses without both flags, writes a dated decision record in `decisions/` that names the person and the reason, sets `upstream` to `standalone`, adds `_detached: true` to `.copier-answers.yml` and replaces the rule block in `AGENTS.md` with a one-line note. `kit:upstream-check` prints the record and passes; without the record it fails, and BL-801 is an error. If a write fails, each file is put back through a temporary file and a rename, so nothing is changed. A detach killed part-way can be left half done: `git restore` on the tracked files and deleting the files `git status` lists recovers it. `copier.yml` gains an update guard that runs on every update: `copier update --trust` of a detached app stops before it writes anything, and updating now needs `--trust`. `copier recopy` is not guarded; `ready` fails afterwards. The `new-app`, `align-app`, `add-page` and `add-resource` skills now tell the agent to keep the app upgradable and what to do when a change needs a kit file.
+
+### Changed
+
+- Overlay `paths` entries follow the path grammar, and an entry without a final `/` names one file exactly. A missing `core.tag` in the clone now exits 2 instead of 1.
+
 ### Changed
 
 - **A lean starter.** `apps/web` starts with one starter page instead of the demo pages. The pattern, guide, colour, Kumo and shell pages moved to the kit's reference site in `apps/reference`: a static React site built from `packages/ui`, with no Worker and no sign-in. Copier leaves it out of an app, and `echarts` is no longer an app dependency.
