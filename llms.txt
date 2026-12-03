@@ -19,11 +19,12 @@ Start with AGENTS.md: it holds the rules and indexes every doc and skill below.
 - [First deploy](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/first-deploy.md): Stand the app up on your Cloudflare
 - [How changes are made](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/how-we-work.md): How changes reach the kit
 - [Kumo integration](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/kumo.md): How the kit wraps Kumo components
+- [Taking 2.0 from a 1.x app](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/migrating-to-2.md): What the 1.x migration does
 - [A copy of the kit with its own overlay](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/overlay.md): A team's own kit that only adds files
-- [The reference site](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/reference-site.md): The public reference site and how it ships
+- [The reference site](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/reference-site.md): Public site and how it ships
 - [State](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/state.md): Where Alchemy keeps state, and backups
 - [Troubleshooting, costs and upgrades](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/troubleshooting.md): Symptoms, costs and upgrades
-- [UI patterns](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/ui-patterns.md): Eight copy-ready recipes for screens
+- [UI patterns](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/ui-patterns.md): Eight recipes for screens
 - [Keeping an app upgradable](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/upgrades.md): What an app owns; extension points
 - [Vite+, the toolchain](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/vite-plus.md): The vp commands and scripts
 

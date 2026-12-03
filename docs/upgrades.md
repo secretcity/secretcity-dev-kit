@@ -2,7 +2,7 @@
 
 <!-- summary: What an app owns; extension points -->
 
-An app made from the kit takes later kit releases with `copier update`. That works only while the app has not edited the files the kit ships: every edit becomes a conflict at the next update. So an app changes **the files it owns** and nothing else, and where it needs different behaviour it sets an option or uses an extension point. This page says which files an app owns and lists the extension points. The design is in [`design/stay-upgradable.md`](design/stay-upgradable.md).
+An app made from the kit takes later kit releases with `copier update`. That works only while the app has not edited the files the kit ships: every edit becomes a conflict at the next update. So an app changes **the files it owns** and nothing else, and where it needs different behaviour it sets an option or uses an extension point. This page says which files an app owns and lists the extension points. The design is in [`design/stay-upgradable.md`](design/stay-upgradable.md). An app that was made with a 1.x kit starts at [`migrating-to-2.md`](migrating-to-2.md).
 
 ## What the app owns: `kit-app.json`
 
@@ -30,6 +30,7 @@ An entry in `paths` must be one of the app's own places (the table below, any `a
 | Add or override styles                   | `apps/web/src/app/app.css`, imported last by `src/style.css`                                                                                                                                    |
 | Add a Worker route (an API for the app)  | `apps/web/worker/app/routes.ts` (`appRoutes`): called after sign-in and the role check, before "not found". Never called for `/profile` or `/admin` pages, and `/api/admin/` is for admins only |
 | Declare a tool the app offers            | `apps/web/worker/app/tools.ts` (`appTools`); the kit passes the list to each route as `context.tools`                                                                                           |
+| Declare a resource, binding or secret    | `infra/app.ts`, read by the stack; the app edits this file, never `alchemy.run.ts`; `context.secret` names a secret                                                                             |
 | Add a D1 table                           | `migrations/00NN_<name>.sql`, numbered below 9000 and above the app's last                                                                                                                      |
 | Add static files                         | `apps/web/public/app/`                                                                                                                                                                          |
 | Add end-to-end tests and fixtures        | `apps/web/tests/`; unit tests sit beside the code they test, in the folders above                                                                                                               |

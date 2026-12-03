@@ -70,6 +70,7 @@ Strict JSON (no comments, no duplicate keys, no byte-order mark, at most 64 KiB)
     "apps/web/src/routes/",
     "apps/web/src/app/",
     "apps/web/worker/app/",
+    "infra/app.ts",
     "apps/web/public/app/",
     "apps/web/tests/",
     "migrations/"
@@ -125,24 +126,25 @@ No other key is allowed at any level. Unknown keys are refused, so a later field
 
 What the default list covers, against the contract's list:
 
-| Contract item                                         | Entry                                                                                                                                               |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| its routes (except `__root`, `profile`, `admin.*`)    | `apps/web/src/routes/`, with the kit's routes reserved (below)                                                                                      |
-| its worker routes and tools                           | `apps/web/worker/app/` (`routes.ts` and `tools.ts` are the hooks, 1.15)                                                                             |
-| its own migrations below 9000                         | `migrations/`, with every kit migration file and every number from 9000 up reserved                                                                 |
-| `service.yaml` app keys                               | `values["service.yaml"]`                                                                                                                            |
-| `AGENTS.app.md`                                       | `AGENTS.app.md`                                                                                                                                     |
-| its docs                                              | `docs/app/` (the app's decisions go in `docs/app/decisions/`), and `README.md`                                                                      |
-| its tests                                             | tests sit beside their code, so the owned folders above hold them; `apps/web/tests/` holds end-to-end tests and fixtures that belong to no one file |
-| (found while designing) its pages, components, styles | `apps/web/src/app/` (pages, components, `app.css`, `navigation.ts`), `apps/web/public/app/` (images and other static files)                         |
-| (found while designing) its local variables           | `.env.example`, `.dev.vars.example` (names only, never values)                                                                                      |
+| Contract item                                               | Entry                                                                                                                                               |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| its routes (except `__root`, `profile`, `admin.*`)          | `apps/web/src/routes/`, with the kit's routes reserved (below)                                                                                      |
+| its worker routes and tools                                 | `apps/web/worker/app/` (`routes.ts` and `tools.ts` are the hooks, 1.15)                                                                             |
+| its own migrations below 9000                               | `migrations/`, with every kit migration file and every number from 9000 up reserved                                                                 |
+| `service.yaml` app keys                                     | `values["service.yaml"]`                                                                                                                            |
+| `AGENTS.app.md`                                             | `AGENTS.app.md`                                                                                                                                     |
+| its docs                                                    | `docs/app/` (the app's decisions go in `docs/app/decisions/`), and `README.md`                                                                      |
+| its tests                                                   | tests sit beside their code, so the owned folders above hold them; `apps/web/tests/` holds end-to-end tests and fixtures that belong to no one file |
+| (found while designing) its pages, components, styles       | `apps/web/src/app/` (pages, components, `app.css`, `navigation.ts`), `apps/web/public/app/` (images and other static files)                         |
+| (found while designing) its resources, bindings and secrets | `infra/app.ts`, where the app declares them (`context.secret` names a secret)                                                                       |
+| (found while designing) its local variables                 | `.env.example`, `.dev.vars.example` (names only, never values)                                                                                      |
 
 `CLAIMABLE`: an entry in `paths` must be equal to, or inside, one of these (compared case-sensitively, so a letter-case variant is outside every area; a name that case-folds to `web`, `reference` or a theme folder the snapshot holds is refused, because a case-insensitive disk would merge it with the kit's):
 
 ```
 AGENTS.app.md   README.md   LICENSE   .env.example   .dev.vars.example
 docs/app/   apps/web/src/routes/   apps/web/src/app/   apps/web/worker/app/
-apps/web/public/app/   apps/web/tests/   migrations/
+infra/app.ts   apps/web/public/app/   apps/web/tests/   migrations/
 apps/<name>/                      any <name> except web and reference
 packages/ui/themes/<name>/        exactly one level deep, any <name> the snapshot does not hold
 ```
@@ -380,7 +382,7 @@ Other exact lines:
 | manifest missing               | 1    | `kit:upstream-check: kit-app.json is missing. This is a copy of the kit, so it needs one: run vp run kit:init with the app's identity, or restore kit-app.json from Git history.`                                                                                                                       |
 | both manifests                 | 1    | `kit:upstream-check: kit-overlay.json and kit-app.json are both here. An overlay keeps kit-overlay.json; an app made from the kit keeps kit-app.json. Remove the one that does not describe this repository.`                                                                                           |
 | manifest invalid               | 1    | `kit:upstream-check: kit-app.json is invalid: <problem>; <problem>.` A problem never echoes a value that failed because it may hold a credential (`kit.repository carries a user name or password: remove it`); other problems quote the offending entry with non-printing characters shown as `U+XXXX` |
-| tag mismatch                   | 1    | `kit-app.json kit.tag is v2.0.0, but .copier-answers.yml _commit is v2.1.0. After copier update, set kit.tag to the release it took.`                                                                                                                                                                   |
+| tag mismatch                   | 1    | `kit-app.json kit.tag is v2.0.0, but .copier-answers.yml _commit is v2.1.0. After copier update, set kit.tag to the release it took. An app updates only to a release tag: run copier update --vcs-ref vX.Y.Z (a commit or a branch is not a release).`                                                 |
 | not a Git repository           | 2    | `kit:upstream-check: cannot check: this folder is not a Git repository. Run git init and commit the copy first.`                                                                                                                                                                                        |
 | snapshot missing or unreadable | 2    | `kit:upstream-check: cannot check: tooling/kit/kit-files.json is missing or unreadable (<why>). It is the kit's description of the files it ships; restore it from Git history, or take the kit release again with copier update.`                                                                      |
 | `--outgoing` outside overlay   | 2    | `kit:upstream-check: --outgoing sends an overlay's fix to the kit, and this is not an overlay.`                                                                                                                                                                                                         |
@@ -590,7 +592,7 @@ The default `paths` only work if the kit reads the owned folders. The check's pu
 
 What other 2.0 changes owe this design:
 
-- **Alchemy owning the Worker**: an owned place for the app's own resources and bindings (for example `apps/web/worker/app/resources.ts`, read by the stack), so adding a KV namespace or a bucket never edits `alchemy.run.ts`; the stack reads the app's identity from `service.yaml` rather than having it written in, and `IDENTITY_FILES` loses `apps/web/cloudflare.config.ts` with the file.
+- **Alchemy owning the Worker**: an owned place for the app's own resources and bindings (for example `infra/app.ts`, read by the stack), so adding a KV namespace or a bucket never edits `alchemy.run.ts`; the stack reads the app's identity from `service.yaml` rather than having it written in, and `IDENTITY_FILES` loses `apps/web/cloudflare.config.ts` with the file.
 - **The lean starter**: `apps/reference/**` joins Copier's `_exclude`, so the snapshot drops it without a change here; the starter `index.tsx` is an app route.
 - **The docs index in `AGENTS.md`**: if part of `AGENTS.md` becomes generated, that part is a `GENERATED_BLOCKS` entry and the rule block stays outside it.
 - **The 1.x to 2.0 migration**: writes `kit-app.json` with `defaultKitApp`. A realistic 1.2 app has routes in `entry.ts` and links in `navigation.ts`; after the update they fail the check until moved into the hooks above, and the migration notes say how.

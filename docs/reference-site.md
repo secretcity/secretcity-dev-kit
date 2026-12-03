@@ -1,6 +1,6 @@
 # The reference site
 
-<!-- summary: The public reference site and how it ships -->
+<!-- summary: Public site and how it ships -->
 
 The reference site (`apps/reference`) is the kit's public showcase: every pattern the kit draws, with sample data, plus `/llms.txt`, `/patterns.json` and `/version.json`. It is a static single-page app. It has no sign-in, no database, no secret and no call to any API, so it is safe to be public. It lives in the kit repository and is never copied into an app made from it: `copier.yml` leaves out `apps/reference`, the site's tooling and tests (`tooling/kit/reference-*`) and its release workflow.
 

@@ -46,6 +46,26 @@ _migrations:
           console.error("copier update refused: this app was detached from the secretcity dev kit, so it takes no kit releases. Its decision record is in decisions/.");
           process.exit(1);
         }
+  # The migration from a 1.x app to 2.0 (docs/migrating-to-2.md). It runs from the kit's clone, so the
+  # app never carries it; it has no `version` because it decides for itself whether the app is a 1.x copy
+  # (it has `apps/web/cloudflare.config.ts`), so it also runs when the update goes to a branch or a commit
+  # between tags, and does nothing to a 2.x app. Before the update it copies the demo files the app
+  # imports, converts the bindings the app added to `cloudflare.config.ts` into `infra/app.ts`, and writes
+  # `kit-app.json`; it stops with instructions, changing nothing, when it cannot convert without a guess.
+  - when: "{{ _stage == 'before' }}"
+    command:
+      - node
+      - "{{ _copier_conf.src_path }}/tooling/kit/migrate/migrate.mjs"
+      - before
+      - --kit
+      - "{{ _copier_conf.src_path }}"
+  - when: "{{ _stage == 'after' }}"
+    command:
+      - node
+      - "{{ _copier_conf.src_path }}/tooling/kit/migrate/migrate.mjs"
+      - after
+      - --kit
+      - "{{ _copier_conf.src_path }}"
 # `.claude/skills` is a relative symlink to `skills/`; keep it a link instead of copying the folder twice.
 _preserve_symlinks: true
 _exclude:
@@ -67,6 +87,9 @@ _exclude:
   - tooling/kit/reference-*
   - .github/workflows/reference-release.yml
   - docs/reference-site.md
+  # The 1.x to 2.0 migration runs from the kit's clone and is never copied into an app.
+  - tooling/kit/migrate
+  - tooling/kit/migrate/**
   - "~*"
   - "*.py[co]"
   - __pycache__

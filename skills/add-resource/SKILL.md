@@ -13,7 +13,7 @@ One Alchemy stack owns the whole app: the kit's part is `alchemy.run.ts` (the Wo
 The app keeps taking kit releases, so it changes only the files it owns (`kit-app.json` `paths`) and never edits a kit file. Two cases:
 
 - **A new table in the app's existing D1 database** needs only a migration in `migrations/` (step 4) and code in the owned folders ([`docs/upgrades.md`](../../docs/upgrades.md)). Do steps 4 to 6 and skip steps 1 to 3. The binding and the database already exist.
-- **A new R2 bucket, KV namespace, Queue or database** is declared in `infra/app.ts` and returned in `env`; `infra/app.ts` is the app's own place for resources ([`docs/upgrades.md`](../../docs/upgrades.md)), so follow the procedure below. If the resource needs a change `infra/app.ts` cannot express, or a change to `alchemy.run.ts`, that is a gap in the kit: `alchemy.run.ts` is a kit file, so do not edit it. Choose, in this order: **take it to the kit** (say which resource and propose the extension point); **ask the person**; or **detach, only with their express approval** in conversation and their agreement that the app becomes standalone with no further kit updates (no `copier update`, no kit migrations, no `align-app`): `vp run kit:detach -- --approved-by "<their name>" --reason "<one line>"`, then show them the decision record. Never detach on your own judgement or to make a check pass.
+- **A new R2 bucket, KV namespace, Queue or database** is declared in `infra/app.ts`, which the app owns, and returned in `env` (steps 1 to 3). `alchemy.run.ts` is a kit file and stays untouched. If what you need cannot be declared there, that is a gap in the kit. Do not edit the kit file. Choose, in this order: **take it to the kit** (say which resource and propose the extension point); **ask the person**; or **detach, only with their express approval** in conversation and their agreement that the app becomes standalone with no further kit updates (no `copier update`, no kit migrations, no `align-app`): `vp run kit:detach -- --approved-by "<their name>" --reason "<one line>"`, then show them the decision record. Never detach on your own judgement or to make a check pass.
 
 Run `vp run kit:upstream-check` before you hand over.
 
@@ -41,7 +41,7 @@ Run `vp run kit:upstream-check` before you hand over.
    - Every table carries the deployment key and every query filters by it, so previews do not see production rows.
 5. Test the code that uses the resource against the in-memory SQLite helper (`packages/app-worker/src/sqlite-d1-test-database.ts`) for D1, or a fake binding for the others. `vp run dev` runs `alchemy dev`, which applies `migrations/` to the local database and emulates the other resources, so you can use it in the running app with no account.
 6. Run `vp run infra:plan` and keep its output. It must list exactly the resources you added. Run `vp run kit:upstream-check`, then `vp run ready`.
-7. Hand the person: the plan output, then `vp run infra:apply <code>` (it exports the state, then Alchemy creates the resource and applies migrations; see the `deploy` skill). Nothing is pasted back into the repository. Deliver the branch with `ship-change`.
+7. Hand the person: the plan output, then `vp run infra:apply <code>` (it exports the state, then Alchemy creates the resource and applies migrations; see the `deploy` skill). Nothing is pasted back into the repository. For a new table only, hand them the migration file name. Deliver the branch with `ship-change`.
 
 ## Done when
 

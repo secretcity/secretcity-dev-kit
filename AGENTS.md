@@ -23,7 +23,7 @@ Write `secretcity` in lowercase, one word, wherever people read it (UI text, doc
 ## Rules that never change
 
 - The Worker trusts an identity only after verifying the Access JWT, and fails closed when `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` is empty.
-- No secret goes in the repository, in `alchemy.run.ts` or `infra/app.ts` as plain text, or in a `VITE_*` variable (those are bundled into the browser). Values live in the ignored `.env` and in Worker secrets; the `manage-state-and-config` skill has the details.
+- No secret goes in the repository, in `alchemy.run.ts` or `infra/app.ts` as plain text, or in a `VITE_*` variable. Values live in the ignored `.env` and in Worker secrets; the `manage-state-and-config` skill has the details.
 - The Content Security Policy in `apps/web/public/_headers` allows only same-origin scripts, styles and fonts. Add a third-party origin only when the person asks for that integration.
 - A person applies production: you run `vp run ready` and `vp run infra:plan` and show the plan with its code, and they run `vp run infra:apply <code>` and type the stage name. `infra:apply` and `infra:unlock` are theirs alone. You never merge, apply or run anything against their Cloudflare account.
 - Every change goes through a pull request and a verified Preview.
@@ -34,7 +34,7 @@ If `AGENTS.overlay.md` exists, this copy is an overlay ([`docs/overlay.md`](docs
 
 ## Start here
 
-Load `new-app` to start from the kit. Run `vp run ready` before you hand back, and say which checks ran and what you could not test. Copy screens from [`docs/ui-patterns.md`](docs/ui-patterns.md) (see `use-pattern-pages`; https://kit.secretcity.dev). Read [`docs/design-system.md`](docs/design-system.md) before UI changes.
+Load `new-app` to start from the kit. Run `vp run ready` before you hand back; say which checks ran. Copy screens from [`docs/ui-patterns.md`](docs/ui-patterns.md) (see `use-pattern-pages`; https://kit.secretcity.dev). Read [`docs/design-system.md`](docs/design-system.md) before UI changes.
 
 <!-- agents-index:begin (written by `vp run agents:generate`; do not edit by hand) -->
 
@@ -68,11 +68,12 @@ Load the matching skill first; each has a done-check.
 - [First deploy](docs/first-deploy.md): Stand the app up on your Cloudflare
 - [How changes are made](docs/how-we-work.md): How changes reach the kit
 - [Kumo integration](docs/kumo.md): How the kit wraps Kumo components
+- [Taking 2.0 from a 1.x app](docs/migrating-to-2.md): What the 1.x migration does
 - [A copy of the kit with its own overlay](docs/overlay.md): A team's own kit that only adds files
-- [The reference site](docs/reference-site.md): The public reference site and how it…
+- [The reference site](docs/reference-site.md): Public site and how it ships
 - [State](docs/state.md): Where Alchemy keeps state, and backups
 - [Troubleshooting, costs and upgrades](docs/troubleshooting.md): Symptoms, costs and upgrades
-- [UI patterns](docs/ui-patterns.md): Eight copy-ready recipes for screens
+- [UI patterns](docs/ui-patterns.md): Eight recipes for screens
 - [Keeping an app upgradable](docs/upgrades.md): What an app owns; extension points
 - [Vite+, the toolchain](docs/vite-plus.md): The vp commands and scripts
 

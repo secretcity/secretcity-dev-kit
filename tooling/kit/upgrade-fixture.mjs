@@ -60,7 +60,7 @@ export function makeApp({ commit = false, manifest = {}, answers = BASE_ANSWERS 
     join(root, "kit-app.json"),
     kitAppText({ ...defaultKitApp({ repository: REPOSITORY, tag: "v1.2.0" }), ...manifest }),
   );
-  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
+  git(root, ["init", "-q", "-b", "main"]);
   if (commit) git(root, ["add", "-A"]) && git(root, ["commit", "-q", "-m", "copy"]);
   return {
     root,
@@ -76,16 +76,35 @@ export function makeApp({ commit = false, manifest = {}, answers = BASE_ANSWERS 
       if (after === before) throw new Error(`the edit matched nothing in ${file}`);
       writeFileSync(join(root, file), after);
     },
-    remove: (file) => rmSync(join(root, file), { recursive: true, force: true }),
+    remove: (file) => rmSync(join(root, file), REMOVE),
     git: (...args) => git(root, args),
-    dispose: () => rmSync(root, { recursive: true, force: true }),
+    dispose: () => rmSync(root, REMOVE),
   };
 }
 
+/** Removal that survives a straggling process still writing into the folder. */
+const REMOVE = { recursive: true, force: true, maxRetries: 5 };
+
+/**
+ * The one place the fixtures run git. After a commit git may start a detached `git maintenance` or
+ * auto-gc that races the removal of the folder (ENOTEMPTY), so both are switched off here.
+ */
 function git(root, args) {
   execFileSync(
     "git",
-    ["-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", ...args],
+    [
+      "-c",
+      "gc.auto=0",
+      "-c",
+      "maintenance.auto=false",
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.test",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
     { cwd: root, stdio: "ignore" },
   );
   return true;
