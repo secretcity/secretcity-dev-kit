@@ -105,9 +105,13 @@ describe("probe: the documented guarded commands parse as the reference stack", 
     }
   });
 
-  test("no documented guarded command puts -- before its arguments (vp passes it through)", () => {
+  // Round 2 asked that no documented command put `--` before its arguments, because vp passes it
+  // through. Since #12 (infra-guard.mjs withoutLeadingSeparator) the guarded commands accept one
+  // leading `--`, and infra:plan prints its apply line with it, so the docs use the printed form.
+  // The property kept: a leading `--` is the only separator, and it parses.
+  test("a documented guarded command puts at most one -- and only before its arguments", () => {
     for (const { line, args } of documentedGuardedCommands()) {
-      expect(args, line).not.toContain("--");
+      expect(args.slice(1), line).not.toContain("--");
     }
   });
 });
