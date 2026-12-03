@@ -1,7 +1,7 @@
 ---
 type: decision
 description: "Use per-app Alchemy stacks and shared account state for supporting resources while Workers Builds owns Worker code deployments."
-status: accepted
+status: "superseded by 0003"
 date: 2026-10-03
 deciders: [maintainer]
 supersedes: []
@@ -9,6 +9,8 @@ tags: [decision, cloudflare, alchemy]
 ---
 
 # Alchemy app resource lifecycle
+
+> Superseded by [0003](0003-alchemy-owns-the-app.md) on 3 Dec 2026: from release 2.0 the Alchemy stack owns the whole app, the Worker included.
 
 ## Context
 

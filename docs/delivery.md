@@ -105,10 +105,11 @@ Several workstreams finish at once. One person (or agent) owns the queue for eac
 | BL-703 | Scripts exist: `dev` (`alchemy dev`, started through `tooling/kit/dev.mjs`), `build`, `deploy` (`alchemy deploy`, operator), `preview:verify`                                                                  |
 | BL-704 | Every physical name in a Preview stage (Worker, resources the stack declares, resources the Worker binds) carries the stage as a whole segment; no production resource id is shared; `APP_ENV=preview`         |
 | BL-705 | `.alchemy/`, `.dev.vars`, `.env` are gitignored                                                                                                                                                                |
-| BL-706 | Production declares exactly one Access application and a Preview declares no Access resource; a Preview that lacks its sign-in values fails closed                                                             |
+| BL-706 | Production declares exactly one Access resource, the kit's application, and a Preview declares none; a Preview that lacks its sign-in values fails closed                                                      |
 | BL-707 | A Preview's Durable Object classes are declared in the stack and so are created for the stage; no binding in a Preview names the production Worker's namespace                                                 |
 | BL-708 | Production binds no `APP_ENV=preview` and no `PREVIEW_*` value                                                                                                                                                 |
 | BL-709 | No resource of the stack is named like the state store's Worker or its retained export bucket                                                                                                                  |
+| BL-710 | No `.env*` file of the app sets `NODE_ENV`: Alchemy builds the Worker in production mode, and a file must not change a build's mode                                                                            |
 
 ## Using a secret manager
 

@@ -1,7 +1,7 @@
 import { parse as parseYaml } from "yaml";
 import type { BaselineProject, StaticRule } from "../baseline-check-types.ts";
 import { lineOfMatch } from "../jsonc-text.ts";
-import { EVALUATED_PREVIEW_STAGE } from "../worker-config.ts";
+import { EVALUATED_PREVIEW_STAGES } from "../worker-config.ts";
 import { blankComments, finding } from "./rule-helpers.ts";
 import { readPackageScripts } from "./worker-rules.ts";
 
@@ -353,45 +353,51 @@ const previewIsolated: StaticRule = {
     // between "-" delimiters, so a Preview's destroy can only touch what is named for it and
     // `pr-1` never matches a name of `pr-12`. A resource with no name of its own takes Alchemy's
     // default, which carries the stage.
-    const stage = EVALUATED_PREVIEW_STAGE;
-    const bound = (list: unknown, what: string, key: string) =>
-      listOf(list)
-        .filter((entry) => entry.external !== true && typeof entry[key] === "string")
-        .map((entry) => ({ what, name: String(entry[key]) }));
-    const named = [
-      ...(typeof preview.name === "string" ? [{ what: "Worker", name: preview.name }] : []),
-      // A resource the Worker binds is created when the Worker is, though the stack never yields it.
-      ...bound(preview.d1_databases, "D1.Database", "database_name"),
-      ...bound(preview.r2_buckets, "R2.Bucket", "bucket_name"),
-      ...bound(preview.kv_namespaces, "KV.Namespace", "title"),
-      ...bound(recordOf(preview.queues)?.producers, "Queue", "queue"),
-      ...listOf(preview.declared).flatMap((item) =>
-        typeof item.name === "string"
-          ? [
-              {
-                what: `${String(item.family ?? "")}.${String(item.kind)}`.replace(/^\./, ""),
-                name: item.name,
-              },
-            ]
-          : [],
-      ),
-    ];
-    const reported = new Set<string>();
-    for (const { what, name } of named) {
-      // The same resource can appear once declared and once bound.
-      if (reported.has(name)) continue;
-      if (!carriesStage(name, stage)) {
-        reported.add(name);
-        found.push(
-          finding(
-            "BL-704",
-            "error",
-            config.path,
-            `A Preview stage creates ${what} "${name}", whose name does not carry the stage "${stage}" as a whole segment.`,
-            "Name every resource for the stage outside production with resourceNameFor from @secretcity/app-worker/stack-stage (it adds -<stage>), so a Preview's destroy touches only what is named for it.",
-            lineOfMatch(text, /name:|title:|resourceName/),
-          ),
-        );
+    const previewStages = recordOf(production.previewStages) ?? {
+      [EVALUATED_PREVIEW_STAGES[0]]: preview,
+    };
+    for (const [stage, scope] of Object.entries(previewStages)) {
+      const stageScope = recordOf(scope);
+      if (stageScope === undefined) continue;
+      const bound = (list: unknown, what: string, key: string) =>
+        listOf(list)
+          .filter((entry) => entry.external !== true && typeof entry[key] === "string")
+          .map((entry) => ({ what, name: String(entry[key]) }));
+      const named = [
+        ...(typeof stageScope.name === "string" ? [{ what: "Worker", name: stageScope.name }] : []),
+        // A resource the Worker binds is created when the Worker is, though the stack never yields it.
+        ...bound(stageScope.d1_databases, "D1.Database", "database_name"),
+        ...bound(stageScope.r2_buckets, "R2.Bucket", "bucket_name"),
+        ...bound(stageScope.kv_namespaces, "KV.Namespace", "title"),
+        ...bound(recordOf(stageScope.queues)?.producers, "Queue", "queue"),
+        ...listOf(stageScope.declared).flatMap((item) =>
+          typeof item.name === "string"
+            ? [
+                {
+                  what: `${String(item.family ?? "")}.${String(item.kind)}`.replace(/^\./, ""),
+                  name: item.name,
+                },
+              ]
+            : [],
+        ),
+      ];
+      const reported = new Set<string>();
+      for (const { what, name } of named) {
+        // The same resource can appear once declared and once bound.
+        if (reported.has(name)) continue;
+        if (!carriesStage(name, stage)) {
+          reported.add(name);
+          found.push(
+            finding(
+              "BL-704",
+              "error",
+              config.path,
+              `A Preview stage creates ${what} "${name}", whose name does not carry the stage "${stage}" as a whole segment.`,
+              "Name every resource for the stage outside production with resourceNameFor from @secretcity/app-worker/stack-stage (it adds -<stage>), so a Preview's destroy touches only what is named for it.",
+              lineOfMatch(text, /name:|title:|resourceName/),
+            ),
+          );
+        }
       }
     }
     return found;
@@ -466,6 +472,19 @@ const accessApplication: StaticRule = {
           `The production stage declares ${applications(production).length} Access applications; the kit declares exactly one, from service.yaml access.`,
           "Remove the extra Access.Application (infra/app.ts may not add one); sign-in comes only from service.yaml access.",
           lineOfMatch(text, /Access\.Application/),
+        ),
+      );
+    }
+    for (const resource of accessResources(production)) {
+      if (resource.kind === "Application") continue;
+      found.push(
+        finding(
+          "BL-706",
+          "error",
+          config.path,
+          `The production stage declares an Access resource (Access.${String(resource.kind)}) besides the kit's one application.`,
+          "Remove it (infra/app.ts may not add Access resources): an identity provider, organisation setting or policy outside the application changes account-wide sign-in.",
+          lineOfMatch(text, /Access\./),
         ),
       );
     }
@@ -596,7 +615,13 @@ const reservedStateNames: StaticRule = {
     const text = config.text ?? "";
     const found = [];
     const seen = new Set<string>();
-    for (const scope of [production, preview]) {
+    const previewStages = Object.values(recordOf(production.previewStages) ?? {}).flatMap(
+      (scope) => {
+        const record = recordOf(scope);
+        return record === undefined ? [] : [record];
+      },
+    );
+    for (const scope of [production, preview, ...previewStages]) {
       const names: { what: string; name: unknown }[] = [
         { what: "Worker", name: scope.name },
         ...listOf(scope.declared).map((item) => ({
@@ -627,6 +652,44 @@ const reservedStateNames: StaticRule = {
             lineOfMatch(text, /name:|title:/),
           ),
         );
+      }
+    }
+    return found;
+  },
+};
+
+/**
+ * BL-710: no env file of the app sets NODE_ENV. Alchemy builds the Worker with NODE_ENV=production
+ * in the build's environment, which Vite honours over a file; a NODE_ENV in `.env`,
+ * `.env.production` and the like would decide the build mode wherever that is not so (a plain
+ * `vp build`, another tool), and a development build of the Worker signs every request in as a
+ * local admin (decision 0003, section 1).
+ */
+const noNodeEnvInEnvFiles: StaticRule = {
+  id: "BL-710",
+  title: "No .env* file of the app sets NODE_ENV",
+  check(project) {
+    const found = [];
+    for (const directory of new Set([project.appDir, project.configRoot])) {
+      const relative = project.relativePath(directory);
+      for (const name of project.listDirectory(relative)) {
+        if (!/^\.env(?:\..+)?$/.test(name)) continue;
+        const path = relative === "" || relative === "." ? name : `${relative}/${name}`;
+        const text = project.readFile(path);
+        if (text === undefined) continue;
+        const pattern = /^\s*(?:export\s+)?NODE_ENV\s*=/m;
+        if (pattern.test(text)) {
+          found.push(
+            finding(
+              "BL-710",
+              "error",
+              path,
+              `${name} sets NODE_ENV.`,
+              "Remove NODE_ENV from the file: Alchemy builds the Worker in production mode itself, and a file must not change the mode of any build.",
+              lineOfMatch(text, pattern),
+            ),
+          );
+        }
       }
     }
     return found;
@@ -673,7 +736,7 @@ const previewOwnsDurableObjects: StaticRule = {
   },
 };
 
-/** The delivery rules, BL-701 to BL-709. */
+/** The delivery rules, BL-701 to BL-710. */
 export const deliveryRules: readonly StaticRule[] = [
   stackDeclaresWorker,
   providerFromCatalog,
@@ -684,4 +747,5 @@ export const deliveryRules: readonly StaticRule[] = [
   previewOwnsDurableObjects,
   productionIsNotAPreview,
   reservedStateNames,
+  noNodeEnvInEnvFiles,
 ];
