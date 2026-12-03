@@ -20,6 +20,7 @@ import {
   checkoutNote,
   cleanGitEnvironment,
   cloneBranch,
+  cloneFresh,
   confirmCheckout,
   makeGit,
   remoteForms,
@@ -308,9 +309,69 @@ describe("the note about the person's own checkout", () => {
     const git = makeGit(r.person, { env: personEnv });
     expect(checkoutNote({ git, commit: r.commit, branch: "main" })).toBeUndefined();
     writeFileSync(join(r.person, "alchemy.run.ts"), "changed\n");
-    expect(checkoutNote({ git, commit: r.commit, branch: "main" })).toMatch(/uncommitted changes/);
+    // It reads only HEAD: no `git status`, which would run the checkout's own filters.
+    expect(checkoutNote({ git, commit: r.commit, branch: "main" })).toBeUndefined();
     expect(checkoutNote({ git, commit: "a".repeat(40), branch: "main" })).toMatch(/not main/);
   });
 });
 
 void mkdirSync;
+
+describe("the clean git environment", () => {
+  test("drops every GIT_ variable but the ones the guard sets, and points XDG_CONFIG_HOME at nothing", () => {
+    const cleaned = cleanGitEnvironment({
+      PATH: "/usr/bin",
+      HOME: "/home/x",
+      GIT_ALLOW_PROTOCOL: "file",
+      GIT_SSL_NO_VERIFY: "1",
+      GIT_EXEC_PATH: "/evil",
+      GIT_SOMETHING_NEW: "1",
+      SSH_ASKPASS: "/evil",
+      XDG_CONFIG_HOME: "/home/x/.config",
+    });
+    expect(
+      Object.keys(cleaned)
+        .filter((name) => name.startsWith("GIT_"))
+        .sort(),
+    ).toEqual([
+      "GIT_CONFIG_GLOBAL",
+      "GIT_CONFIG_NOSYSTEM",
+      "GIT_NO_REPLACE_OBJECTS",
+      "GIT_PAGER",
+      "GIT_TERMINAL_PROMPT",
+    ]);
+    expect(cleaned).not.toHaveProperty("SSH_ASKPASS");
+    expect(cleaned.XDG_CONFIG_HOME).toBe("/dev/null");
+    expect(cleaned.HOME).toBe("/home/x");
+  });
+
+  test("a global attributes file in XDG_CONFIG_HOME, and core.attributesFile, do not reach the clone", () => {
+    const r = remoteAndPerson();
+    const xdg = folder("xdg");
+    mkdirSync(join(xdg, "git"));
+    writeFileSync(join(xdg, "git", "attributes"), "* text eol=crlf\n");
+    const c = cloneOf(r, { ...personEnv, XDG_CONFIG_HOME: xdg });
+    c.run();
+    expect(readFileSync(join(c.target, "alchemy.run.ts"), "utf8")).toBe(REVIEWED);
+  });
+
+  test("core.attributesFile is forced to /dev/null on every command", () => {
+    const bin = folder("bin");
+    const record = join(bin, "args");
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a" >> ${record}; done\nexit 0\n`,
+    );
+    chmodSync(join(bin, "git"), 0o755);
+    makeGit("/some/folder", { env: { PATH: bin } })(["rev-parse", "HEAD"]);
+    expect(readFileSync(record, "utf8")).toContain("core.attributesFile=/dev/null");
+  });
+});
+
+describe("cloning on its own", () => {
+  test("cloneFresh refuses a remote form the guard will not clone, before running git", () => {
+    expect(() =>
+      cloneFresh({ remote: "/tmp/some/repo", branch: "main", folder: folder("never") }),
+    ).toThrow(/not a form this command clones/);
+  });
+});

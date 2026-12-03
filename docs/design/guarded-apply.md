@@ -9,7 +9,7 @@ that says what breaks.
 
 A person changes production only through two commands. `vp run infra:plan` shows what would change and prints a short
 **plan code**: a 12-character fingerprint of that exact plan, the commit it was made from, the stage and the account.
-`vp run infra:apply <code>` is run by a person at their own terminal on a clean checkout of `origin/main`. It takes a lock
+`vp run infra:apply <code>` is run by a person at their own terminal; it runs from a fresh clone of `origin/main` (see "A fresh clone"). It takes a lock
 so no second apply runs at the same time, plans again, and refuses unless the new plan has the same code. Then it refuses
 deletions unless the person said `--allow-destroy`, exports the current state to the retained export bucket, applies
 exactly the plan it just checked, and finally plans once more and requires that plan to be empty. `vp run infra:drift`
@@ -122,7 +122,9 @@ Yes, with care. Nothing in the plan is time-based, but its natural order is not 
 | `vp run infra:drift [-- --stage prod] [--json]`  | anyone, agents included         | Read-only. Forces `CI=true`. Exits non-zero on drift.                                           |
 | `vp run infra:unlock -- <lock id>`               | a person, at their own terminal | Clears a stale apply lock.                                                                      |
 
-- `--stage` accepts only `prod` in this package. The stage pattern the code derivation allows is
+- **The guarded path is production only, and always plans from `main`** (`release` for the reference stack). Previews
+  (A4) plan `pr-<n>` from the pull request's own checkout, outside this guard. `--stage` accepts only `prod` in this
+  package. The stage pattern the code derivation allows is
   `^(prod|pr-[1-9][0-9]{0,5})$`; the CI Previews package may enable `pr-<n>` stages for `infra:plan` and `infra:drift`
   (with its own account pin) without changing anything here. `infra:apply` and `infra:unlock` act on `prod` only.
 - `vp run deploy` and `vp run infra:deploy` stop being an apply path: they print the two-step path (plan, then apply with
@@ -161,7 +163,7 @@ was hashed and a lookalike letter in an address shows as its code point.
 
 ```
 infra:plan  stack <id>  stage <stage>
-commit      <40 hex>  (origin/main | not origin/main | uncommitted changes)
+commit      <40 hex>  (origin/<branch>: the tip of the stack's branch, cloned fresh)
 account     <32 hex>
 state store <cloudflare <worker name>[ on <domain>] | local>
 
@@ -181,7 +183,7 @@ PLAN CODE: XXXX-XXXX-XXXX
 ```
 
 The last line is either `PLAN CODE: XXXX-XXXX-XXXX` followed by one line giving the command to run, or
-`NO PLAN CODE: <reason>` (uncommitted changes, untracked files, no account pin, a login method or team domain the stack
+`NO PLAN CODE: <reason>` (no account pin, a login method or team domain the stack
 needs is missing, a value the guard cannot hash; each reason names the file or setting to fix). With `--json`, stdout is
 one JSON object and nothing else:
 `{ "v": 1, "stack", "stage", "commit", "account", "code": "XXXX-XXXX-XXXX" | null, "noCodeReason": string | null,
@@ -358,11 +360,11 @@ The failures the brief names, worked through:
 `infra:plan` states: read settings, read the account and lock (read-only), plan, print. Any failure before printing is
 exit 3. It never takes the lock and never writes to the account, the state store, the bucket or the repository.
 
-`infra:drift` states: plan the commit at `HEAD` (pending changes), then run Alchemy's drift scan (cloud against the
+`infra:drift` states: plan the commit of the fresh clone (pending changes), then run Alchemy's drift scan (cloud against the
 stack's record). Exit 4 when the plan has any change, any resource is `drifted` or `missing`, any persisted row is not
 `created` or `updated` ("unstable", an interrupted apply), or an apply holds the lock. A resource whose provider cannot
-be read is listed as `not checked` and does not fail the check. It prints a note when `HEAD` is not `origin/main` or the
-tree is not clean, because pending changes are then measured against that checkout.
+be read is listed as `not checked` and does not fail the check. Like the plan it runs from a fresh clone of the
+branch tip, so a checkout that differs from it changes nothing.
 
 ## Must refuse
 
@@ -530,11 +532,32 @@ says when it differs from the commit that was cloned.
    So the supported remotes are `https://github.com/...` (signed in with `gh auth login`) and ssh addresses through the
    person's own `~/.ssh`. Any other form is refused with a message that says so.
 
+**Trusted, stated honestly.** The checkout's own guard half (`tooling/kit/infra.mjs` and what it imports), its `vp` and its
+`node_modules` are trusted, like the person's ssh setup and `gh` sign-in: whoever can write the checkout already runs code
+the moment they run `vp run`. What the design removes is the need to trust the checkout's _state_ (its git configuration,
+its index, its refs, its files), not the programmes the person chose to start. To keep that narrow, the checkout's
+`node_modules/.bin` is taken off `PATH` for the frozen install and for the engine, and the engine gets the clone's
+`node_modules/.bin` instead; the person's own installed `vp` runs the install.
+
+**Where the clone lives.** Node finds a module a program asks for by walking up the parent folders looking for
+`node_modules`, so a clone under a shared `/tmp` could load one that anyone planted above it. The clone goes in a folder
+only this user can enter, `$XDG_CACHE_HOME/secretcity-kit` or `~/.cache/secretcity-kit` (mode 700, owned by this user,
+not a link), and the command refuses when any folder above the clone holds a `node_modules`.
+
+**Signals.** From the moment the folder is made until the engine starts, SIGINT, SIGTERM and SIGHUP remove it and leave
+(exit 3). While the engine runs, the parent passes SIGTERM and SIGHUP on and ignores Ctrl-C (which reaches the engine
+itself), and removes the folder when the engine ends. If the parent goes away while the engine waits for a typed answer,
+every waiting question is rejected, so the engine stops and releases the lock.
+
+**The engine checks its own settings.** The engine reads the clone's `service.yaml`, and it refuses `backend: local`
+from those settings before it plans, drifts or applies, whatever the person's checkout said.
+
 **The lock is unchanged:** the same retained bucket, the same key per stack and stage (`locks/<stack>/<stage>.json`),
 taken by the engine from the clone. It is tested with the clone flow.
 
 **State.** `alchemy.stateStore.backend: local` keeps state in `.alchemy/` beside the checkout. Alchemy 2.0.0-beta.85
-resolves that folder against the current directory and exposes no setting for it, so state written from a temporary clone
+resolves that folder against the current directory (its internal `AlchemyContext` carries a `dotAlchemy` path, but
+`Alchemist.layer()` takes no option for it and the kit does not build one), so state written from a temporary clone
 would vanish. The guarded plan, apply and drift refuse the local backend and name the shared store. The kit's own
 `service.yaml` uses the shared store (the `alchemy.stateStore` block is a comment), and the reference stack takes its
 state store from the same file, so neither is affected.

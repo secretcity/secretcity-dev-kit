@@ -153,7 +153,7 @@ export function fakeSignals() {
 }
 
 /**
- * A full context for `runApply` and friends: a clean checkout at COMMIT, a current store and a
+ * A full context for `runApply` and friends: a fresh clone at COMMIT, a current store and a
  * private bucket, the repository recorded, a typed stage name, and a one-resource plan. Pass
  * `overrides` to change any port. `ctx.log` records the order of the outside calls; `ctx.bucket` is
  * the fake bucket (so tests can read the export, the lock and the record); `ctx.output` collects

@@ -23,7 +23,12 @@ import {
 } from "./infra-guard.mjs";
 import { describeHolder } from "./infra-lock.mjs";
 import { launchInClone } from "./infra-clone.mjs";
-import { stackFlagFor, stackNameProblem, stateStoreProblem } from "./infra-stacks.mjs";
+import {
+  stackFlagFor,
+  stackNameProblem,
+  stateBackendProblem,
+  stateStoreProblem,
+} from "./infra-stacks.mjs";
 
 const DESTROYING = new Set(["delete", "orphaned", "replace"]);
 
@@ -193,6 +198,9 @@ function loadSettingsOrStop(ctx) {
   const settings = ctx.settings();
   const problem = namesProblem({ stack: settings.stack, stateStore: settings.stateStore });
   if (problem) throw new Stop(problem);
+  // Plan, drift and their parent all read the settings that run; local state cannot be planned from a clone.
+  const backend = stateBackendProblem(settings.stateStore);
+  if (backend) throw new Stop(backend);
   const tools = toolProblem(settings.tools);
   if (tools) throw new Stop(tools);
   return settings;

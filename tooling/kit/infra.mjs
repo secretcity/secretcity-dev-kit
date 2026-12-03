@@ -8,10 +8,10 @@
 // ignored `.env` at the repository root. They stay in memory: never printed, never put on a command
 // line. Every line this process prints passes through a scrub that removes the token, its SHA-256
 // and the derived R2 secret, as a last defence.
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { hostname, tmpdir, userInfo } from "node:os";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -43,6 +43,7 @@ import { readLock } from "./infra-lock.mjs";
 import { STAGE, runApply, runApplyEngine } from "./infra-apply.mjs";
 import { parseApplyArguments } from "./infra-guard.mjs";
 import { childChannel, runEngineInChild } from "./infra-child.mjs";
+import { makeCloneFolder, withoutNodeModulesBin } from "./clone-folder.mjs";
 import { exportDocument, exportKeyFor, writeStateExport } from "./infra-export.mjs";
 import { runDrift, runPlan, runPlanFromClone } from "./infra-plan.mjs";
 import { runUnlock } from "./infra-unlock.mjs";
@@ -328,7 +329,7 @@ export function makeContext({
         })),
     session,
     remoteProblem: overrides.remoteProblem ?? ((url) => remoteProblem(url)),
-    tempFolder: overrides.tempFolder ?? (() => mkdtempSync(join(tmpdir(), "kit-infra-"))),
+    tempFolder: overrides.tempFolder ?? (() => makeCloneFolder({ env: process.env })),
     cloneRemote:
       overrides.cloneRemote ??
       (({ remote, branch, folder }) =>
@@ -394,12 +395,23 @@ export function makeContext({
     // `--ignore-scripts`: the clone's dependencies are installed without running their install scripts.
     installFrozen:
       overrides.installFrozen ??
-      (async (folder) =>
-        spawnSync("vp", ["install", "--frozen-lockfile", "--ignore-scripts"], {
-          cwd: folder,
-          stdio: ["ignore", 2, 2],
-          env: process.env,
-        }).status === 0),
+      ((folder) =>
+        // Asynchronous, so a signal is handled while it runs; the checkout's own `node_modules/.bin`
+        // is off PATH, so `vp` is the one installed on the machine and not one from the checkout.
+        new Promise((resolve) => {
+          const child = spawn("vp", ["install", "--frozen-lockfile", "--ignore-scripts"], {
+            cwd: folder,
+            stdio: ["ignore", 2, 2],
+            env: { ...process.env, PATH: withoutNodeModulesBin(process.env.PATH) },
+          });
+          const stop = () => child.kill("SIGTERM");
+          process.once("exit", stop);
+          child.on("error", () => resolve(false));
+          child.on("exit", (code) => {
+            process.off("exit", stop);
+            resolve(code === 0);
+          });
+        })),
     ask:
       overrides.ask ??
       (command === "apply-engine"
@@ -435,6 +447,8 @@ export function makeContext({
           // The credentials come from this checkout's .env or environment; the clone has neither.
           env: {
             ...process.env,
+            // The clone's own tools, not the checkout's.
+            PATH: `${join(folder, "node_modules", ".bin")}:${withoutNodeModulesBin(process.env.PATH)}`,
             CLOUDFLARE_API_TOKEN: loaded.token,
             CLOUDFLARE_ACCOUNT_ID: loaded.accountId,
           },

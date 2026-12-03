@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { expect, test } from "vite-plus/test";
 import { runApplyEngineCommand } from "./infra.mjs";
-import { runEngineInChild } from "./infra-child.mjs";
+import { childChannel, runEngineInChild } from "./infra-child.mjs";
 import { Stop } from "./infra-guard.mjs";
 
 const fixture = fileURLToPath(new URL("./fixtures/engine-child.mjs", import.meta.url));
@@ -97,3 +97,17 @@ test("plan-engine and drift-engine refuse in a shell too", () => {
     );
   }
 }, 60_000);
+
+test("when the parent goes away every waiting question is rejected, and so is a pending start", async () => {
+  const { EventEmitter } = await import("node:events");
+  const proc = new EventEmitter();
+  proc.send = () => {};
+  const channel = childChannel(proc);
+  const waiting = channel.ask("\nType the stage name (prod): ");
+  const waitingToo = channel.ask("\nType yes: ");
+  const start = channel.waitForStart();
+  proc.emit("disconnect");
+  await expect(waiting).rejects.toThrow(/went away/);
+  await expect(waitingToo).rejects.toThrow(/went away/);
+  await expect(start).rejects.toThrow(/went away/);
+});

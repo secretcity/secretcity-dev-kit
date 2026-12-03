@@ -35,6 +35,21 @@ export async function launchInClone(ctx, { command, args, settings, record, extr
   if (refused) throw new Stop(refused);
 
   const folder = ctx.tempFolder();
+  // From here until the engine starts, a signal removes the folder and then leaves. The engine's own
+  // runner takes over the signals while it runs (it passes SIGTERM on and ignores Ctrl-C), and the
+  // `finally` below removes the folder when it ends.
+  const interrupted = (name) => () => {
+    ctx.removeFolder(folder);
+    ctx.err(
+      `STOP: ${name} while the clone was being made; the clone was removed and nothing was applied`,
+    );
+    ctx.exitNow(3);
+  };
+  const handlers = ["SIGINT", "SIGTERM", "SIGHUP"].map((name) => [name, interrupted(name)]);
+  for (const [name, handler] of handlers) ctx.signals.on(name, handler);
+  const releaseSignals = () => {
+    for (const [name, handler] of handlers) ctx.signals.off(name, handler);
+  };
   try {
     const { commit } = ctx.cloneRemote({ remote: record.remote, branch: settings.branch, folder });
     const note = ctx.checkoutNote({ commit, branch: settings.branch });
@@ -50,6 +65,7 @@ export async function launchInClone(ctx, { command, args, settings, record, extr
       );
     }
     ctx.confirmClone({ folder, remote: record.remote, branch: settings.branch, commit });
+    releaseSignals();
     return await ctx.runEngine({
       folder,
       engineCommand: `${command}-engine`,
@@ -57,6 +73,7 @@ export async function launchInClone(ctx, { command, args, settings, record, extr
       start: { args, commit, remote: record.remote, ...extra },
     });
   } finally {
+    releaseSignals();
     ctx.removeFolder(folder);
   }
 }

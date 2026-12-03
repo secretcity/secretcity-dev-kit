@@ -757,6 +757,46 @@ describe("the fresh clone", () => {
     expect(ctx.log).not.toContain("tempFolder");
   });
 
+  test("backend: local in the clone's own settings is refused before the engine plans, whatever the person's checkout said", async () => {
+    const ctx = makeApplyContext();
+    const person = ctx.settings;
+    const runEngine = ctx.runEngine;
+    ctx.runEngine = async (params) => {
+      ctx.settings = () => ({ ...person(), stateStore: { backend: "local" } });
+      return runEngine(params);
+    };
+    expect((await run(GOOD, ctx)).exit).toBe(3);
+    expect(stopLine(ctx)).toMatch(/backend is local.*shared store/);
+    expect(ctx.log.filter((entry) => entry.startsWith("plan"))).toEqual([]);
+    expect(ctx.log).not.toContain("apply");
+    expect(ctx.log.at(-1)).toBe("removeFolder");
+  });
+
+  test("a signal while the clone is made removes the folder and leaves; none is handled after the engine starts", async () => {
+    const signals = fakeSignals();
+    let release;
+    const ctx = makeApplyContext({
+      signals,
+      ctx: {
+        installFrozen: () =>
+          new Promise((resolve) => {
+            ctx.log.push("install");
+            release = () => resolve(true);
+          }),
+      },
+    });
+    const running = run(GOOD, ctx);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(signals.count()).toBe(3);
+    signals.emit("SIGTERM");
+    expect(ctx.log).toContain("removeFolder");
+    expect(ctx.log).toContain("exit:3");
+    expect(ctx.errors.join("\n")).toMatch(/^STOP: SIGTERM while the clone was being made/m);
+    release();
+    await running;
+    expect(signals.count()).toBe(0);
+  });
+
   test("a stack file that read other state store settings stops the apply", async () => {
     const plans = [stackPlan([CREATE]), stackPlan([NOOP])];
     const engine = fakeEngine({ plans, log: [] });

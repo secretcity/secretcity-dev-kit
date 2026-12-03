@@ -121,8 +121,19 @@ export function childChannel(proc = process) {
   let nextId = 1;
   const waiting = new Map();
   let startResolve;
-  const started = new Promise((resolve) => {
+  let startReject;
+  const started = new Promise((resolve, reject) => {
     startResolve = resolve;
+    startReject = reject;
+  });
+  started.catch(() => {});
+  // When the parent goes away (killed, crashed, terminal closed) nothing can answer any more: every
+  // waiting question is rejected, so the engine stops and releases its lock instead of waiting for ever.
+  proc.on("disconnect", () => {
+    startReject(new Error("the parent process went away"));
+    for (const entry of [...waiting.values()])
+      entry.reject(new Error("the parent process went away"));
+    waiting.clear();
   });
   proc.on("message", (message) => {
     if (message === null || typeof message !== "object") return;
@@ -130,9 +141,9 @@ export function childChannel(proc = process) {
       const { type, ...rest } = message;
       startResolve({ ...rest, allowDestroy: rest.allowDestroy === true });
     } else if (message.type === "answer" && waiting.has(message.id)) {
-      const resolveAnswer = waiting.get(message.id);
+      const entry = waiting.get(message.id);
       waiting.delete(message.id);
-      resolveAnswer(typeof message.answer === "string" ? message.answer.trim() : "");
+      entry.resolve(typeof message.answer === "string" ? message.answer.trim() : "");
     }
   });
   return {
@@ -154,9 +165,15 @@ export function childChannel(proc = process) {
         };
         if (signal?.aborted) return abort();
         signal?.addEventListener("abort", abort, { once: true });
-        waiting.set(id, (answer) => {
-          signal?.removeEventListener("abort", abort);
-          resolve(answer);
+        waiting.set(id, {
+          resolve: (answer) => {
+            signal?.removeEventListener("abort", abort);
+            resolve(answer);
+          },
+          reject: (error) => {
+            signal?.removeEventListener("abort", abort);
+            reject(error);
+          },
         });
         proc.send({ type: "ask", id, question });
       });

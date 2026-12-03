@@ -20,26 +20,26 @@ export const REMOTE_CREDENTIAL_ARGUMENTS = Object.freeze([
   "credential.https://github.com.helper=!gh auth git-credential",
 ]);
 
-// Variables that point git at another repository, work tree, index, object store, replacement
-// namespace or configuration, or at a program to run for ssh or for a password.
-const CLEARED_VARIABLE =
-  /^(GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|GIT_OBJECT_DIRECTORY|GIT_ALTERNATE_OBJECT_DIRECTORIES|GIT_REPLACE_REF_BASE|GIT_COMMON_DIR|GIT_NAMESPACE|GIT_CEILING_DIRECTORIES|GIT_DISCOVERY_ACROSS_FILESYSTEM|GIT_CONFIG.*|GIT_SSH|GIT_SSH_COMMAND|GIT_ASKPASS|SSH_ASKPASS|GIT_EXEC_PATH|GIT_EXTERNAL_DIFF|GIT_PROXY_COMMAND|GIT_ATTR_SOURCE|GIT_NO_REPLACE_OBJECTS|GIT_TERMINAL_PROMPT)$/;
+// Every `GIT_*` variable is dropped (location variables, `GIT_ALLOW_PROTOCOL`, `GIT_SSL_NO_VERIFY`,
+// `GIT_CONFIG_*`, ssh and askpass programmes, and any a later git version adds) except the ones the
+// guard sets itself, below. `SSH_ASKPASS` goes too.
+const GUARD_SETS = Object.freeze({
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_NO_REPLACE_OBJECTS: "1",
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_PAGER: "cat",
+});
 
-/** The environment every guard git command runs in: the person's, minus what steers git, plus fixed settings. */
+/** The environment every guard git command runs in: the person's, minus every `GIT_*` variable, plus fixed settings. */
 export function cleanGitEnvironment(env = process.env) {
   const kept = {};
   for (const [name, value] of Object.entries(env)) {
-    if (!CLEARED_VARIABLE.test(name)) kept[name] = value;
+    if (!name.startsWith("GIT_") && name !== "SSH_ASKPASS") kept[name] = value;
   }
-  return {
-    ...kept,
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_NO_REPLACE_OBJECTS: "1",
-    GIT_TERMINAL_PROMPT: "0",
-    GIT_PAGER: "cat",
-    LC_ALL: "C",
-  };
+  // XDG_CONFIG_HOME names where git looks for a global attributes and ignore file; `/dev/null` is a
+  // folder that has none. HOME stays, because ssh reads the person's own `~/.ssh` from it.
+  return { ...kept, ...GUARD_SETS, XDG_CONFIG_HOME: "/dev/null", LC_ALL: "C" };
 }
 
 /**
@@ -54,6 +54,8 @@ export function makeGit(folder, { env = process.env, allowLocalRemotes = false }
     "core.hooksPath=/dev/null",
     "-c",
     "core.fsmonitor=false",
+    "-c",
+    "core.attributesFile=/dev/null",
     "-c",
     `protocol.file.allow=${allowLocalRemotes ? "always" : "never"}`,
     "-c",
@@ -165,7 +167,8 @@ export function confirmCheckout({ git, remote, branch, expectedCommit }) {
 
 /**
  * A sentence when the person's own checkout is not at the commit that is being planned or applied,
- * else `undefined`. It is a note, not a refusal: the person's checkout is never what runs.
+ * else `undefined`. It is a note, not a refusal, and it reads only `HEAD` (no `git status`, which
+ * would run the checkout's own filters): the person's checkout is never what runs.
  */
 export function checkoutNote({ git, commit, branch }) {
   const head = git(["rev-parse", "--verify", "HEAD^{commit}"]);
@@ -173,8 +176,16 @@ export function checkoutNote({ git, commit, branch }) {
   if (head.status !== 0 || here === "") return undefined;
   if (here !== commit)
     return `your checkout is at ${here.slice(0, 12)}, not ${branch} ${commit.slice(0, 12)}. This runs from a clean clone of ${branch}; nothing in your checkout is used`;
-  const status = git(["status", "--porcelain=v1", "-z", "--untracked-files=no"]);
-  if (status.status === 0 && status.stdout !== "")
-    return `your checkout has uncommitted changes. This runs from a clean clone of ${branch}; they are not part of it`;
   return undefined;
+}
+
+/**
+ * Clones `branch` of `remote` into the empty `folder` on its own, with the real git port and the
+ * remote-form check, so the clone path can be exercised without the rest of a command. Resolves
+ * `{ commit }` or throws a Stop.
+ */
+export function cloneFresh({ remote, branch, folder, env = process.env }) {
+  const refused = remoteProblem(remote);
+  if (refused) throw new Stop(refused);
+  return cloneBranch({ git: makeGit(folder, { env }), remote, branch, folder });
 }

@@ -19,7 +19,12 @@
 // `confirmStore`, `ask`, `signals`, `exitNow`, `clock`, `timers`, `host`, `user`, `pid`, `bucket`.
 import { acquireLock } from "./infra-lock.mjs";
 import { launchInClone } from "./infra-clone.mjs";
-import { stackFlagFor, stackNameProblem, stateStoreProblem } from "./infra-stacks.mjs";
+import {
+  stackFlagFor,
+  stackNameProblem,
+  stateBackendProblem,
+  stateStoreProblem,
+} from "./infra-stacks.mjs";
 import { providerD1Type } from "./d1-type.mjs";
 import { flaggedStatements } from "./migration-check.mjs";
 import {
@@ -74,6 +79,10 @@ async function preflight(ctx, { inClone }) {
   const settings = ctx.settings();
   const names = namesProblem({ stack: settings.stack, stateStore: settings.stateStore });
   if (names) throw new Stop(names);
+  // The settings that run (in the clone, the clone's service.yaml) may not keep state in a folder
+  // that is deleted afterwards, whatever the person's own checkout said.
+  const backend = stateBackendProblem(settings.stateStore);
+  if (backend) throw new Stop(backend);
   const pin = accountProblem({
     pinned: settings.pinnedAccount,
     fromEnvironment: settings.accountId,
