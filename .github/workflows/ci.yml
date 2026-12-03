@@ -1,7 +1,8 @@
 name: CI
 
 # Verification only. The Alchemy stack owns the Worker, and a person plans it with `vp run infra:plan` and applies it with `vp run infra:apply <code>`;
-# this workflow holds no Cloudflare credentials and never deploys.
+# this workflow holds no Cloudflare credentials and never deploys. Pull request Previews come from
+# pr-preview.yml, which holds the preview account's token (docs/previews.md).
 
 # Pushes to main, and pull requests into any branch, so a pull request stacked on another one is
 # verified too. Branch pushes do not run on their own: a PR branch used to run twice (push and

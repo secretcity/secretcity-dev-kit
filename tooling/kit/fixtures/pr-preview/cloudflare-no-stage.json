@@ -1,0 +1,65 @@
+{
+  "note": "Cloudflare's answers for a dry run of the Preview workflow. Nothing here is a real account or token.",
+  "stageState": {
+    "exists": false
+  },
+  "routes": [
+    {
+      "match": "/tokens/verify",
+      "status": 200,
+      "body": {
+        "success": true,
+        "result": {
+          "id": "fixture-token",
+          "status": "active",
+          "expires_on": "2099-01-01T00:00:00Z"
+        }
+      }
+    },
+    {
+      "match": "/accounts?per_page=50",
+      "status": 200,
+      "body": {
+        "success": true,
+        "result": [
+          {
+            "id": "0123456789abcdef0123456789abcdef",
+            "name": "preview"
+          }
+        ],
+        "result_info": {
+          "page": 1,
+          "total_pages": 1
+        }
+      }
+    },
+    {
+      "match": "/workers/scripts/alchemy-state-store/settings",
+      "status": 200,
+      "body": {
+        "success": true,
+        "result": {
+          "bindings": [
+            {
+              "type": "plain_text",
+              "name": "ALCHEMY_STATE_STORE_VERSION",
+              "text": "$EXPECTED_STORE_VERSION"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "match": "/r2/buckets/",
+      "status": 403,
+      "body": {
+        "success": false,
+        "errors": [
+          {
+            "code": 10000
+          }
+        ]
+      }
+    }
+  ]
+}
