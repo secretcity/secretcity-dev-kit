@@ -8,20 +8,23 @@
 // Exit 1: failed. Exit 2: could not check. Design: docs/design/stay-upgradable.md, section 1.8.
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   BUILT_IN_OWNED,
   coveredBy,
-  detectKitMode,
+  detachSentence,
   normaliseText,
   parseKitApp,
   parseRuleBlock,
+  readDecisionRecord,
+  recordDateProblems,
+  recordLinkProblems,
+  removalSentence,
   reservedEntry,
   RULE_BEGIN,
   RULE_END,
-  validateDecisionRecord,
-  validateDetachRecord,
 } from "@secretcity/baseline-check/upgradability";
 import { parse as parseYaml } from "yaml";
 import {
@@ -29,6 +32,7 @@ import {
   GENERATED_BLOCKS,
   GENERATED_LINES,
   outgoingProblems,
+  overlayPathProblems,
   overlayProblems,
   parseOverlay,
   withoutBlock,
@@ -36,15 +40,20 @@ import {
 } from "./check-overlay.mjs";
 import {
   digestOf,
+  modeOf,
+  NOT_THE_KIT,
   readSnapshot,
   snapshotFreshness,
   SNAPSHOT_PATH,
   staleText,
 } from "./kit-files.mjs";
 import { APP_GENERATED_EXTRA, IDENTITY_FILES, tagFromCommit } from "./kit-app.mjs";
+import { applyFrameSource, readFrameSettings } from "./sync-frame-settings.mjs";
 
 const PREFIX = "kit:upstream-check:";
 const RECORD_LIMIT_BYTES = 64 * 1024;
+const HEADERS_PATH = "apps/web/public/_headers";
+const RELEASE_TAG_SHAPE = /^v\d+\.\d+\.\d+$/;
 
 const THREE_WAYS = `Kit files stay as the kit ships them, so that the app can take every kit release. Three ways forward:
 1. Move the change into a file the app owns (kit-app.json "paths"; docs/upgrades.md says where each kind of change goes), and put the kit file back as the kit ships it.
@@ -63,6 +72,7 @@ const FILE_CODES = new Set([
   "values-kit-entry-removed",
   "generated-block-edited",
   "generated-lines-edited",
+  "generated-headers-edited",
   "rule-block-edited",
 ]);
 
@@ -179,19 +189,53 @@ function withoutRuleBlock(text) {
 // ---------------------------------------------------------------------------------------------
 // The app check
 
-function readRecordProblems(root, kind, path) {
+/** Reads a decision record from disk: `{ problems, deciders, date, path, kind }`. Every run that names a record reads it here. */
+function readRecord(root, kind, path, on) {
   const absolute = join(root, path);
   const stat = lstatOrUndefined(absolute);
-  if (stat?.isSymbolicLink()) return [`the record ${path} is a symbolic link`];
-  if (stat && stat.size > RECORD_LIMIT_BYTES) return [`the record ${path} is larger than 64 KiB`];
+  const failed = (problem) => ({ problems: [problem], deciders: [], date: undefined, path, kind });
+  // The file and every folder above it must be real: a link could point outside the repository.
+  const linked = recordLinkProblems(
+    path,
+    (entry) => lstatOrUndefined(join(root, entry))?.isSymbolicLink() === true,
+  );
+  if (linked.length > 0) return failed(linked[0]);
+  if (stat && stat.size > RECORD_LIMIT_BYTES)
+    return failed(`the record ${path} is larger than 64 KiB`);
   const text = stat?.isFile() ? readFileSync(absolute, "utf8") : undefined;
-  return kind === "detach"
-    ? validateDetachRecord(path, text)
-    : validateDecisionRecord("remove-rule", path, text);
+  const record = { ...readDecisionRecord(kind, path, text), path, kind };
+  if (on !== undefined && record.problems.length === 0) {
+    record.problems.push(
+      ...recordDateProblems(record, on, path, kind === "detach" ? "detached.on" : "ruleRemoved.on"),
+    );
+  }
+  return record;
 }
 
-/** The files to examine: the snapshot's, the ones Git lists, and any Git hides through .git/info/exclude. */
+/** The part of a record the reports carry: who decided, when, and where it is. */
+const recordSummary = (record) => ({
+  kind: record.kind,
+  path: record.path,
+  deciders: record.deciders,
+  date: record.date,
+});
+
+/** The path in the repository's own `core.excludesFile` (local config only), or `undefined`. */
+function localExcludesFile(root) {
+  try {
+    const value = git(root, ["config", "--local", "--get", "core.excludesFile"], {
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    if (value === "") return undefined;
+    return resolve(root, value.startsWith("~/") ? join(homedir(), value.slice(2)) : value);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The files to examine: the snapshot's, the ones Git lists, and any Git hides through .git/info/exclude or the repository's core.excludesFile. */
 function listTree(root) {
+  const excludesFile = localExcludesFile(root);
   const listed = new Set(
     git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
       .split("\0")
@@ -214,15 +258,79 @@ function listTree(root) {
         input: `${ignored.join("\0")}\0`,
       }).split("\0");
       for (let at = 0; at + 3 < verbose.length; at += 4) {
-        // Only the repository's own exclude file: a person's global ignore list is not the repository's.
-        if (/(^|\/)info\/exclude$/.test(verbose[at] ?? ""))
+        // Only the repository's own exclude files: a person's global ignore list is not the repository's.
+        const source = verbose[at] ?? "";
+        if (
+          /(^|\/)info\/exclude$/.test(source) ||
+          (excludesFile !== undefined && source !== "" && resolve(root, source) === excludesFile)
+        ) {
           hidden.push((verbose[at + 3] ?? "").replace(/\/$/, ""));
+        }
       }
     }
   } catch {
     // check-ignore exits 1 when nothing matches.
   }
   return { listed, hidden };
+}
+
+/** The forge a Git origin's host says (`github` or `gitlab`), or `undefined` when there is no origin or its host says neither. */
+function originForge(root) {
+  try {
+    const url = git(root, ["remote", "get-url", "origin"], {
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    const host = /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^/:]+)/i.exec(url)?.[1]?.toLowerCase();
+    if (host === undefined) return undefined;
+    if (host === "github.com" || host.endsWith(".github.com")) return "github";
+    if (host === "gitlab.com" || host.startsWith("gitlab.")) return "gitlab";
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function forgeFindings({ root, ownForge, snapshot }) {
+  const found = [];
+  const mismatch = (path, reason) =>
+    found.push({ path, code: "forge-mismatch", severity: "error", reason });
+  const answersText = lstatOrUndefined(join(root, ".copier-answers.yml"))?.isFile()
+    ? readFileSync(join(root, ".copier-answers.yml"), "utf8")
+    : undefined;
+  let answered;
+  try {
+    answered = answersText === undefined ? undefined : parseYaml(answersText)?.forge;
+  } catch {
+    answered = undefined;
+  }
+  if (typeof answered === "string" && answered !== ownForge) {
+    mismatch(
+      "service.yaml",
+      `service.yaml forge is ${ownForge}, but .copier-answers.yml forge is ${answered}. The forge is where the repository lives, not an option that removes the other forge's files`,
+    );
+  }
+  const origin = originForge(root);
+  if (origin !== undefined && origin !== ownForge) {
+    mismatch(
+      "service.yaml",
+      `service.yaml forge is ${ownForge}, but the Git origin is on ${origin}. The forge is where the repository lives`,
+    );
+  }
+  for (const entry of snapshot.forgeFiles?.[ownForge] ?? []) {
+    const folder = entry.endsWith("/");
+    const present = folder
+      ? lstatOrUndefined(join(root, entry.slice(0, -1)))?.isDirectory() === true
+      : lstatOrUndefined(join(root, entry)) !== undefined;
+    if (!present) {
+      found.push({
+        path: entry,
+        code: "forge-ci-missing",
+        severity: "error",
+        reason: `the CI file of this app's forge (${ownForge}) is missing, and it is the file that runs vp run ready`,
+      });
+    }
+  }
+  return found;
 }
 
 function appFindings({ root, manifest, snapshot, block, recordedRemoval }) {
@@ -244,13 +352,16 @@ function appFindings({ root, manifest, snapshot, block, recordedRemoval }) {
     .filter(([forge]) => forge !== ownForge)
     .flatMap(([, entries]) => entries);
 
-  const generated = [...GENERATED, ...APP_GENERATED_EXTRA];
+  // _headers is the kit's text with the app's frame source applied; nothing else may differ (below).
+  const generated = [...GENERATED, ...APP_GENERATED_EXTRA].filter(
+    (entry) => entry !== HEADERS_PATH,
+  );
   const isGenerated = (path) => generated.some((entry) => path.startsWith(entry));
   const isOwned = (path) =>
     BUILT_IN_OWNED.includes(path) || manifest.paths.some((entry) => coveredBy(path, entry));
   const ruleEnforced = block.state !== "removed" || !recordedRemoval;
 
-  const findings = [];
+  const findings = forgeFindings({ root, ownForge, snapshot });
   const add = (path, code, reason) =>
     findings.push({ path, code, severity: ruleEnforced ? "error" : "warning", reason });
   const notCovered = 'no entry in kit-app.json "paths" covers it';
@@ -320,6 +431,7 @@ function appFindings({ root, manifest, snapshot, block, recordedRemoval }) {
       if (IDENTITY_FILES.includes(path)) return "identity";
       if (Object.hasOwn(GENERATED_BLOCKS, path)) return "block";
       if (Object.hasOwn(GENERATED_LINES, path)) return "lines";
+      if (path === HEADERS_PATH) return "headers";
       if (!reserved && Object.hasOwn(manifest.values, path)) return "values";
       return undefined;
     })();
@@ -373,6 +485,24 @@ function appFindings({ root, manifest, snapshot, block, recordedRemoval }) {
         }
         continue;
       }
+      if (structured === "headers") {
+        let wanted = kitText;
+        try {
+          wanted = normaliseText(
+            applyFrameSource(kitText, readFrameSettings(serviceText).dockOrigin),
+          );
+        } catch {
+          // The frame settings cannot be read: compare with the kit's text as it ships.
+        }
+        if (wanted !== current) {
+          add(
+            path,
+            "generated-headers-edited",
+            "it may differ from the kit's only in the frame-src that vp run frame:generate sets from service.yaml frame; an app that needs more origins needs a future kit option, not an edit",
+          );
+        }
+        continue;
+      }
       if (structured === "lines") {
         if (
           withoutLines(kitText, GENERATED_LINES[path]) !==
@@ -413,7 +543,7 @@ function appFindings({ root, manifest, snapshot, block, recordedRemoval }) {
     add(
       path,
       "added-outside-paths",
-      'it is hidden from Git by .git/info/exclude, and no entry in kit-app.json "paths" covers it',
+      'it is hidden from Git by .git/info/exclude or the repository\'s core.excludesFile, and no entry in kit-app.json "paths" covers it',
     );
   }
   return findings;
@@ -438,7 +568,7 @@ function fileLine(item) {
 }
 
 /** The report's text for an app, and the stream it goes to. */
-function appText({ manifest, state, findings, exitCode }) {
+function appText({ manifest, state, findings, exitCode, record }) {
   const files = findings.filter((item) => FILE_CODES.has(item.code));
   const lines = [];
   const others = findings.filter(
@@ -452,20 +582,23 @@ function appText({ manifest, state, findings, exitCode }) {
   if (state === "tracked-rule-removed" && removed?.severity === "warning") {
     if (files.length === 0) {
       lines.push(
-        `${PREFIX} warning: the stay-upgradable rule block is not in AGENTS.md (the person removed it, as ${manifest.ruleRemoved.record} records), so drift is reported but does not fail. No kit file differs from ${tag}.`,
+        `${PREFIX} warning: the stay-upgradable rule block is not in AGENTS.md. ${removalSentence(record, record.path)} Drift is reported but does not fail. No kit file differs from ${tag}.`,
       );
     } else {
       lines.push(
-        `${PREFIX} warning: the stay-upgradable rule block is not in AGENTS.md (the person removed it, as ${manifest.ruleRemoved.record} records), so drift is reported but does not fail. ${files.length} kit file(s) differ from ${tag} of ${repository}:`,
+        `${PREFIX} warning: the stay-upgradable rule block is not in AGENTS.md. ${removalSentence(record, record.path)} Drift is reported but does not fail. ${files.length} kit file(s) differ from ${tag} of ${repository}:`,
       );
       lines.push(...files.map(fileLine));
       lines.push(
-        "The person removed the rule. Restoring the block from the kit makes these errors again.",
+        "The rule was removed on the record above. Restoring the block from the kit makes these errors again.",
       );
     }
     return { stream: "out", lines };
   }
   if (removed) lines.push(`${PREFIX} ${removed.reason}`);
+  if (record && state !== "tracked-rule-removed" && record.kind === "remove-rule") {
+    lines.push(`${PREFIX} ${removalSentence(record, record.path)}`);
+  }
   if (files.length > 0) {
     lines.push(
       `${PREFIX} this app takes kit releases, and ${files.length} kit file(s) differ from ${tag} of ${repository}:`,
@@ -507,7 +640,8 @@ function checkApp(root) {
   }
   const manifest = parsed.value;
   if (manifest.upstream === "standalone") {
-    const problems = readRecordProblems(root, "detach", manifest.detached.record);
+    const detached = readRecord(root, "detach", manifest.detached.record, manifest.detached.on);
+    const problems = detached.problems;
     if (problems.length > 0) {
       return {
         state: "invalid",
@@ -525,14 +659,43 @@ function checkApp(root) {
         ],
       };
     }
+    // A standalone app has no rule block: the note `kit:detach` writes (or nothing) stands in its place.
+    const agentsFile = join(root, "AGENTS.md");
+    const standaloneBlock = parseRuleBlock(
+      existsSync(agentsFile) ? readFileSync(agentsFile, "utf8") : undefined,
+    );
+    const blockProblems =
+      standaloneBlock.state === "malformed"
+        ? standaloneBlock.problems.map((item) => item.problem)
+        : standaloneBlock.state === "present"
+          ? ["the rule block says the app takes kit releases, but kit-app.json says standalone"]
+          : standaloneBlock.state === "detached" &&
+              standaloneBlock.record !== manifest.detached.record
+            ? [
+                `the detached note names ${standaloneBlock.record}, but kit-app.json names ${manifest.detached.record}`,
+              ]
+            : [];
+    if (blockProblems.length > 0) {
+      const reason = `the stay-upgradable rule block in AGENTS.md is malformed: ${blockProblems.join("; ")}. A standalone app keeps the one-line note vp run kit:detach writes, and no rule block; restore AGENTS.md or kit-app.json from Git history`;
+      return {
+        state: "invalid",
+        kit: manifest.kit,
+        record: recordSummary(detached),
+        findings: [{ path: "AGENTS.md", code: "rule-block-malformed", severity: "error", reason }],
+        exitCode: 1,
+        stream: "err",
+        lines: [`${PREFIX} ${reason}.`],
+      };
+    }
     return {
       state: "standalone",
       kit: manifest.kit,
+      record: recordSummary(detached),
       findings: [],
       exitCode: 0,
       stream: "out",
       lines: [
-        `${PREFIX} this app is standalone since ${manifest.detached.on} (${manifest.detached.record}). It takes no kit releases, so there is nothing to check.`,
+        `${PREFIX} ${detachSentence(detached, detached.path)} It takes no kit releases, so there is nothing to check.`,
       ],
     };
   }
@@ -564,10 +727,31 @@ function checkApp(root) {
   );
   let recordedRemoval = false;
   const extra = [];
+  // Every run with a ruleRemoved entry reads its record, whatever the block looks like.
+  const removalRecord = manifest.ruleRemoved
+    ? readRecord(root, "remove-rule", manifest.ruleRemoved.record, manifest.ruleRemoved.on)
+    : undefined;
+  if (removalRecord && removalRecord.problems.length > 0 && block.state !== "removed") {
+    extra.push({
+      path: removalRecord.path,
+      code: "manifest-invalid",
+      severity: "error",
+      reason: `kit-app.json names the rule-removal record ${removalRecord.path}, and ${removalRecord.problems.join("; ")}. A removal record names who decided and when; restore it from Git history`,
+    });
+  }
+  if (removalRecord && removalRecord.problems.length === 0 && block.state === "present") {
+    extra.push({
+      path: "kit-app.json",
+      code: "rule-removal-block-present",
+      severity: "warning",
+      reason:
+        "kit-app.json records a rule removal, but the rule block is in AGENTS.md. Remove ruleRemoved from kit-app.json, or remove the block with the person's approval",
+    });
+  }
   if (block.state === "removed") {
     const removal = manifest.ruleRemoved;
-    const problems = removal
-      ? readRecordProblems(root, "remove-rule", removal.record)
+    const problems = removalRecord
+      ? removalRecord.problems
       : ["kit-app.json has no ruleRemoved record"];
     recordedRemoval = problems.length === 0;
     extra.push({
@@ -619,7 +803,9 @@ function checkApp(root) {
       : block.state === "present"
         ? "tracked"
         : "tracked-rule-malformed";
-  const result = { state, kit: manifest.kit, findings, exitCode: failed ? 1 : 0 };
+  const record =
+    removalRecord && removalRecord.problems.length === 0 ? recordSummary(removalRecord) : undefined;
+  const result = { state, kit: manifest.kit, record, findings, exitCode: failed ? 1 : 0 };
   return { ...result, ...appText({ manifest, ...result }) };
 }
 
@@ -663,6 +849,13 @@ function checkOverlay(root, outgoing) {
   }
   const { overlay } = loaded;
   const { tag, remote } = overlay.core;
+  if (!RELEASE_TAG_SHAPE.test(tag)) {
+    return invalid(
+      "manifest-invalid",
+      "kit-overlay.json",
+      `${PREFIX} core.tag must be a release tag such as v1.2.0.`,
+    );
+  }
   try {
     git(root, ["rev-parse", "--verify", "--quiet", `${tag}^{commit}`], {
       stdio: ["ignore", "pipe", "ignore"],
@@ -677,6 +870,26 @@ function checkOverlay(root, outgoing) {
       lines: [
         `${PREFIX} cannot check: the kit release ${tag} is not in this clone. Run \`git fetch ${remote} --tags\`, then run this again.`,
       ],
+    };
+  }
+  // The paths are held to what the kit release ships as ownable: its own migrations and themes are the kit's.
+  const releaseFiles = git(root, ["ls-tree", "-r", "--name-only", `${tag}^{commit}`])
+    .split("\n")
+    .filter(Boolean);
+  const pathProblems = overlayPathProblems(overlay.paths, releaseFiles);
+  if (pathProblems.length > 0) {
+    return {
+      state: "invalid",
+      kit: null,
+      findings: pathProblems.map((reason) => ({
+        path: "kit-overlay.json",
+        code: "manifest-invalid",
+        severity: "error",
+        reason,
+      })),
+      exitCode: 1,
+      stream: "err",
+      lines: [`${PREFIX} kit-overlay.json is invalid: ${pathProblems.join("; ")}.`],
     };
   }
   if (outgoing !== undefined) {
@@ -802,17 +1015,25 @@ function checkKit(root) {
   };
 }
 
-const invalid = (code, path, line) => ({
-  state: "invalid",
-  kit: null,
-  findings: [{ path, code, severity: "error", reason: line.replace(`${PREFIX} `, "") }],
-  exitCode: 1,
-  stream: "err",
-  lines: [line],
-});
+function invalid(code, path, line) {
+  return {
+    state: "invalid",
+    kit: null,
+    findings: [{ path, code, severity: "error", reason: line.replace(`${PREFIX} `, "") }],
+    exitCode: 1,
+    stream: "err",
+    lines: [line],
+  };
+}
 
 /** Runs the check at `root`; returns the exit code. `argv` is the command line after the script name. */
-export function runCheck({ root, argv, write = console.log, warn = console.error }) {
+export function runCheck({
+  root,
+  argv,
+  write = console.log,
+  warn = console.error,
+  env = process.env,
+}) {
   const args = argv.filter((arg, at) => !(arg === "--" && at === 0));
   let json = false;
   let outgoing;
@@ -832,7 +1053,7 @@ export function runCheck({ root, argv, write = console.log, warn = console.error
       return 2;
     }
   }
-  const mode = detectKitMode((path) => lstatOrUndefined(join(root, path)) !== undefined);
+  const mode = modeOf(root, env, (path) => lstatOrUndefined(join(root, path)) !== undefined);
   if (outgoing !== undefined && mode !== "overlay") {
     warn(`${PREFIX} --outgoing sends an overlay's fix to the kit, and this is not an overlay.`);
     return 2;
@@ -848,7 +1069,7 @@ export function runCheck({ root, argv, write = console.log, warn = console.error
     result = invalid(
       "manifest-missing",
       "kit-app.json",
-      `${PREFIX} kit-app.json is missing. This is a copy of the kit, so it needs one: run vp run kit:init with the app's identity, or restore kit-app.json from Git history.`,
+      `${PREFIX} kit-app.json is missing. This is a copy of the kit, so it needs one: run vp run kit:init with the app's identity, or restore kit-app.json from Git history. ${NOT_THE_KIT}`,
     );
   } else {
     try {
@@ -873,7 +1094,14 @@ export function runCheck({ root, argv, write = console.log, warn = console.error
     const { state, kit, findings, exitCode } = result;
     write(
       JSON.stringify(
-        { mode, state, kit, findings: findings.map(({ now, ...rest }) => rest), exitCode },
+        {
+          mode,
+          state,
+          kit,
+          record: result.record ?? null,
+          findings: findings.map(({ now, ...rest }) => rest),
+          exitCode,
+        },
         null,
         2,
       ),

@@ -1543,7 +1543,7 @@ describe("upgradability (BL-801)", () => {
     expect(findingsFor(project, "BL-801")).toEqual([]);
   });
 
-  test("a missing or invalid kit-app.json fails; below 2.0.0 it only warns", () => {
+  test("an invalid kit-app.json fails whatever baseline the app claims; below 2.0.0 only a missing one warns", () => {
     const project = freshFixture();
     claim2(project);
     project.removeFile("kit-app.json");
@@ -1551,6 +1551,9 @@ describe("upgradability (BL-801)", () => {
     project.writeFile("kit-app.json", "{}");
     expect(findingsFor(project, "BL-801").every((item) => item.severity === "error")).toBe(true);
     project.replaceInFile("service.yaml", "version: 2.0.0", "version: 0.5.0");
+    expect(findingsFor(project, "BL-801").every((item) => item.severity === "error")).toBe(true);
+    expect(errorIds(project)).toContain("BL-801");
+    project.removeFile("kit-app.json");
     expect(findingsFor(project, "BL-801").every((item) => item.severity === "warn")).toBe(true);
     expect(errorIds(project)).not.toContain("BL-801");
   });

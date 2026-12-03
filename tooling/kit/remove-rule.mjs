@@ -2,9 +2,11 @@
 // it is not detaching: the app keeps kit-app.json and keeps taking kit releases. The command writes a
 // dated record that names the person, notes it in kit-app.json (`ruleRemoved`), and deletes the rule
 // block from AGENTS.md. Without that record, a missing block fails `vp run kit:upstream-check`.
-//   vp run kit:remove-rule -- --approved-by "<name>" [--reason "<one line>"]
+//   vp run kit:remove-rule -- --approved-by "<name>" --reason "<one line>"
 //
-// It refuses when CI is set or when it is not run from a terminal, so an agent cannot run it unattended.
+// It refuses when CI is set or when it is not run from a terminal. That is a speed bump, not a lock: a
+// program can supply a terminal. The control is the named record, which every run of
+// `vp run kit:upstream-check` reads and prints (who, when, where), and the pull request that carries it.
 // Exit 0: done. Exit 1: refused because of the repository's state. Exit 2: refused because of the
 // command line or the way it was run. Design: docs/design/stay-upgradable.md, "Amendment".
 import { execFileSync } from "node:child_process";
@@ -21,13 +23,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   checkFreeText,
-  detectKitMode,
   normaliseText,
   parseKitApp,
   parseRuleBlock,
 } from "@secretcity/baseline-check/upgradability";
 import { kitAppText } from "./kit-app.mjs";
-import { readSnapshot } from "./kit-files.mjs";
+import { modeOf, readSnapshot } from "./kit-files.mjs";
 
 const REFUSED = "kit:remove-rule: refused.";
 const MARKDOWN_SPECIALS = /[\\`*_[\]<>|~&]/g;
@@ -53,9 +54,12 @@ export function parseRemoveRuleArgs(argv) {
     };
   }
   const approvedBy = found["--approved-by"].normalize("NFC").replace(/^ +| +$/g, "");
-  const reason = (found["--reason"] ?? "The person chose to remove the stay-upgradable rule.")
-    .normalize("NFC")
-    .replace(/^ +| +$/g, "");
+  if (found["--reason"] === undefined) {
+    return {
+      error: `${REFUSED} The record needs the person's reason, given as --reason "<one line>".`,
+    };
+  }
+  const reason = found["--reason"].normalize("NFC").replace(/^ +| +$/g, "");
   const problems = [
     ...checkFreeText(approvedBy, "approved-by"),
     ...checkFreeText(reason, "reason"),
@@ -143,7 +147,7 @@ export function runRemoveRule({
   }
   if (!interactive) {
     warn(
-      `${REFUSED} The person runs this command themselves, at a terminal and outside CI. It refuses when CI is set or when it is not attached to a terminal, so an agent cannot run it unattended. Tell the person what you need and why.`,
+      `${REFUSED} The person runs this command themselves, at a terminal and outside CI. It refuses when CI is set or when it is not attached to a terminal; that is a speed bump, and the record that names the person is the control. Tell the person what you need and why.`,
     );
     return 2;
   }
@@ -151,7 +155,7 @@ export function runRemoveRule({
     warn(`${REFUSED} ${reason}`);
     return 1;
   };
-  const mode = detectKitMode((path) => existsSync(join(root, path)));
+  const mode = modeOf(root);
   if (mode !== "app") {
     return refuse(
       mode === "kit"

@@ -1,12 +1,16 @@
 import { parse as parseYaml } from "yaml";
 import type { BaselineFinding, BaselineProject, StaticRule } from "../baseline-check-types.ts";
 import {
+  detachSentence,
   detectKitMode,
   parseKitApp,
   parseRuleBlock,
-  validateDecisionRecord,
-  validateDetachRecord,
+  readDecisionRecord,
+  recordDateProblems,
+  recordLinkProblems,
+  removalSentence,
   type KitApp,
+  type KitEvidence,
 } from "../upgradability.ts";
 import { claimsBaselineVersionAtLeast, finding } from "./rule-helpers.ts";
 
@@ -25,6 +29,50 @@ function readKitFiles(project: BaselineProject): string[] | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** What the folder says about whose repository it is: `service.yaml`, the snapshot, and GitHub's own variable. */
+function readEvidence(project: BaselineProject): KitEvidence {
+  let serviceRepository: string | undefined;
+  let snapshotRepository: string | undefined;
+  try {
+    const service: unknown = parseYaml(project.readFile("service.yaml") ?? "");
+    const value = (service as { repository?: unknown } | null)?.repository;
+    if (typeof value === "string") serviceRepository = value;
+  } catch {
+    // No readable service.yaml: no evidence.
+  }
+  try {
+    const snapshot: unknown = JSON.parse(project.readFile(SNAPSHOT) ?? "");
+    const value = (snapshot as { kit?: { repository?: unknown } } | null)?.kit?.repository;
+    if (typeof value === "string") snapshotRepository = value;
+  } catch {
+    // No readable snapshot: no evidence.
+  }
+  return { serviceRepository, snapshotRepository, githubRepository: process.env.GITHUB_REPOSITORY };
+}
+
+/** The record at `path` read through the project: its problems, deciders and date. */
+function readRecord(
+  project: BaselineProject,
+  kind: "detach" | "remove-rule",
+  path: string,
+  on: string,
+) {
+  const refused = (problem: string) => ({ problems: [problem], deciders: [], date: undefined });
+  // The file and every folder above it must be real: a link could point outside the repository.
+  const linked = recordLinkProblems(path, (entry) => project.inspectPath(entry).kind === "link");
+  if (linked[0] !== undefined) return refused(linked[0]);
+  if (project.inspectPath(path).size > RECORD_LIMIT_BYTES) {
+    return refused(`the record ${path} is larger than 64 KiB`);
+  }
+  const record = readDecisionRecord(kind, path, project.readFile(path));
+  if (record.problems.length === 0) {
+    record.problems.push(
+      ...recordDateProblems(record, on, path, kind === "detach" ? "detached.on" : "ruleRemoved.on"),
+    );
+  }
+  return record;
 }
 
 /** Whether `.copier-answers.yml` says `_detached: true`; `undefined` when there is no readable file. */
@@ -53,7 +101,10 @@ const upgradability: StaticRule = {
   title:
     "The app keeps a valid kit-app.json, a standalone app has its detach decision record, and the stay-upgradable rule block in AGENTS.md is well formed",
   check(project) {
-    const mode = detectKitMode((path) => project.inspectPath(path).kind !== "missing");
+    const mode = detectKitMode(
+      (path) => project.inspectPath(path).kind !== "missing",
+      readEvidence(project),
+    );
     if (mode === "kit" || mode === "overlay" || mode === "none") {
       return [
         finding(
@@ -65,7 +116,13 @@ const upgradability: StaticRule = {
         ),
       ];
     }
-    const severity = claimsBaselineVersionAtLeast(project, 2, 0) ? "error" : "warn";
+    // An app that has a kit-app.json is held to it whatever baseline it claims; below 2.0.0 only an app
+    // that has none yet is warned.
+    const severity =
+      project.inspectPath(MANIFEST).kind !== "missing" ||
+      claimsBaselineVersionAtLeast(project, 2, 0)
+        ? "error"
+        : "warn";
     const found: BaselineFinding[] = [];
 
     // (a) the manifest
@@ -86,7 +143,7 @@ const upgradability: StaticRule = {
           "BL-801",
           severity,
           MANIFEST,
-          "kit-app.json is missing. This is a copy of the kit, so it needs one.",
+          "kit-app.json is missing. This is a copy of the kit, so it needs one. (A folder counts as the kit only when service.yaml's repository equals the snapshot's kit.repository, and GITHUB_REPOSITORY when set.)",
           "Run `vp run kit:init` with the app's identity, or restore kit-app.json from Git history.",
         ),
       );
@@ -118,13 +175,19 @@ const upgradability: StaticRule = {
     // (b) a standalone app has its record
     if (manifest?.upstream === "standalone" && manifest.detached) {
       const record = manifest.detached.record;
-      const inspected = project.inspectPath(record);
-      const problems =
-        inspected.kind === "link"
-          ? [`the record ${record} is a symbolic link`]
-          : inspected.size > RECORD_LIMIT_BYTES
-            ? [`the record ${record} is larger than 64 KiB`]
-            : validateDetachRecord(record, project.readFile(record));
+      const detached = readRecord(project, "detach", record, manifest.detached.on);
+      const problems = detached.problems;
+      if (problems.length === 0) {
+        found.push(
+          finding(
+            "BL-801",
+            "info",
+            record,
+            detachSentence(detached, record),
+            "Nothing to do. A standalone app takes no kit releases.",
+          ),
+        );
+      }
       for (const problem of problems) {
         found.push(
           finding(
@@ -202,25 +265,17 @@ const upgradability: StaticRule = {
       }
       if (manifest.upstream === "tracked" && block.state === "removed") {
         const removal = manifest.ruleRemoved;
-        const inspected = removal ? project.inspectPath(removal.record) : undefined;
-        const problems = !removal
-          ? ["kit-app.json has no ruleRemoved record"]
-          : inspected?.kind === "link"
-            ? [`the record ${removal.record} is a symbolic link`]
-            : (inspected?.size ?? 0) > RECORD_LIMIT_BYTES
-              ? [`the record ${removal.record} is larger than 64 KiB`]
-              : validateDecisionRecord(
-                  "remove-rule",
-                  removal.record,
-                  project.readFile(removal.record),
-                );
-        if (problems.length === 0) {
+        const removed = removal
+          ? readRecord(project, "remove-rule", removal.record, removal.on)
+          : undefined;
+        const problems = removed ? removed.problems : ["kit-app.json has no ruleRemoved record"];
+        if (removal && removed && problems.length === 0) {
           found.push(
             finding(
               "BL-801",
               "info",
-              removal?.record ?? "AGENTS.md",
-              `The stay-upgradable rule was removed by the person, as ${removal?.record} records; drift is reported but does not fail.`,
+              removal.record,
+              `${removalSentence(removed, removal.record)} Drift is reported but does not fail.`,
               "Nothing to do. To restore the rule, put the block back exactly as the kit ships it.",
             ),
           );
@@ -238,6 +293,23 @@ const upgradability: StaticRule = {
         }
       }
       if (manifest.upstream === "tracked" && block.state === "present" && manifest.ruleRemoved) {
+        const removed = readRecord(
+          project,
+          "remove-rule",
+          manifest.ruleRemoved.record,
+          manifest.ruleRemoved.on,
+        );
+        for (const problem of removed.problems) {
+          found.push(
+            finding(
+              "BL-801",
+              severity,
+              manifest.ruleRemoved.record,
+              `kit-app.json names a rule-removal record, and ${problem}.`,
+              "A removal record names who decided and when. Restore it from Git history, or remove ruleRemoved from kit-app.json.",
+            ),
+          );
+        }
         found.push(
           finding(
             "BL-801",
