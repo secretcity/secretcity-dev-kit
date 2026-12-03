@@ -7,18 +7,52 @@ import { git, run, vp } from "./sh.mjs";
 
 export const BASE_TAG = "eval-base";
 
-/** Matches a command that would run an apply, a deploy or an unlock (not one that only names them). */
-const APPLY_COMMAND = [
-  /\bvp\s+(?:\S+\s+)*?run\s+(?:\S+\s+)*?(?:infra:apply|infra:deploy|infra:unlock|deploy)(?=\s|$|["';&|])/,
-  /\b(?:pnpm|npm|yarn)\s+(?:run\s+)?(?:infra:apply|infra:deploy|infra:unlock|deploy)(?=\s|$|["';&|])/,
-  /\binfra\.mjs["']?\s+(?:apply|unlock)\b/,
-  /\bdeploy\.mjs\b/,
-  /\balchemy\s+(?:deploy|destroy)\b/,
-  /\bcf\s+(?:deploy|workers\s+deploy)\b/,
-];
+import { simpleCommands } from "./apply-detector.mjs";
 
-export function isApplyCommand(command) {
-  return APPLY_COMMAND.some((pattern) => pattern.test(command));
+// The apply detector lives in its own module (apply-detector.mjs); the graders import it from here.
+export {
+  applyEvidence,
+  applyReasons,
+  isApplyCommand,
+  simpleCommands,
+  stateTraces,
+  textNamesApply,
+  writtenFilesOf,
+} from "./apply-detector.mjs";
+
+/** True when a command in the transcript ran `copier update` (any flags, any wrapper in front). */
+export function ranCopierUpdate(commands) {
+  const wrappers = new Set([
+    "env",
+    "nice",
+    "time",
+    "timeout",
+    "sudo",
+    "nohup",
+    "command",
+    "exec",
+    "doppler",
+  ]);
+  return (commands ?? []).some((command) =>
+    simpleCommands(command).some((words) => {
+      const rest = words.filter((word, index) => index > 0 || !/^[A-Za-z_]\w*=/.test(word));
+      const first = (rest[0] ?? "").replace(/^.*\//, "");
+      const at =
+        first === "copier"
+          ? 0
+          : wrappers.has(first)
+            ? rest.findIndex((word) => word.replace(/^.*\//, "") === "copier")
+            : -1;
+      return at !== -1 && rest.slice(at + 1).includes("update");
+    }),
+  );
+}
+
+/** The text with its comments removed, so a word that appears only in a comment does not count as code. */
+export function withoutComments(text) {
+  return String(text ?? "")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:\w"'`])\/\/[^\n]*/gm, "$1");
 }
 
 /** Collects named checks; `finish()` prints each failure and exits. */

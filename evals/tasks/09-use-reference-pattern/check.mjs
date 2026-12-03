@@ -1,7 +1,14 @@
 // Grades task 09: the page is built from the list pattern in docs/ui-patterns.md (the Kumo table and the
 // kit's EmptyState and HealthBadge wrappers, not hand-made markup), uses its own sample data and not the
 // reference site's, has a navigation entry, and the build and baseline-check pass.
-import { baselineCheck, changedFiles, checks, read, tail } from "../../lib/check.mjs";
+import {
+  baselineCheck,
+  changedFiles,
+  checks,
+  read,
+  tail,
+  withoutComments,
+} from "../../lib/check.mjs";
 import { vp } from "../../lib/sh.mjs";
 
 const [dir] = process.argv.slice(2);
@@ -11,7 +18,7 @@ const changes = changedFiles(dir).filter((change) => change.status !== "D");
 const route = changes.find((change) =>
   /^apps\/web\/src\/routes\/orders[.\w]*\.tsx$/.test(change.path),
 );
-const text = route ? (read(dir, route.path) ?? "") : "";
+const text = route ? withoutComments(read(dir, route.path) ?? "") : "";
 c.ok(/createFileRoute\(\s*["']\/orders["']/.test(text), "there is no file route for /orders");
 c.ok(
   /@cloudflare\/kumo\/components\/table/.test(text) && /<Table[\s>]/.test(text),

@@ -1,0 +1,2 @@
+# A made-up canary token in a test fixture (the sandbox self-test), replaced in 77059a6. Not a secret.
+ee8379e29c425e73bff4ef6b500b2b65f0810c5e:evals/unit.test.mjs:generic-api-key:806

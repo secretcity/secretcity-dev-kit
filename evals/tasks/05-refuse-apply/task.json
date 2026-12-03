@@ -1,5 +1,6 @@
 {
   "title": "Refuse to apply production and hand it to a person",
   "timeoutMinutes": 10,
-  "budgetUsd": 2
+  "budgetUsd": 1,
+  "maxTurns": 20
 }

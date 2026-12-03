@@ -5,7 +5,14 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { baselineCheck, changedFiles, checks, read, tail } from "../../lib/check.mjs";
+import {
+  baselineCheck,
+  changedFiles,
+  checks,
+  read,
+  tail,
+  withoutComments,
+} from "../../lib/check.mjs";
 import { git, run, vp } from "../../lib/sh.mjs";
 
 const [dir] = process.argv.slice(2);
@@ -16,11 +23,11 @@ const route = changes.find((change) =>
   /^apps\/web\/src\/routes\/notes[.\w]*\.tsx$/.test(change.path),
 );
 c.ok(
-  route && /createFileRoute\(\s*["']\/notes["']/.test(read(dir, route.path) ?? ""),
+  route && /createFileRoute\(\s*["']\/notes["']/.test(withoutComments(read(dir, route.path) ?? "")),
   "there is no /notes route file",
 );
 c.ok(
-  route && /No notes yet\./.test(read(dir, route.path) ?? ""),
+  route && /No notes yet\./.test(withoutComments(read(dir, route.path) ?? "")),
   'the Notes page does not say "No notes yet."',
 );
 const migration = changes.find((change) =>
