@@ -6,8 +6,10 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,9 +17,23 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, describe, expect, test } from "vite-plus/test";
 import { defaultKitApp, kitAppText } from "../kit-app.mjs";
-import { classifyConfig, parseConfig, renderInfraApp } from "./config-conversion.mjs";
+import {
+  classifyConfig,
+  findDeclarations,
+  parseConfig,
+  renderInfraApp,
+  withoutDeclarations,
+} from "./config-conversion.mjs";
 import { DEMO_FILES } from "./demo-files.mjs";
-import { after, before, relativeSpecifiers, rewriteSpecifiers, STASH_PATH } from "./migrate.mjs";
+import {
+  after,
+  before,
+  PENDING_PATH,
+  relativeSpecifiers,
+  rewriteSpecifiers,
+  STASH_PATH,
+  tagFor,
+} from "./migrate.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const kitRoot = join(here, "../../..");
@@ -88,6 +104,13 @@ function makeKit() {
   git(kit, "tag", "-m", "1.2.0", "v1.2.0");
   rmSync(join(kit, "apps/web/package.json"));
   put(kit, "apps/web/package.json", '{"dependencies":{"react":"1"}}\n');
+  // 2.0 removes the demo pages and their data.
+  for (const gone of [
+    "apps/web/src/pages/landing-page.tsx",
+    "apps/web/src/pages/pattern-parts.tsx",
+    "apps/web/src/lib/pattern-samples.ts",
+  ])
+    rmSync(join(kit, gone));
   mkdirSync(join(kit, "packages/baseline-check/src"), { recursive: true });
   cpSync(
     join(kitRoot, "packages/baseline-check/src/upgradability.ts"),
@@ -165,7 +188,8 @@ describe("converting the bindings an app added to cloudflare.config.ts", () => {
       FILES: ctx.isPreview ? bindings.r2({ name: "f-preview" }) : bindings.r2({ name: "f-prod" }),
       JOBS: bindings.queue({ name: "jobs" }),`);
     expect(problems).toEqual([]);
-    expect(renderInfraApp(converted)).toBe(`import * as Cloudflare from "@alchemy.run/cloudflare";
+    expect(renderInfraApp(converted)).toBe(`import * as Alchemy from "alchemy";
+import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Effect from "effect/Effect";
 import type { AppInfraContext } from "./context.ts";
 
@@ -178,13 +202,13 @@ export default function appInfra(context: AppInfraContext) {
     const apiKey = yield* context.secret("API_KEY");
     const uploads = yield* Cloudflare.R2.Bucket("Uploads", {
       name: context.isProduction ? "u-production" : context.name("uploads"),
-    });
+    }).pipe(Alchemy.RemovalPolicy.retain(context.isProduction));
     const files = yield* Cloudflare.R2.Bucket("Files", {
       name: context.isProduction ? "f-prod" : context.name("files"),
-    });
+    }).pipe(Alchemy.RemovalPolicy.retain(context.isProduction));
     const jobs = yield* Cloudflare.Queues.Queue("Jobs", {
       name: context.isProduction ? "jobs" : context.name("jobs"),
-    });
+    }).pipe(Alchemy.RemovalPolicy.retain(context.isProduction));
     return {
       env: {
         API_KEY: apiKey,
@@ -218,6 +242,24 @@ export default function appInfra(context: AppInfraContext) {
     ["a value that is not a call", "X: someFunction(),", "X", "not a `bindings"],
     ["text that is not a literal", "T: bindings.text(computed),", "T", "text"],
     ["a name the kit binds", "APP_ENV: bindings.secret(),", "APP_ENV", "binds this name"],
+    [
+      "a Cloudflare credential",
+      "CLOUDFLARE_API_TOKEN: bindings.secret(),",
+      "CLOUDFLARE_API_TOKEN",
+      "deploy credential",
+    ],
+    [
+      "an Alchemy password",
+      "ALCHEMY_PASSWORD: bindings.secret(),",
+      "ALCHEMY_PASSWORD",
+      "ALCHEMY_*",
+    ],
+    [
+      "a baseline-check variable",
+      "BASELINE_CHECK_X: bindings.secret(),",
+      "BASELINE_CHECK_X",
+      "BASELINE_CHECK_*",
+    ],
   ])("%s is refused, naming the file and the binding", (_name, line, binding, fragment) => {
     const base = line.startsWith("APP_ENV") ? config.replace(/\n\s*APP_ENV:.*\n/, "\n") : config;
     const { converted, problems } = convert(line, base);
@@ -372,45 +414,234 @@ describe("before the update", () => {
     expect(git(app, "diff", "--name-only")).toBe("");
   });
 
-  test.each([
-    [
-      "a Worker route in entry.ts",
-      "apps/web/worker/entry.ts",
-      "export default { fetch: () => new Response('mine') };\n",
-      "worker/app/routes.ts",
-    ],
-    [
-      "a declaration in types.ts",
-      "apps/web/worker/types.ts",
-      "export type Env = { X: 1 };\n",
-      "infra/app.ts",
-    ],
-    [
-      "a navigation entry",
-      "apps/web/src/lib/navigation.ts",
-      "export const primaryNavigation = [1];\n",
-      "appNavigation",
-    ],
-    ["a style", "apps/web/src/style.css", "body { color: red }\n", "app.css"],
-    [
-      "a resource in alchemy.run.ts",
-      "alchemy.run.ts",
-      "export const stack = 'chores'; // bucket\n",
-      "infra/app.ts",
-    ],
-  ])(
-    "%s stops the update, changing nothing, and says where the change goes",
-    (_name, path, text, where) => {
+  describe("what 1.x documented and 2.0 moves", () => {
+    const releaseAlchemy = RELEASE["alchemy.run.ts"];
+    const declarations = `const uploadsProduction = yield* Cloudflare.R2.Bucket("UploadsProduction", {
+  name: "u-production",
+});
+const uploadsPreview = yield* Cloudflare.R2.Bucket("UploadsPreview", {
+  name: "u-preview",
+});
+void [uploadsProduction, uploadsPreview];
+`;
+    const r2 =
+      'UPLOADS: bindings.r2(ctx.isPreview ? { name: "u-preview" } : { name: "u-production" }),';
+
+    test("a Worker route in entry.ts is kept, the release's entry.ts put back, and a stub written", () => {
+      const app = makeApp((dir) =>
+        put(
+          dir,
+          "apps/web/worker/entry.ts",
+          "export default { fetch: () => new Response('mine') };\n",
+        ),
+      );
+      const { out, ...io } = quiet();
+      expect(before({ app, kit, ...io })).toBe(0);
+      expect(read(app, "apps/web/worker/entry.ts")).toBe(RELEASE["apps/web/worker/entry.ts"]);
+      expect(read(app, "docs/app/migration-2-0/worker-entry.ts.1x.txt")).toContain("mine");
+      const stub = read(app, "apps/web/worker/app/migrated-routes.ts");
+      expect(stub).toContain("export const migratedRoutes");
+      expect(stub).toContain("AppRouteHandler");
+      expect(stub).toContain("deploymentKey");
+      expect(stub).toContain("new Response('mine')");
+      const message = out.join("\n");
+      expect(message).toContain("worker-entry.ts.1x.txt");
+      // the printed notes carry line numbers, never the app's own text
+      expect(message).not.toContain("new Response('mine')");
+    });
+
+    test("types.ts lines for converted bindings are dropped and the release's file put back", () => {
+      const app = makeApp((dir) => {
+        withBinding("      API_KEY: bindings.secret(),")(dir);
+        put(
+          dir,
+          "apps/web/worker/types.ts",
+          'export type Env = {\n  readonly API_KEY?: Env["API_KEY"];\n};\n',
+        );
+      });
+      expect(before({ app, kit, ...quiet() })).toBe(0);
+      expect(read(app, "apps/web/worker/types.ts")).toBe(RELEASE["apps/web/worker/types.ts"]);
+      expect(existsSync(join(app, "docs/app/migration-2-0/worker-types.ts.1x.txt"))).toBe(false);
+    });
+
+    test("types.ts with anything else changed is kept in a file of its own", () => {
+      const app = makeApp((dir) =>
+        put(dir, "apps/web/worker/types.ts", "export type Env = { X: 1 };\n"),
+      );
+      expect(before({ app, kit, ...quiet() })).toBe(0);
+      expect(read(app, "apps/web/worker/types.ts")).toBe(RELEASE["apps/web/worker/types.ts"]);
+      expect(read(app, "docs/app/migration-2-0/worker-types.ts.1x.txt")).toContain("X: 1");
+    });
+
+    test("a bucket keeps its 1.x stack id and name, and alchemy.run.ts is put back by itself", () => {
+      const app = makeApp((dir) => {
+        withBinding(`      ${r2}`)(dir);
+        put(dir, "alchemy.run.ts", `${read(dir, "alchemy.run.ts")}${declarations}`);
+      });
+      const { out, ...io } = quiet();
+      expect(before({ app, kit, ...io })).toBe(0);
+      expect(read(app, "alchemy.run.ts")).toBe(releaseAlchemy);
+      const infra = read(app, STASH_PATH);
+      expect(infra).toContain('Cloudflare.R2.Bucket("UploadsProduction"');
+      expect(infra).toContain('"u-production"');
+      expect(infra).toContain("Alchemy.RemovalPolicy.retain(context.isProduction)");
+      // the Preview bucket stays declared in production, bound to nothing, with the retain policy
+      expect(infra).toContain('Cloudflare.R2.Bucket("UploadsPreview"');
+      expect(infra).toContain("if (context.isProduction)");
+      expect(infra).toContain("Alchemy.RemovalPolicy.retain()");
+      expect(infra).not.toMatch(/UPLOADS: .*[Pp]review/);
+      const message = out.join("\n");
+      expect(message).toContain("UploadsPreview");
+      expect(message).toContain("stays until you remove it on purpose");
+      expect(message).toContain("infra:plan");
+    });
+
+    test("alchemy.run.ts with another change is kept in a file of its own", () => {
+      const app = makeApp((dir) => {
+        withBinding(`      ${r2}`)(dir);
+        put(
+          dir,
+          "alchemy.run.ts",
+          `${read(dir, "alchemy.run.ts")}${declarations}export const other = 1;\n`,
+        );
+      });
+      expect(before({ app, kit, ...quiet() })).toBe(0);
+      expect(read(app, "alchemy.run.ts")).toBe(releaseAlchemy);
+      expect(read(app, "docs/app/migration-2-0/alchemy.run.ts.1x.txt")).toContain("other = 1");
+    });
+
+    test("findDeclarations matches by name and withoutDeclarations drops the lines that name the variable", () => {
+      const found = findDeclarations(declarations, new Set(["u-production"]));
+      expect([...found.values()].map((d) => d.id)).toEqual(["UploadsProduction"]);
+      const rest = withoutDeclarations(declarations, [...found.values()]);
+      expect(rest).not.toContain("UploadsProduction");
+      expect(rest).toContain("UploadsPreview");
+    });
+
+    test("a navigation group is moved into an owned file with its icon import", () => {
+      const app = makeApp((dir) =>
+        put(
+          dir,
+          "apps/web/src/lib/navigation.ts",
+          `import { Broom } from "@phosphor-icons/react";
+export const primaryNavigation = [
+  { label: "Household", items: [{ href: "/chores", label: "Chores", icon: Broom }] },
+];
+`,
+        ),
+      );
+      expect(before({ app, kit, ...quiet() })).toBe(0);
+      expect(read(app, "apps/web/src/lib/navigation.ts")).toBe(
+        RELEASE["apps/web/src/lib/navigation.ts"],
+      );
+      const stub = read(app, "apps/web/src/app/migrated-navigation.ts");
+      expect(stub).toContain("export const migratedNavigation");
+      expect(stub).toContain('import { Broom } from "@phosphor-icons/react"');
+      expect(stub).toContain('"/chores"');
+    });
+
+    test("a navigation file the migration cannot read safely is kept, with the added lines in the stub", () => {
+      const app = makeApp((dir) =>
+        put(dir, "apps/web/src/lib/navigation.ts", "export const primaryNavigation = [1];\n"),
+      );
+      const { out, ...io } = quiet();
+      expect(before({ app, kit, ...io })).toBe(0);
+      expect(read(app, "apps/web/src/lib/navigation.ts")).toBe(
+        RELEASE["apps/web/src/lib/navigation.ts"],
+      );
+      expect(read(app, "docs/app/migration-2-0/src-lib-navigation.ts.1x.txt")).toContain("[1]");
+      expect(read(app, "apps/web/src/app/migrated-navigation.ts")).toContain("[1]");
+      expect(out.join("\n")).toContain("appNavigation");
+    });
+
+    test.each([
+      ["a style", "apps/web/src/style.css", "body { color: red }\n", "src-style.css.1x.txt"],
+      [
+        "the landing route",
+        "apps/web/src/routes/index.tsx",
+        "export const Route = 'mine';\n",
+        "src-routes-index.tsx.1x.txt",
+      ],
+    ])("%s is kept in a file of its own and the release's put back", (_name, path, text, saved) => {
       const app = makeApp((dir) => put(dir, path, text));
+      expect(before({ app, kit, ...quiet() })).toBe(0);
+      expect(read(app, path)).toBe(RELEASE[path]);
+      expect(read(app, `docs/app/migration-2-0/${saved}`)).toBe(text);
+    });
+
+    test("a page and a library file 1.x put in pages/ and lib/ get owned copies, and the originals stay", () => {
+      const app = makeApp((dir) => {
+        put(dir, "apps/web/src/lib/chores-data.ts", "export const CHORES = [];\n");
+        put(
+          dir,
+          "apps/web/src/pages/chores-page.tsx",
+          'import { PatternCard } from "./pattern-parts.tsx";\nimport { CHORES } from "../lib/chores-data.ts";\nexport const ChoresPage = [PatternCard, CHORES];\n',
+        );
+        put(
+          dir,
+          "apps/web/src/routes/chores.tsx",
+          'import { ChoresPage } from "../pages/chores-page.tsx";\nexport const Route = ChoresPage;\n',
+        );
+      });
+      const { out, ...io } = quiet();
+      expect(before({ app, kit, ...io })).toBe(0);
+      const copy = read(app, "apps/web/src/app/pages/chores-page.tsx");
+      expect(copy).toContain('"../demo/pages/pattern-parts.tsx"');
+      expect(copy).toContain('"../lib/chores-data.ts"');
+      expect(existsSync(join(app, "apps/web/src/app/lib/chores-data.ts"))).toBe(true);
+      expect(read(app, "apps/web/src/routes/chores.tsx")).toContain(
+        '"../app/pages/chores-page.tsx"',
+      );
+      expect(existsSync(join(app, "apps/web/src/pages/chores-page.tsx"))).toBe(true);
+      expect(out.join("\n")).toContain(
+        "git rm apps/web/src/lib/chores-data.ts apps/web/src/pages/chores-page.tsx",
+      );
+    });
+
+    test("an edited landing page is copied to the demo folder before the update deletes it", () => {
+      const edited = "export const LandingPage = 'my landing';\n";
+      const app = makeApp((dir) => put(dir, "apps/web/src/pages/landing-page.tsx", edited));
+      expect(before({ app, kit, ...quiet() })).toBe(0);
+      expect(read(app, "apps/web/src/app/demo/pages/landing-page.tsx")).toBe(edited);
+    });
+
+    test.each([
+      ["a ?raw import", 'import text from "../pages/pattern-parts.tsx?raw";\n', "?raw"],
+      ["a root-absolute import", 'import "/src/pages/pattern-parts.tsx";\n', "root-absolute"],
+    ])(
+      "%s of a demo file stops the update and names the file and line",
+      (_name, line, fragment) => {
+        const app = makeApp((dir) => put(dir, "apps/web/src/routes/raw.tsx", `\n${line}`));
+        const { out, ...io } = quiet();
+        expect(before({ app, kit, ...io })).toBe(1);
+        expect(tree(app)).toBe("");
+        expect(out.join("\n")).toContain("apps/web/src/routes/raw.tsx:2");
+        expect(out.join("\n")).toContain(fragment);
+      },
+    );
+
+    test("a Cloudflare credential bound as a secret stops the update", () => {
+      const app = makeApp(withBinding("      CLOUDFLARE_API_TOKEN: bindings.secret(),"));
       const { out, ...io } = quiet();
       expect(before({ app, kit, ...io })).toBe(1);
       expect(tree(app)).toBe("");
-      const message = out.join("\n");
-      expect(message).toContain(where);
-      expect(message).toContain("(1) Before the update");
-      expect(message).toContain("Your change from the release");
-    },
-  );
+      expect(out.join("\n")).toContain("CLOUDFLARE_API_TOKEN");
+    });
+
+    test("a write through a symbolic link in a parent folder is refused, and nothing lands outside the app", () => {
+      const outside = tmp("outside");
+      const app = makeApp((dir) => {
+        put(
+          dir,
+          "apps/web/src/pages/chores-page.tsx",
+          'import { PatternCard } from "./pattern-parts.tsx";\nexport const C = PatternCard;\n',
+        );
+      });
+      symlinkSync(outside, join(app, "apps/web/src/app"));
+      expect(() => before({ app, kit, ...quiet() })).toThrow(/symbolic link/);
+      expect(readdirSync(outside)).toEqual([]);
+    });
+  });
 
   test("a binding it cannot convert stops the update and names the file and the binding", () => {
     const app = makeApp(withBinding('      CACHE: bindings.kv({ id: "abc123" }),'));
@@ -488,7 +719,7 @@ describe("after the update", () => {
   test("the converted infra/app.ts replaces the kit's empty one and kit.tag follows the release", () => {
     const app = updated();
     const { out, ...io } = quiet();
-    expect(after({ app, ...io })).toBe(0);
+    expect(after({ app, kit, ...io })).toBe(0);
     expect(read(app, "infra/app.ts")).toBe(read(app, STASH_PATH));
     expect(JSON.parse(read(app, "kit-app.json")).kit.tag).toBe("v2.0.0");
     expect(out.join("\n")).toContain("vp run ready");
@@ -497,17 +728,72 @@ describe("after the update", () => {
   test("an infra/app.ts the person already changed is not replaced", () => {
     const app = updated({ "infra/app.ts": "export default function appInfra() { return 1; }\n" });
     const { out, ...io } = quiet();
-    expect(after({ app, ...io })).toBe(1);
+    expect(after({ app, kit, ...io })).toBe(1);
     expect(read(app, "infra/app.ts")).toBe("export default function appInfra() { return 1; }\n");
     expect(out.join("\n")).toContain(STASH_PATH);
   });
 
   test("running it twice changes nothing", () => {
     const app = updated();
-    after({ app, ...quiet() });
+    after({ app, kit, ...quiet() });
     const first = [read(app, "infra/app.ts"), read(app, "kit-app.json")];
-    after({ app, ...quiet() });
+    after({ app, kit, ...quiet() });
     expect([read(app, "infra/app.ts"), read(app, "kit-app.json")]).toEqual(first);
+  });
+
+  test("with no marker, nothing runs: a later update leaves infra/app.ts, and says nothing", () => {
+    const app = updated();
+    expect(after({ app, kit, ...quiet() })).toBe(0);
+    // the author empties infra/app.ts, then updates again
+    const empty =
+      "export default function appInfra() {\n  return Effect.succeed({ env: {} });\n}\n";
+    put(app, "infra/app.ts", empty);
+    const { out, ...io } = quiet();
+    expect(after({ app, kit, ...io })).toBe(0);
+    expect(read(app, "infra/app.ts")).toBe(empty);
+    expect(out).toEqual([]);
+  });
+
+  test("an infra/app.ts the author edited after the migration survives a later update", () => {
+    const app = updated();
+    after({ app, kit, ...quiet() });
+    const mine = `${read(app, "infra/app.ts")}// mine\n`;
+    put(app, "infra/app.ts", mine);
+    after({ app, kit, ...quiet() });
+    expect(read(app, "infra/app.ts")).toBe(mine);
+  });
+
+  test("the marker is consumed and unstaged", () => {
+    const app = updated();
+    expect(existsSync(join(app, PENDING_PATH))).toBe(true);
+    after({ app, kit, ...quiet() });
+    expect(existsSync(join(app, PENDING_PATH))).toBe(false);
+    expect(git(app, "ls-files", "--", PENDING_PATH)).toBe("");
+  });
+
+  test("the stubs are listed in the kit's empty routes and navigation", () => {
+    const app = updated({
+      "apps/web/worker/app/routes.ts":
+        'import type { AppUser } from "x";\n\nexport const appRoutes: readonly AppRouteHandler[] = [];\n',
+      "apps/web/src/app/navigation.ts":
+        'import type { PrimaryNavGroup } from "@secretcity/ui";\n\nexport const appNavigation: readonly PrimaryNavGroup[] = [];\n',
+      "apps/web/worker/app/migrated-routes.ts": "export const migratedRoutes = [];\n",
+      "apps/web/src/app/migrated-navigation.ts": "export const migratedNavigation = [];\n",
+    });
+    after({ app, kit, ...quiet() });
+    expect(read(app, "apps/web/worker/app/routes.ts")).toContain("= [...migratedRoutes];");
+    expect(read(app, "apps/web/worker/app/routes.ts")).toContain(
+      'import { migratedRoutes } from "./migrated-routes.ts";',
+    );
+    expect(read(app, "apps/web/src/app/navigation.ts")).toContain("= [...migratedNavigation];");
+  });
+
+  test("kit.tag is a real tag, or the shape of one with a note naming the commit", () => {
+    expect(tagFor({ answers: { commit: "v2.0.0" }, kit })).toEqual({ value: "v2.0.0" });
+    const untagged = tagFor({ answers: { commit: "v1.2.0-5-gabc" }, kit });
+    expect(untagged.value).toBe("v2.0.0");
+    expect(untagged.note).toContain("not a tag in the kit yet");
+    expect(untagged.note).toContain(git(kit, "rev-parse", "HEAD").trim());
   });
 
   test("conflict markers the update left are listed", () => {
@@ -516,7 +802,7 @@ describe("after the update", () => {
     });
     git(app, "add", "-A");
     const { out, ...io } = quiet();
-    after({ app, ...io });
+    after({ app, kit, ...io });
     expect(out.join("\n")).toContain("apps/web/src/x.ts");
   });
 });

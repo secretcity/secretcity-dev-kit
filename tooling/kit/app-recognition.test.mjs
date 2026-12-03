@@ -8,9 +8,12 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
@@ -105,9 +108,12 @@ describe("probe 2: fixtureDrift", () => {
   );
 });
 
-/** A copy of what sync-create-app-template.mjs reads, under the kit root (so `yaml` resolves). */
+/** A copy of what sync-create-app-template.mjs reads, in the system temporary folder: a folder in the kit root raced the snapshot test. */
 function syncCopy({ kitApp, copierAnswers }) {
-  const folder = mkdtempSync(join(root, ".probe-sync-"));
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), "probe-sync-")));
+  // (realpath: on macOS the temporary folder is a link, and the script compares its own path with argv)
+  // The script imports `yaml`; Node finds it through this link to the kit's packages.
+  symlinkSync(join(root, "node_modules"), join(folder, "node_modules"));
   const skip = (path) =>
     !/[\\/](node_modules|dist|\.alchemy|\.cloudflare|\.wrangler)([\\/]|$)/.test(path);
   cpSync(join(root, "apps/web"), join(folder, "apps/web"), { recursive: true, filter: skip });

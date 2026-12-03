@@ -20,6 +20,8 @@ export const KIT_ENV_NAMES = new Set([
   "PREVIEW_AGENT_ROLE",
 ]);
 
+/** Names that belong to the deployer or the tooling and are never an app's secret (app-secret.mjs refuses them too). */
+const DEPLOY_CREDENTIAL = /^(?:CLOUDFLARE_|ALCHEMY_|BASELINE_CHECK_)/i;
 export const CONFIG_PATH = "apps/web/cloudflare.config.ts";
 export const MIGRATION_MARKER =
   "// Written by the kit's 2.0 migration from apps/web/cloudflare.config.ts.";
@@ -225,18 +227,21 @@ export function convertBinding({ name, expression }) {
     }
   }
   let production;
+  let previewArgs;
   let differsByStage = false;
   if (whole && /^ctx\.isPreview$/.test(whole.test)) {
     const a = call(whole.whenTrue);
     const b = call(whole.whenFalse);
     if (!a || !b || a.kind !== b.kind) return generic("(a different binding per stage)");
     production = b;
+    previewArgs = a.args;
     differsByStage = true;
   } else {
     production = call(expression);
     if (production) {
       const inner = ternary(production.args);
       if (inner && /^ctx\.isPreview$/.test(inner.test)) {
+        previewArgs = inner.whenTrue.trim();
         production = { kind: production.kind, args: inner.whenFalse.trim() };
         differsByStage = true;
       }
@@ -265,6 +270,12 @@ export function convertBinding({ name, expression }) {
 
   const { kind, args } = production;
   if (kind === "secret" && args === "") {
+    if (DEPLOY_CREDENTIAL.test(name)) {
+      return refuse(
+        "the deploy credential and the tooling's own variables (CLOUDFLARE_*, ALCHEMY_*, BASELINE_CHECK_*) must never be bound into the Worker",
+        `bind the secret under another name, such as APP_API_KEY, with \`context.secret("APP_API_KEY")\`, and read that name in the Worker.`,
+      );
+    }
     return { convert: { name, kind: "secret" } };
   }
   if (kind === "text") {
@@ -285,7 +296,8 @@ export function convertBinding({ name, expression }) {
         `declare ${kind === "r2" ? "`Cloudflare.R2.Bucket`" : "`Cloudflare.Queues.Queue`"} with those options and return it in \`env\` as ${name}; the existing name is ${options?.name ?? "in the config"}.`,
       );
     }
-    return { convert: { name, kind, resourceName: options.name } };
+    const preview = previewArgs === undefined ? undefined : literalObject(previewArgs)?.name;
+    return { convert: { name, kind, resourceName: options.name, previewName: preview } };
   }
   if (kind === "kv") {
     const options = literalObject(args);
@@ -307,11 +319,32 @@ export function convertBinding({ name, expression }) {
 const nonProduction = (name) => `context.name(${JSON.stringify(kebab(name))})`;
 
 /** The text of `infra/app.ts` for the converted bindings (an array of `convert` results). */
+/**
+ * 1.x declared a Preview resource next to each production one. The first 2.0 apply would delete it as an
+ * orphan, so production declares it again with the `retain` policy and binds it to nothing (the same
+ * choice the kit makes for `UsersPreview` in alchemy.run.ts). This is the one place that decides it.
+ */
+export function renderPreviewRetention(item, constructor) {
+  if (!item.previewLogicalId || !item.previewName) return [];
+  return [
+    "    if (context.isProduction) {",
+    `      // 1.x's Preview ${item.kind === "r2" ? "bucket" : "queue"} for ${item.name}: kept, bound to nothing, never deleted by a plan.`,
+    `      yield* ${constructor}(${JSON.stringify(item.previewLogicalId)}, {`,
+    `        name: ${JSON.stringify(item.previewName)},`,
+    "      }).pipe(Alchemy.RemovalPolicy.retain());",
+    "    }",
+  ];
+}
+
 export function renderInfraApp(converted) {
   const resources = converted.filter((item) => item.kind === "r2" || item.kind === "queue");
   const lines = [];
   const imports = [];
-  if (resources.length > 0) imports.push('import * as Cloudflare from "@alchemy.run/cloudflare";');
+  if (resources.length > 0)
+    imports.push(
+      'import * as Alchemy from "alchemy";',
+      'import * as Cloudflare from "@alchemy.run/cloudflare";',
+    );
   imports.push('import * as Effect from "effect/Effect";');
   imports.push('import type { AppInfraContext } from "./context.ts";');
   lines.push(...imports, "", MIGRATION_MARKER);
@@ -333,10 +366,11 @@ export function renderInfraApp(converted) {
     } else {
       const constructor = item.kind === "r2" ? "Cloudflare.R2.Bucket" : "Cloudflare.Queues.Queue";
       lines.push(
-        `    const ${variable} = yield* ${constructor}(${JSON.stringify(pascal(item.name))}, {`,
+        `    const ${variable} = yield* ${constructor}(${JSON.stringify(item.logicalId ?? pascal(item.name))}, {`,
         `      name: context.isProduction ? ${JSON.stringify(item.resourceName)} : ${nonProduction(item.name)},`,
-        "    });",
+        "    }).pipe(Alchemy.RemovalPolicy.retain(context.isProduction));",
       );
+      lines.push(...renderPreviewRetention(item, constructor));
       env.push(`${item.name}: ${variable}`);
     }
   }
@@ -403,4 +437,35 @@ export function classifyConfig({ current, release }) {
     else converted.push(result.convert);
   }
   return { converted, problems };
+}
+
+/**
+ * The 1.x declarations of the converted buckets and queues in the app's `alchemy.run.ts`, matched by the
+ * `name` literal. Returns `{ statement, id, variable }` for each match; `statement` is the text to remove.
+ */
+export function findDeclarations(alchemyText, names) {
+  const found = new Map();
+  const pattern =
+    /(?:^[ \t]*const\s+(\w+)\s*=\s*)?(?:yield\*\s*)?Cloudflare\.(?:R2\.Bucket|Queues\.Queue)\(\s*"([A-Za-z0-9_]+)"\s*,\s*\{[^{}]*?\bname:\s*(?:"([^"\\]*)"|'([^'\\]*)')[^{}]*\}\s*\)\s*;?[ \t]*\n?/gm;
+  for (const match of alchemyText.matchAll(pattern)) {
+    const name = match[3] ?? match[4];
+    if (names.has(name)) found.set(name, { statement: match[0], id: match[2], variable: match[1] });
+  }
+  return found;
+}
+
+/** The text with those declarations, and every line that names a variable they declared, removed. */
+export function withoutDeclarations(text, declarations) {
+  let result = text;
+  const variables = [];
+  for (const { statement, variable } of declarations) {
+    result = result.replace(statement, "");
+    if (variable) variables.push(variable);
+  }
+  if (variables.length === 0) return result;
+  const named = new RegExp(`\\b(?:${variables.join("|")})\\b`);
+  return result
+    .split("\n")
+    .filter((line) => !named.test(line))
+    .join("\n");
 }
