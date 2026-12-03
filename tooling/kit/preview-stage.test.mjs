@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "vite-plus/test";
 import {
   MAX_PULL_REQUEST_NUMBER,
+  PREVIEW_STATE_STORE,
   PreviewGuardError,
   REFUSALS,
   assertInCi,
@@ -133,6 +134,7 @@ function goodInput(change = {}) {
     },
     store: "current",
     stateBackend: "cloudflare",
+    stateStore: PREVIEW_STATE_STORE,
     stageState: { exists: false },
     ambientEnv: { PATH: "/usr/bin" },
     now: NOW,
@@ -931,5 +933,40 @@ describe("the plan's names", () => {
       assert.notEqual(planNamesProblem(rows, "pr-12"), "");
     }
     assert.notEqual(planNamesProblem([], "prod"), "");
+  });
+});
+
+describe("the Preview state store is never production's", () => {
+  it("accepts the preview account's default store", () => {
+    assert.equal(
+      codeOf(() => guardDeploy(deployInput())),
+      "",
+    );
+    assert.equal(
+      codeOf(() => guardTeardown(teardownInput())),
+      "",
+    );
+  });
+  it("refuses a store with a production workerName or domain (STATE_STORE_NOT_PREVIEW_DEFAULT)", () => {
+    for (const stateStore of [
+      { backend: "cloudflare", workerName: "my-app-state" },
+      { backend: "cloudflare", workerName: "alchemy-state-store", domain: "state.example.com" },
+      { backend: "cloudflare", domain: "state.example.com" },
+      { backend: "cloudflare" },
+      { backend: "local" },
+      { backend: "cloudflare", workerName: "Alchemy-State-Store" },
+      undefined,
+      null,
+      "alchemy-state-store",
+    ]) {
+      assert.equal(
+        codeOf(() => guardDeploy(deployInput({ stateStore }))),
+        "STATE_STORE_NOT_PREVIEW_DEFAULT",
+      );
+      assert.equal(
+        codeOf(() => guardTeardown(teardownInput({ stateStore }))),
+        "STATE_STORE_NOT_PREVIEW_DEFAULT",
+      );
+    }
   });
 });

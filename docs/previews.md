@@ -46,6 +46,8 @@ The token cannot change Access, DNS or R2, and cannot reach production. **Residu
 
 7. **Leave "Send secrets to workflows from fork pull requests" off** (private repositories). It is GitHub's default.
 
+A Preview always uses the preview account's default state store (`alchemy-state-store`), whatever `service.yaml` `alchemy.stateStore` names for production; a run whose store would carry a production name or domain is refused (`STATE_STORE_NOT_PREVIEW_DEFAULT`).
+
 If `PREVIEW_ACCESS_AUD` or `PREVIEW_ACCESS_TEAM_DOMAIN` is empty, the Preview still deploys but the Worker refuses every API request and `preview-verify` fails: sign-in stays closed.
 
 ## What happens on a pull request

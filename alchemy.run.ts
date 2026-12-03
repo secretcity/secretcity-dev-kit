@@ -22,6 +22,7 @@ import { KIT_BINDINGS } from "./infra/context.ts";
 import { loadedMode, requireUnchangedMode } from "@secretcity/app-worker/stack-mode";
 import {
   appEnvironmentFor,
+  isPreviewRun,
   isPreviewStage,
   previewSignInFrom,
   resourceNameFor,
@@ -117,6 +118,13 @@ function readStackSettings(): {
  * shell variable nor app code can give a `prod` or `pr-<n>` run local state.
  */
 const isLocalDev = loadedMode.isLocalDev;
+
+/**
+ * A Preview run uses the preview account's default state store, never the store service.yaml names
+ * for production: a `workerName` or `domain` there belongs to the production account, and a pr-<n>
+ * stage pointed at it would cross the account boundary (decision record 0003, section 5).
+ */
+const previewRun = isPreviewRun({ argv: loadedMode.argv, env: process.env });
 
 /**
  * Dies when something changed the mode, the stage, the command line or service.yaml since this
@@ -377,10 +385,14 @@ export default Alchemy.Stack(
     state:
       isLocalDev || stateStore.backend === "local"
         ? Alchemy.localState()
-        : Cloudflare.state({
-            ...(stateStore.workerName ? { workerName: stateStore.workerName } : {}),
-            ...(stateStore.domain ? { domain: stateStore.domain } : {}),
-          }),
+        : Cloudflare.state(
+            previewRun
+              ? {}
+              : {
+                  ...(stateStore.workerName ? { workerName: stateStore.workerName } : {}),
+                  ...(stateStore.domain ? { domain: stateStore.domain } : {}),
+                },
+          ),
   },
   Effect.gen(function* () {
     yield* requireSameMode;

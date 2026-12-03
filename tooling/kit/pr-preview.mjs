@@ -18,6 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseCapturedJson, readManifest, stateReadOutcome } from "./deploy-steps.mjs";
 import {
+  PREVIEW_STATE_STORE,
   PreviewGuardError,
   REFUSALS,
   assertInCi,
@@ -193,6 +194,8 @@ export async function main({ argv, env, root, deps }) {
       variables: variablesFrom(env, manifest),
       token: env.PREVIEW_CLOUDFLARE_API_TOKEN,
       stateBackend: manifest.stateStore.backend,
+      // Never service.yaml's store: that one belongs to production's account.
+      stateStore: PREVIEW_STATE_STORE,
       ambientEnv: env,
       now: deps.now(),
     };
@@ -365,7 +368,7 @@ async function gatherStore({ reader, accountId, manifest, expectedVersion }) {
     const result = await checkStateStore({
       reader,
       accountId,
-      stateStore: manifest.stateStore,
+      stateStore: PREVIEW_STATE_STORE,
       expectedVersion,
     });
     return result.store;
@@ -436,7 +439,7 @@ async function mintToken({ input, manifest, reader, accountId, expectedVersion }
       stage: input.stage,
       reader,
       accountId,
-      stateStore: manifest.stateStore,
+      stateStore: PREVIEW_STATE_STORE,
       expectedVersion,
     });
   } catch {
@@ -472,7 +475,7 @@ async function deploy({
   const deployed = runStep({
     invocation: alchemyInvocation("deploy", {
       env: childEnv,
-      stateStore: manifest.stateStore,
+      stateStore: PREVIEW_STATE_STORE,
       storeChecked,
       args: ["--stage", stage],
     }),
@@ -514,7 +517,7 @@ async function teardown({
   const destroyed = runStep({
     invocation: alchemyInvocation("destroy", {
       env: childEnv,
-      stateStore: manifest.stateStore,
+      stateStore: PREVIEW_STATE_STORE,
       storeChecked,
       args: ["--stage", stage],
     }),

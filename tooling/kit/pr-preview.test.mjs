@@ -1,7 +1,9 @@
 // The Preview script end to end, with the world replaced: dry-run fixtures, refusals that start no
 // process, and a real-mode run against fakes. docs/design/pr-previews.md, "Dry-run mode and `act`".
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "vite-plus/test";
 import { EXIT, fixtureFetch, main } from "./pr-preview.mjs";
@@ -519,5 +521,29 @@ describe("outputs", () => {
     const result = await run("deploy", env, world({ state: owned }));
     assert.equal(result.code, EXIT.done, printed(result));
     assert.equal(result.outputs, `PREVIEW_URL=${WORKER_URL}\n`);
+  });
+});
+
+describe("the state store a Preview uses", () => {
+  it("is the preview account's default even when service.yaml names a production store", async () => {
+    const root = mkdtempSync(join(tmpdir(), "pr-preview-root-"));
+    const yaml = readFileSync(`${ROOT}service.yaml`, "utf8").replace(
+      /\n# alchemy:\n#   stateStore:/,
+      "\nalchemy:\n  stateStore:\n    workerName: production-only-store\n    domain: state.example.com\n#   stateStore:",
+    );
+    assert.match(yaml, /workerName: production-only-store/);
+    writeFileSync(join(root, "service.yaml"), yaml);
+    const w = world({ state: ours });
+    const result = await main({
+      argv: ["deploy"],
+      env: realEnv("github-opened.json"),
+      root,
+      deps: w.deps,
+    }).then((code) => ({ code, ...w.calls }));
+    assert.equal(result.code, EXIT.done, printed(result));
+    const urls = result.fetch.map((call) => call.url).join("\n");
+    assert.match(urls, /workers\/scripts\/alchemy-state-store\/settings/);
+    assert.equal(urls.includes("production-only-store"), false);
+    assert.equal(urls.includes("state.example.com"), false);
   });
 });

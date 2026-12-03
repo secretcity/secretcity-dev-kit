@@ -1,8 +1,10 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
   appEnvironmentFor,
+  isPreviewRun,
   previewSignInFrom,
   resourceNameFor,
+  stageFromArgv,
   stageKind,
   workerNameFor,
 } from "./stack-stage.mjs";
@@ -77,5 +79,30 @@ describe("sign-in values of a stage with no Access application", () => {
     expect(previewSignInFrom({})).toEqual(empty);
     expect(previewSignInFrom({ PREVIEW_ACCESS_AUD: "   " })).toEqual(empty);
     expect(previewSignInFrom(undefined)).toEqual(empty);
+  });
+});
+
+describe("which state store a run uses", () => {
+  test("the stage comes from --stage, in either spelling", () => {
+    expect(stageFromArgv(["node", "alchemy", "deploy", "--stage", "pr-12", "--yes"])).toBe("pr-12");
+    expect(stageFromArgv(["deploy", "--stage=pr-7"])).toBe("pr-7");
+    expect(stageFromArgv(["deploy"])).toBe("");
+    expect(stageFromArgv(["deploy", "--stage"])).toBe("");
+    expect(stageFromArgv(undefined)).toBe("");
+  });
+  test("a pr-<n> stage, or the Preview owner variable, is a Preview run; prod is not", () => {
+    expect(isPreviewRun({ argv: ["--stage", "pr-12"], env: {} })).toBe(true);
+    expect(
+      isPreviewRun({
+        argv: ["pr-preview-plan.mjs", "pr-12"],
+        env: { KIT_PREVIEW_OWNER: "github:1#12" },
+      }),
+    ).toBe(true);
+    for (const stage of ["prod", "pr-01", "pr-12x", "PR-12", "local", ""]) {
+      expect(isPreviewRun({ argv: ["--stage", stage], env: {} })).toBe(false);
+    }
+    expect(isPreviewRun({ argv: ["--stage", "prod"], env: { KIT_PREVIEW_OWNER: "  " } })).toBe(
+      false,
+    );
   });
 });

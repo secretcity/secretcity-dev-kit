@@ -57,6 +57,8 @@ export const REFUSALS = Object.freeze({
     "The preview account's state store is missing, outdated or cannot be told; a person runs `vp run state:bootstrap` in the preview account.",
   STATE_BACKEND_LOCAL:
     "service.yaml alchemy.stateStore.backend is local, which a CI runner throws away; a Preview needs the account's store.",
+  STATE_STORE_NOT_PREVIEW_DEFAULT:
+    "The state store a Preview would use is not the preview account's default store; a Preview never uses the store service.yaml names for production.",
   STATE_UNREADABLE: "The stage's state could not be read, so nothing is guessed.",
   STAGE_OWNED_ELSEWHERE:
     "The stage exists but is not recorded as this pull request's (another repository, or made by hand).",
@@ -199,6 +201,12 @@ const STEERING_VARIABLES = [
 /** Names kept out of the Alchemy child's environment: the token travels only as CLOUDFLARE_API_TOKEN. */
 const NOT_FOR_THE_CHILD = ["PREVIEW_CLOUDFLARE_API_TOKEN", "PREVIEW_VERIFIER_CLIENT_SECRET"];
 
+/** The one state store a Preview uses: the preview account's default, with no domain. */
+export const PREVIEW_STATE_STORE = Object.freeze({
+  backend: "cloudflare",
+  workerName: "alchemy-state-store",
+});
+
 /** Days before the token's expiry when every run starts to warn. */
 export const TOKEN_WARNING_DAYS = 14;
 
@@ -259,6 +267,16 @@ export function checkPreviewInputs(input, phase = "state") {
   if (input.stateBackend === "local") throw refuse("STATE_BACKEND_LOCAL");
   if (input.stateBackend !== "cloudflare")
     throw refuse("STATE_BACKEND_LOCAL", "The backend is unknown.");
+  // The store the run will use must be the default one, never a production workerName or domain.
+  const store = input.stateStore;
+  if (
+    !isObject(store) ||
+    store.backend !== "cloudflare" ||
+    store.workerName !== PREVIEW_STATE_STORE.workerName ||
+    (store.domain !== undefined && store.domain !== "")
+  ) {
+    throw refuse("STATE_STORE_NOT_PREVIEW_DEFAULT");
+  }
   if (upTo < 1) return { tokenExpires: "" };
 
   // What Cloudflare says about the token.

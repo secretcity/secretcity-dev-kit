@@ -2,6 +2,7 @@ export const MAX_PULL_REQUEST_NUMBER: number;
 export const PREVIEW_STAGE_PATTERN: RegExp;
 export const OWNER_MARKER_PATTERN: RegExp;
 export const TOKEN_WARNING_DAYS: number;
+export const PREVIEW_STATE_STORE: Readonly<{ backend: "cloudflare"; workerName: string }>;
 export const REFUSALS: Readonly<Record<PreviewRefusal, string>>;
 export type PreviewRefusal =
   | "NOT_IN_CI"
@@ -23,6 +24,7 @@ export type PreviewRefusal =
   | "ACCESS_VALUE_INVALID"
   | "STATE_STORE_NOT_CURRENT"
   | "STATE_BACKEND_LOCAL"
+  | "STATE_STORE_NOT_PREVIEW_DEFAULT"
   | "STATE_UNREADABLE"
   | "STAGE_OWNED_ELSEWHERE"
   | "PREVIEW_URL_INVALID"
@@ -70,6 +72,7 @@ export interface GuardInput {
   };
   store?: "current" | "missing" | "outdated" | "unknown";
   stateBackend: "cloudflare" | "local";
+  stateStore: { backend: string; workerName?: string; domain?: string };
   stageState?:
     | { exists: false }
     | { exists: true; outputs: Record<string, unknown> | undefined }

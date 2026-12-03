@@ -6,7 +6,7 @@
 // Started only by tooling/kit/pr-preview.mjs, with the guards' environment: `node
 // tooling/kit/pr-preview-plan.mjs pr-<n>`. It refuses to start without CI=true and a preview owner.
 import { fileURLToPath } from "node:url";
-import { isPreviewStage, planNamesProblem } from "./preview-stage.mjs";
+import { PREVIEW_STATE_STORE, isPreviewStage, planNamesProblem } from "./preview-stage.mjs";
 
 export const EXIT = Object.freeze({ done: 0, failed: 1, usage: 2, refused: 3 });
 
@@ -70,7 +70,7 @@ if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.
   const manifest = readManifest(readFileSync("service.yaml", "utf8"));
   const code = await runPlanCheck({
     stage: process.argv[2],
-    engine: makeEngine({ stateStore: manifest.stateStore, env }),
+    engine: makeEngine({ stateStore: PREVIEW_STATE_STORE, env }),
     toDocument: planDocument,
     out: (line) => console.log(line),
     err: (line) => console.error(line),

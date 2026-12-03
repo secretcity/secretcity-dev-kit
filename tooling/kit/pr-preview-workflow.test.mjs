@@ -319,6 +319,12 @@ describe("the Preview workflow", () => {
     });
   });
 
+  it("the stack gives a Preview run the default state store, never service.yaml's", () => {
+    const stack = read("alchemy.run.ts");
+    assert.match(stack, /const previewRun = isPreviewRun\(/);
+    assert.match(stack, /Cloudflare\.state\(\s*previewRun\s*\?\s*\{\}/);
+  });
+
   it("the stack does not use Cloudflare's Worker Previews beta (no preview-of)", () => {
     const stack = read("alchemy.run.ts");
     assert.equal(/\bpreview\s*:\s*\{\s*of\b/.test(stack), false);
