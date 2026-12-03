@@ -7,7 +7,7 @@ import { findPortabilityViolations } from "./check-portable.mjs";
 
 const roots = [];
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 });
 
 /** Writes `packages/<folder>/<path>` files into a fresh temp repository and returns its root. */
