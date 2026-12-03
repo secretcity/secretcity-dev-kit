@@ -14,7 +14,7 @@ One Alchemy stack owns the whole app: the kit's part is `alchemy.run.ts` (the Wo
    ```ts
    export default function appInfra(context: AppInfraContext) {
      return Effect.gen(function* () {
-       const uploads = yield* Cloudflare.R2.Bucket("Uploads");
+       const uploads = yield* Cloudflare.R2.Bucket("Uploads", { name: context.name("uploads") });
        return { env: { UPLOADS: uploads } };
      });
    }

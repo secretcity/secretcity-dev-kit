@@ -451,7 +451,11 @@ export const PREVIEW_NAME_PROPS = Object.freeze([
 /**
  * A Preview plans only the types in {@link PREVIEW_PLAN_TYPES}, and every name prop of such a row
  * carries the stage as a whole segment between `-` delimiters (record 0003, section 5). A row of an
- * allowed type with no name prop at all is refused. `rows` are the plan document's resources.
+ * allowed type with no name prop at all is refused, because Alchemy's default physical name can lose
+ * the stage: it is `<stack>-<id>-<stage>-<hash><suffix>` and, past the type's length limit (Worker 54,
+ * R2 bucket and queue 63, D1 and KV 64), the prefix is cut from the right, taking the stage first
+ * (alchemy/src/PhysicalName.ts:68,77-91; the limits are at @alchemy.run/cloudflare Workers/WorkerName.ts:10,
+ * R2/Bucket.ts:718, Queues/Queue.ts:478; D1/Database.ts:684 and KV/Namespace.ts:281 use the 64 default). `rows` are the plan document's resources.
  * Returns "" when all is well, else one sentence naming the first problem. A plan the function cannot
  * read is a problem, not a pass.
  */
@@ -488,7 +492,9 @@ export function planNamesProblem(rows, stage) {
         }
       }
     }
-    if (!named) return `${printable(row.fqn)} has no name the guard can check.`;
+    if (!named) {
+      return `${printable(row.fqn)} has no name, and Alchemy's default name is cut from the right when it is long and can lose ${stage}; give it name: context.name("<base>") in infra/app.ts (title for a KV namespace).`;
+    }
   }
   return "";
 }

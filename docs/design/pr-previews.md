@@ -141,7 +141,13 @@ export const PREVIEW_NAME_PROPS: readonly string[];
  *  that adopts; a row whose type is not in PREVIEW_PLAN_TYPES (account singletons such as Workers
  *  Subdomain and AccountSetting, DNS, routes, custom domains, Access, tokens, anything unknown), naming
  *  the type; a row of an allowed type with any name prop (in `props` or `prior.props`) that lacks the
- *  stage as a whole segment; a row of an allowed type with no name prop at all. */
+ *  stage as a whole segment; a row of an allowed type with no name prop at all (its message says
+ *  to use `context.name("<base>")`). Why nameless is refused: Alchemy beta.85's default physical name
+ *  is `<stack>-<id>-<stage>-<8 hash><16 suffix>`; past the type's limit (Worker 54, R2 bucket and queue 63,
+ *  D1 and KV 64) the prefix is cut from the right and the stage goes first. Sources:
+ *  `alchemy/src/PhysicalName.ts:68` (prefix) and `:77-91` (truncation); limits in
+ *  `@alchemy.run/cloudflare/src/Workers/WorkerName.ts:10`, `R2/Bucket.ts:718`, `Queues/Queue.ts:478`;
+ *  `D1/Database.ts:684` and `KV/Namespace.ts:281` take the 64 default. */
 export function planNamesProblem(rows: unknown, stage: string): string;
 
 /** The store the loaded stack chose (`stackSettings.chosenStateStore`): "" when it is the preview
@@ -361,7 +367,7 @@ The number comes from the event payload (`pull_request.number`, a JSON number) o
 - A row's prior name (a delete or an orphan) that lacks the segment.
 - A row whose type is not one of `Cloudflare.Worker`, `Cloudflare.D1Database`, `Cloudflare.R2.Bucket`, `Cloudflare.KV.Namespace`, `Cloudflare.Queues.Queue`, `Cloudflare.Queues.Consumer`: an account singleton (`Cloudflare.Workers.Subdomain`, `Cloudflare.Workers.AccountSetting`), DNS, a route, a custom domain, Access, a token, or a type nobody listed. The refusal names the type.
 - A row of an allowed type with any name prop (`name`, `title`, `scriptName`, `workerName`, `databaseName`, `bucketName`, `workflowName`, `queueName`) that lacks the stage segment, for example a queue consumer whose `scriptName` is `alchemy-state-store`.
-- A row of an allowed type with no name prop at all.
+- A row of an allowed type with no name prop at all (Alchemy's default name is cut from the right when long and can lose the stage; the message says to use `context.name("<base>")`). The Queue consumer always has a `scriptName`, so it is never nameless.
 - A stack file that reports no `chosenStateStore`, or one whose store is not the Cloudflare backend with no `workerName` (or the default's) and no `domain`: `STATE_STORE_NOT_PREVIEW_DEFAULT`, from the plan step.
 - A plan that is not a list of rows the guard can read: refused, not skipped.
 

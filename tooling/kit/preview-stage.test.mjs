@@ -957,6 +957,36 @@ describe("the plan's names", () => {
       assert.ok(problem.includes(key), `${key}: ${problem}`);
     }
   });
+  it("says how to name a resource that has no name, and why: the default name can lose the stage", () => {
+    for (const type of PREVIEW_PLAN_TYPES.filter((t) => t !== "Cloudflare.Queues.Consumer")) {
+      const problem = planNamesProblem(
+        [{ fqn: "Out", type, action: "create", props: {} }],
+        "pr-12",
+      );
+      assert.match(problem, /context\.name\("<base>"\)/, type);
+      assert.match(problem, /cut from the right/, type);
+    }
+  });
+  it("names the Alchemy default that makes a nameless row unsafe: a long stack and id lose the stage", () => {
+    // Alchemy beta.85 PhysicalName.ts:68-91, written out: prefix `<stack>-<id>-<stage>-`, tail of 24
+    // characters (8 hash, 16 suffix), prefix cut to maxLength minus the tail.
+    const defaultName = (stack, id, stage, max) => {
+      const prefix = `${stack}-${id}-${stage}-`;
+      const full = `${prefix}${"x".repeat(16)}`;
+      if (full.length <= max) return full;
+      return `${prefix.slice(0, Math.max(0, max - 24))}${"h".repeat(8)}${"x".repeat(16)}`;
+    };
+    assert.ok(/(^|-)pr-12(-|$)/.test(defaultName("app", "users", "pr-12", 64)));
+    for (const max of [54, 63, 64]) {
+      assert.equal(
+        /(^|-)pr-12(-|$)/.test(
+          defaultName("secretcity-household-budget-tracker", "uploads", "pr-12", max),
+        ),
+        false,
+        String(max),
+      );
+    }
+  });
   it("refuses a row of an allowed type with no name at all", () => {
     assert.notEqual(
       planNamesProblem([{ ...row("x"), props: { other: "app-pr-12" } }], "pr-12"),
