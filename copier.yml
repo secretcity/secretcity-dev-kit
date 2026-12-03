@@ -31,6 +31,10 @@ _exclude:
   - NOTICE.md
   # An overlay's manifest describes the overlay, not the apps made from it (docs/overlay.md).
   - kit-overlay.json
+  # The reference site is the kit's, not the app's: it shows every pattern with sample data and
+  # stays in the kit, so an app starts with one starter page and takes patterns from the site.
+  - apps/reference
+  - apps/reference/**
   - "~*"
   - "*.py[co]"
   - __pycache__

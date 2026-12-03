@@ -4,7 +4,7 @@ import type { AppUserRole } from "./directory-values.ts";
 /**
  * How an app decides a person's role: from the verified email address in the Access token (the
  * default; lists in `service.yaml` `access`), and optionally from identity-provider groups.
- * Declared per app in `cloudflare.config.ts` through {@link appRolesBinding}; the kit hard-codes no
+ * Declared per app in `alchemy.run.ts` through {@link appRolesBinding}; the kit hard-codes no
  * address and no group. Addresses are compared lower-cased, group names exactly.
  */
 export interface AppRolePolicy {
@@ -84,7 +84,7 @@ export function parseAppRolePolicy(value: unknown): AppRolePolicy | undefined {
 
 /**
  * Checks an app's role policy where it is declared and throws on a malformed one, so a bad
- * `cloudflare.config.ts` fails the build instead of locking everyone out at runtime.
+ * policy in `alchemy.run.ts` fails the stack at load instead of locking everyone out at runtime.
  */
 export function defineAppRoles(input: AppRolePolicyInput): AppRolePolicy {
   const policy = parseAppRolePolicy(input);
@@ -108,7 +108,7 @@ export function serializeAppRolePolicy(policy: AppRolePolicy): string {
 
 /** The Worker environment field that carries the app's role policy, as JSON. */
 export interface AppRolesEnvironment {
-  /** Set from `cloudflare.config.ts` with `appRolesBinding`; empty or malformed refuses everyone. */
+  /** Set from `alchemy.run.ts` with `appRolesBinding`; empty or malformed refuses everyone. */
   readonly APP_ROLES?: string;
   /** Local development only: comma-separated groups for the local identity (default: the first admin group). */
   readonly LOCAL_USER_GROUPS?: string;

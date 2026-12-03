@@ -1,5 +1,4 @@
 import type { BaselineProject } from "../baseline-check-types.ts";
-import { blankComments } from "./rule-helpers.ts";
 
 /** A D1, R2, KV or Queue resource the Worker binds in the Worker configuration (production or Preview). */
 export interface BoundResource {
@@ -8,6 +7,8 @@ export interface BoundResource {
   readonly binding: string | undefined;
   /** The resource's own name; KV namespaces are bound by id, so they have none. */
   readonly name: string | undefined;
+  /** True when the binding is written by hand for a resource the stack does not construct. */
+  readonly handWritten: boolean;
 }
 
 /** One `alchemy.external` entry of service.yaml: a binding whose resource another stack declares. */
@@ -39,6 +40,7 @@ export function listBoundResources(project: BaselineProject): readonly BoundReso
         kind: "D1 database",
         binding: stringOf(entry?.binding),
         name: stringOf(entry?.database_name),
+        handWritten: entry?.external === true,
       });
     }
     for (const bucket of Array.isArray(scope.r2_buckets) ? scope.r2_buckets : []) {
@@ -47,6 +49,7 @@ export function listBoundResources(project: BaselineProject): readonly BoundReso
         kind: "R2 bucket",
         binding: stringOf(entry?.binding),
         name: stringOf(entry?.bucket_name),
+        handWritten: entry?.external === true,
       });
     }
     for (const namespace of Array.isArray(scope.kv_namespaces) ? scope.kv_namespaces : []) {
@@ -54,6 +57,7 @@ export function listBoundResources(project: BaselineProject): readonly BoundReso
         kind: "KV namespace",
         binding: stringOf(recordOf(namespace)?.binding),
         name: undefined,
+        handWritten: recordOf(namespace)?.external === true,
       });
     }
     const producers = recordOf(scope.queues)?.producers;
@@ -63,6 +67,7 @@ export function listBoundResources(project: BaselineProject): readonly BoundReso
         kind: "Queue",
         binding: stringOf(entry?.binding),
         name: stringOf(entry?.queue),
+        handWritten: entry?.external === true,
       });
     }
   };
@@ -115,22 +120,8 @@ export function isExternallyOwned(project: BaselineProject, resource: BoundResou
   );
 }
 
-/** True when alchemy.run.ts calls `declareAccessApps(` from any source. */
-export function declaresAccessApps(alchemyText: string): boolean {
-  return /\bdeclareAccessApps\s*\(/.test(blankComments(alchemyText));
-}
-
-/**
- * True when the app owns no Cloudflare resource: every bound D1, R2, KV and Queue resource is
- * listed in `alchemy.external` (or there are none) and alchemy.run.ts declares no Access
- * application. Such an app needs no Alchemy stack of its own (BL-601, BL-504).
- */
-export function ownsNoResources(project: BaselineProject): boolean {
-  if (!listBoundResources(project).every((resource) => isExternallyOwned(project, resource))) {
-    return false;
-  }
-  const alchemyText = project.readFile(
-    project.relativePath(`${project.configRoot}/alchemy.run.ts`),
-  );
-  return alchemyText === undefined || !declaresAccessApps(alchemyText);
+/** True when the stack constructs an Access application for production. */
+export function declaresAccessApplication(project: BaselineProject): boolean {
+  const declared = project.workerConfig.data?.declared;
+  return Array.isArray(declared) && declared.some((item) => recordOf(item)?.kind === "Application");
 }

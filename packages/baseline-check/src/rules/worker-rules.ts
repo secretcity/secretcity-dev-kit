@@ -10,7 +10,6 @@ import {
 import { frameRuleSeverity, readDockOrigin, type DockOriginSetting } from "./frame-setting.ts";
 import { blankComments, finding } from "./rule-helpers.ts";
 import { detectFetchHandler } from "./worker-fetch-handler.ts";
-import { ownsNoResources } from "./bound-resources.ts";
 
 /** The Access team domain every app trusts. */
 /** The only shape a Zero Trust team domain takes (BL-502). */
@@ -153,7 +152,7 @@ const accessTeamDomain: StaticRule = {
             "error",
             project.workerConfig.path,
             `${scope}.ACCESS_TEAM_DOMAIN is ${JSON.stringify(value ?? null)}, not service.yaml access.teamDomain ${JSON.stringify(declared)}.`,
-            "Bind it from service.yaml: `ACCESS_TEAM_DOMAIN: bindings.text(signIn.teamDomain)` with readSignInSettings from @secretcity/app-worker/sign-in-settings.",
+            "Bind it from service.yaml: `ACCESS_TEAM_DOMAIN: signIn.teamDomain` with readSignInSettings from @secretcity/app-worker/sign-in-settings.",
             line,
           ),
         );
@@ -247,31 +246,18 @@ const standardScripts: StaticRule = {
     const scripts = readPackageScripts(project);
     const wanted = project.kind === "web" ? ["dev", ...REQUIRED_SCRIPTS] : REQUIRED_SCRIPTS;
     const file = project.relativePath(`${project.configRoot}/package.json`);
-    const infraNotNeeded = ownsNoResources(project);
     const found = [];
     for (const name of wanted) {
       if (scripts[name] !== undefined) continue;
-      if (infraNotNeeded && INFRA_SCRIPTS.includes(name)) {
-        found.push(
-          finding(
-            "BL-504",
-            "info",
-            file,
-            `Script "${name}" is not required: every bound resource is external and the app declares no Access applications, so it has no Alchemy stack to plan or deploy.`,
-            "Add infra scripts if the app starts owning a resource or an Access application.",
-          ),
-        );
-      } else {
-        found.push(
-          finding(
-            "BL-504",
-            "error",
-            file,
-            `Script "${name}" is missing.`,
-            `Add a "${name}" script to package.json (see the kit's package.json).`,
-          ),
-        );
-      }
+      found.push(
+        finding(
+          "BL-504",
+          "error",
+          file,
+          `Script "${name}" is missing.`,
+          `Add a "${name}" script to package.json (see the kit's package.json).`,
+        ),
+      );
     }
     // CI on either code host (service.yaml `forge`): GitHub workflows and the GitLab pipeline.
     const ciFiles = [
@@ -295,7 +281,7 @@ const standardScripts: StaticRule = {
             "error",
             path,
             `A workflow runs "${match[1]}".`,
-            "Deploys are operator actions: remove the step; Workers Builds deploys the Worker and a person runs infra:deploy.",
+            "Deploys are operator actions: remove the step; a person runs `vp run deploy`.",
             lineOfOffset(text, match.index),
           ),
         );

@@ -2,15 +2,18 @@
   "name": "demo-app",
   "private": true,
   "scripts": {
-    "dev": "vp -C apps/web exec cf dev",
-    "build": "vp -C apps/web exec cf build",
-    "deploy": "vp -C apps/web exec cf deploy",
-    "preview:deploy": "vp -C apps/web exec cf previews deploy",
+    "dev": "node tooling/kit/dev.mjs",
+    "build": "vp -C apps/web build",
+    "deploy": "vp run infra:deploy",
     "preview:verify": "vp -C apps/web run preview:verify",
     "test": "vp run -r test",
     "typecheck": "vp run worker:typecheck",
-    "infra:plan": "vp exec alchemy plan --stage prod",
-    "infra:deploy": "vp exec alchemy deploy --stage prod"
+    "infra:plan": "node tooling/kit/deploy.mjs plan --stage prod",
+    "infra:deploy": "node tooling/kit/deploy.mjs deploy --stage prod"
   },
-  "devDependencies": { "alchemy": "catalog:", "effect": "catalog:" }
+  "devDependencies": {
+    "alchemy": "catalog:",
+    "@alchemy.run/cloudflare": "catalog:",
+    "effect": "catalog:"
+  }
 }

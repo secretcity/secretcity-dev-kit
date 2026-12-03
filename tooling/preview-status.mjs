@@ -1,5 +1,10 @@
-// Reads the Workers Builds status of the current commit from the code host named by service.yaml
-// `forge`: GitHub check runs through `gh`, or GitLab commit statuses through `glab`. Read-only.
+// Reads the Preview status of the current commit from the code host named by service.yaml `forge`:
+// GitHub check runs through `gh`, or GitLab commit statuses through `glab`. Read-only.
+//
+// A Preview is the Alchemy stack's `pr-<n>` stage (docs/delivery.md). Whatever deploys it records a
+// check or status whose name starts with `Preview` and whose summary holds a `Preview URL: <url>` line.
+// The kit's own CI only verifies and records none, so a repository that does not deploy Previews
+// sees "no Preview check" here.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { parseDocument } from "yaml";
@@ -41,7 +46,10 @@ const forge =
   parseDocument(readFileSync(new URL("../service.yaml", import.meta.url), "utf8")).toJS()?.forge ??
   "github";
 
-/** The latest Workers Builds result for the commit, in one shape for both hosts. */
+/** The name every Preview check or status starts with. */
+const PREVIEW_CHECK_PREFIX = "Preview";
+
+/** The latest Preview result for the commit, in one shape for both hosts. */
 function readGitHubBuild() {
   const repository = readCommand("gh", [
     "repo",
@@ -53,7 +61,7 @@ function readGitHubBuild() {
   ]);
   if (!repository) {
     console.log(
-      `No GitHub repository context is available for branch ${branch}. Connect a GitHub remote and authenticate gh to read Workers Builds status. No deployment was attempted.`,
+      `No GitHub repository context is available for branch ${branch}. Connect a GitHub remote and authenticate gh to read the Preview status. No deployment was attempted.`,
     );
     process.exit(0);
   }
@@ -72,7 +80,7 @@ function readGitHubBuild() {
     process.exit(1);
   }
   return checks
-    .filter((check) => check.name.startsWith("Workers Builds"))
+    .filter((check) => check.name.startsWith(PREVIEW_CHECK_PREFIX))
     .map((check) => ({
       started: check.started_at ?? check.completed_at ?? "",
       done: check.status === "completed",
@@ -94,13 +102,13 @@ function readGitLabBuild() {
     statuses = JSON.parse(response);
   } catch {
     console.log(
-      `Could not read GitLab commit statuses for ${branch}. Connect a GitLab remote and authenticate glab to read Workers Builds status. No deployment was attempted.`,
+      `Could not read GitLab commit statuses for ${branch}. Connect a GitLab remote and authenticate glab to read the Preview status. No deployment was attempted.`,
     );
     process.exit(0);
   }
   const finished = new Set(["success", "failed", "canceled", "skipped"]);
   return statuses
-    .filter((status) => (status.name ?? "").startsWith("Workers Builds"))
+    .filter((status) => (status.name ?? "").startsWith(PREVIEW_CHECK_PREFIX))
     .map((status) => ({
       started: status.started_at ?? status.created_at ?? "",
       done: finished.has(status.status),
@@ -110,27 +118,27 @@ function readGitLabBuild() {
     }));
 }
 
-const workerBuilds = forge === "gitlab" ? readGitLabBuild() : readGitHubBuild();
-if (workerBuilds.length === 0) {
+const previewChecks = forge === "gitlab" ? readGitLabBuild() : readGitHubBuild();
+if (previewChecks.length === 0) {
   console.log(
-    `No Workers Builds check is recorded for ${branch} at ${commit.slice(0, 7)}. Connect this repository to Workers Builds and enable Preview builds. No deployment was attempted.`,
+    `No Preview check is recorded for ${branch} at ${commit.slice(0, 7)}. A Preview exists only where this repository deploys the pr-<n> stage and records a check named Preview. No deployment was attempted.`,
   );
   process.exit(0);
 }
 
-const latestBuild = workerBuilds.sort(
+const latestBuild = previewChecks.sort(
   (left, right) => Date.parse(right.started) - Date.parse(left.started),
 )[0];
-console.log(`Workers Builds: ${latestBuild.state} for ${branch} at ${commit.slice(0, 7)}.`);
+console.log(`Preview: ${latestBuild.state} for ${branch} at ${commit.slice(0, 7)}.`);
 
 const branchPreviewUrl = previewUrlFromSummary(latestBuild.summary, "Preview Alias URL");
 const previewUrl = branchPreviewUrl ?? previewUrlFromSummary(latestBuild.summary, "Preview URL");
 if (previewUrl) {
   console.log(`Preview URL: ${previewUrl}`);
 } else if (!latestBuild.done) {
-  console.log("The build has not published a Preview URL yet.");
+  console.log("The Preview has not published its URL yet.");
 } else if (latestBuild.state === "success") {
-  console.log("The successful build output did not include a Preview URL.");
+  console.log("The successful Preview check did not include a Preview URL.");
 } else {
-  console.log(`View build details: ${latestBuild.url}`);
+  console.log(`View the Preview details: ${latestBuild.url}`);
 }

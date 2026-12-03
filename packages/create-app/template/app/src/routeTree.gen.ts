@@ -10,53 +10,20 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as ColourRouteImport } from './routes/colour'
-import { Route as ComponentsRouteImport } from './routes/components'
 import { Route as ProfileRouteImport } from './routes/profile'
-import { Route as ShellRouteImport } from './routes/shell'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminAssistantRouteImport } from './routes/admin.assistant'
 import { Route as AdminThemeRouteImport } from './routes/admin.theme'
 import { Route as AdminUsersRouteImport } from './routes/admin.users'
-import { Route as GuidesIndexRouteImport } from './routes/guides.index'
-import { Route as KumoIndexRouteImport } from './routes/kumo.index'
-import { Route as KumoComponentsRouteImport } from './routes/kumo.components'
-import { Route as KumoMetricsRouteImport } from './routes/kumo.metrics'
-import { Route as KumoNavigationRouteImport } from './routes/kumo.navigation'
-import { Route as KumoStructureRouteImport } from './routes/kumo.structure'
-import { Route as KumoThemesRouteImport } from './routes/kumo.themes'
-import { Route as PatternsIndexRouteImport } from './routes/patterns.index'
-import { Route as PatternsChartsRouteImport } from './routes/patterns.charts'
-import { Route as PatternsFlowsRouteImport } from './routes/patterns.flows'
-import { Route as PatternsStatusRouteImport } from './routes/patterns.status'
-import { Route as GuidesDataDisplayIndexRouteImport } from './routes/guides.data-display.index'
-import { Route as GuidesDataDisplayChoosingAChartRouteImport } from './routes/guides.data-display.choosing-a-chart'
-import { Route as PatternsServicesIndexRouteImport } from './routes/patterns.services.index'
-import { Route as PatternsServicesServiceARouteImport } from './routes/patterns.services.service-a'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ColourRoute = ColourRouteImport.update({
-  id: '/colour',
-  path: '/colour',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ComponentsRoute = ComponentsRouteImport.update({
-  id: '/components',
-  path: '/components',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ProfileRoute = ProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ShellRoute = ShellRouteImport.update({
-  id: '/shell',
-  path: '/shell',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
@@ -79,269 +46,66 @@ const AdminUsersRoute = AdminUsersRouteImport.update({
   path: '/admin/users',
   getParentRoute: () => rootRouteImport,
 } as any)
-const GuidesIndexRoute = GuidesIndexRouteImport.update({
-  id: '/guides/',
-  path: '/guides/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const KumoIndexRoute = KumoIndexRouteImport.update({
-  id: '/kumo/',
-  path: '/kumo/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const KumoComponentsRoute = KumoComponentsRouteImport.update({
-  id: '/kumo/components',
-  path: '/kumo/components',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const KumoMetricsRoute = KumoMetricsRouteImport.update({
-  id: '/kumo/metrics',
-  path: '/kumo/metrics',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const KumoNavigationRoute = KumoNavigationRouteImport.update({
-  id: '/kumo/navigation',
-  path: '/kumo/navigation',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const KumoStructureRoute = KumoStructureRouteImport.update({
-  id: '/kumo/structure',
-  path: '/kumo/structure',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const KumoThemesRoute = KumoThemesRouteImport.update({
-  id: '/kumo/themes',
-  path: '/kumo/themes',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PatternsIndexRoute = PatternsIndexRouteImport.update({
-  id: '/patterns/',
-  path: '/patterns/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PatternsChartsRoute = PatternsChartsRouteImport.update({
-  id: '/patterns/charts',
-  path: '/patterns/charts',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PatternsFlowsRoute = PatternsFlowsRouteImport.update({
-  id: '/patterns/flows',
-  path: '/patterns/flows',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PatternsStatusRoute = PatternsStatusRouteImport.update({
-  id: '/patterns/status',
-  path: '/patterns/status',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const GuidesDataDisplayIndexRoute = GuidesDataDisplayIndexRouteImport.update({
-  id: '/guides/data-display/',
-  path: '/guides/data-display/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const GuidesDataDisplayChoosingAChartRoute =
-  GuidesDataDisplayChoosingAChartRouteImport.update({
-    id: '/guides/data-display/choosing-a-chart',
-    path: '/guides/data-display/choosing-a-chart',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const PatternsServicesIndexRoute = PatternsServicesIndexRouteImport.update({
-  id: '/patterns/services/',
-  path: '/patterns/services/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PatternsServicesServiceARoute =
-  PatternsServicesServiceARouteImport.update({
-    id: '/patterns/services/service-a',
-    path: '/patterns/services/service-a',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/colour': typeof ColourRoute
-  '/components': typeof ComponentsRoute
   '/profile': typeof ProfileRoute
-  '/shell': typeof ShellRoute
   '/admin/assistant': typeof AdminAssistantRoute
   '/admin/theme': typeof AdminThemeRoute
   '/admin/users': typeof AdminUsersRoute
-  '/kumo/components': typeof KumoComponentsRoute
-  '/kumo/metrics': typeof KumoMetricsRoute
-  '/kumo/navigation': typeof KumoNavigationRoute
-  '/kumo/structure': typeof KumoStructureRoute
-  '/kumo/themes': typeof KumoThemesRoute
-  '/patterns/charts': typeof PatternsChartsRoute
-  '/patterns/flows': typeof PatternsFlowsRoute
-  '/patterns/status': typeof PatternsStatusRoute
   '/admin/': typeof AdminIndexRoute
-  '/guides/': typeof GuidesIndexRoute
-  '/kumo/': typeof KumoIndexRoute
-  '/patterns/': typeof PatternsIndexRoute
-  '/guides/data-display/choosing-a-chart': typeof GuidesDataDisplayChoosingAChartRoute
-  '/patterns/services/service-a': typeof PatternsServicesServiceARoute
-  '/guides/data-display/': typeof GuidesDataDisplayIndexRoute
-  '/patterns/services/': typeof PatternsServicesIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/colour': typeof ColourRoute
-  '/components': typeof ComponentsRoute
   '/profile': typeof ProfileRoute
-  '/shell': typeof ShellRoute
   '/admin/assistant': typeof AdminAssistantRoute
   '/admin/theme': typeof AdminThemeRoute
   '/admin/users': typeof AdminUsersRoute
-  '/kumo/components': typeof KumoComponentsRoute
-  '/kumo/metrics': typeof KumoMetricsRoute
-  '/kumo/navigation': typeof KumoNavigationRoute
-  '/kumo/structure': typeof KumoStructureRoute
-  '/kumo/themes': typeof KumoThemesRoute
-  '/patterns/charts': typeof PatternsChartsRoute
-  '/patterns/flows': typeof PatternsFlowsRoute
-  '/patterns/status': typeof PatternsStatusRoute
   '/admin': typeof AdminIndexRoute
-  '/guides': typeof GuidesIndexRoute
-  '/kumo': typeof KumoIndexRoute
-  '/patterns': typeof PatternsIndexRoute
-  '/guides/data-display/choosing-a-chart': typeof GuidesDataDisplayChoosingAChartRoute
-  '/patterns/services/service-a': typeof PatternsServicesServiceARoute
-  '/guides/data-display': typeof GuidesDataDisplayIndexRoute
-  '/patterns/services': typeof PatternsServicesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/colour': typeof ColourRoute
-  '/components': typeof ComponentsRoute
   '/profile': typeof ProfileRoute
-  '/shell': typeof ShellRoute
   '/admin/assistant': typeof AdminAssistantRoute
   '/admin/theme': typeof AdminThemeRoute
   '/admin/users': typeof AdminUsersRoute
-  '/kumo/components': typeof KumoComponentsRoute
-  '/kumo/metrics': typeof KumoMetricsRoute
-  '/kumo/navigation': typeof KumoNavigationRoute
-  '/kumo/structure': typeof KumoStructureRoute
-  '/kumo/themes': typeof KumoThemesRoute
-  '/patterns/charts': typeof PatternsChartsRoute
-  '/patterns/flows': typeof PatternsFlowsRoute
-  '/patterns/status': typeof PatternsStatusRoute
   '/admin/': typeof AdminIndexRoute
-  '/guides/': typeof GuidesIndexRoute
-  '/kumo/': typeof KumoIndexRoute
-  '/patterns/': typeof PatternsIndexRoute
-  '/guides/data-display/choosing-a-chart': typeof GuidesDataDisplayChoosingAChartRoute
-  '/patterns/services/service-a': typeof PatternsServicesServiceARoute
-  '/guides/data-display/': typeof GuidesDataDisplayIndexRoute
-  '/patterns/services/': typeof PatternsServicesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/colour'
-    | '/components'
     | '/profile'
-    | '/shell'
     | '/admin/assistant'
     | '/admin/theme'
     | '/admin/users'
-    | '/kumo/components'
-    | '/kumo/metrics'
-    | '/kumo/navigation'
-    | '/kumo/structure'
-    | '/kumo/themes'
-    | '/patterns/charts'
-    | '/patterns/flows'
-    | '/patterns/status'
     | '/admin/'
-    | '/guides/'
-    | '/kumo/'
-    | '/patterns/'
-    | '/guides/data-display/choosing-a-chart'
-    | '/patterns/services/service-a'
-    | '/guides/data-display/'
-    | '/patterns/services/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/colour'
-    | '/components'
     | '/profile'
-    | '/shell'
     | '/admin/assistant'
     | '/admin/theme'
     | '/admin/users'
-    | '/kumo/components'
-    | '/kumo/metrics'
-    | '/kumo/navigation'
-    | '/kumo/structure'
-    | '/kumo/themes'
-    | '/patterns/charts'
-    | '/patterns/flows'
-    | '/patterns/status'
     | '/admin'
-    | '/guides'
-    | '/kumo'
-    | '/patterns'
-    | '/guides/data-display/choosing-a-chart'
-    | '/patterns/services/service-a'
-    | '/guides/data-display'
-    | '/patterns/services'
   id:
     | '__root__'
     | '/'
-    | '/colour'
-    | '/components'
     | '/profile'
-    | '/shell'
     | '/admin/assistant'
     | '/admin/theme'
     | '/admin/users'
-    | '/kumo/components'
-    | '/kumo/metrics'
-    | '/kumo/navigation'
-    | '/kumo/structure'
-    | '/kumo/themes'
-    | '/patterns/charts'
-    | '/patterns/flows'
-    | '/patterns/status'
     | '/admin/'
-    | '/guides/'
-    | '/kumo/'
-    | '/patterns/'
-    | '/guides/data-display/choosing-a-chart'
-    | '/patterns/services/service-a'
-    | '/guides/data-display/'
-    | '/patterns/services/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  ColourRoute: typeof ColourRoute
-  ComponentsRoute: typeof ComponentsRoute
   ProfileRoute: typeof ProfileRoute
-  ShellRoute: typeof ShellRoute
   AdminAssistantRoute: typeof AdminAssistantRoute
   AdminThemeRoute: typeof AdminThemeRoute
   AdminUsersRoute: typeof AdminUsersRoute
-  KumoComponentsRoute: typeof KumoComponentsRoute
-  KumoMetricsRoute: typeof KumoMetricsRoute
-  KumoNavigationRoute: typeof KumoNavigationRoute
-  KumoStructureRoute: typeof KumoStructureRoute
-  KumoThemesRoute: typeof KumoThemesRoute
-  PatternsChartsRoute: typeof PatternsChartsRoute
-  PatternsFlowsRoute: typeof PatternsFlowsRoute
-  PatternsStatusRoute: typeof PatternsStatusRoute
   AdminIndexRoute: typeof AdminIndexRoute
-  GuidesIndexRoute: typeof GuidesIndexRoute
-  KumoIndexRoute: typeof KumoIndexRoute
-  PatternsIndexRoute: typeof PatternsIndexRoute
-  GuidesDataDisplayChoosingAChartRoute: typeof GuidesDataDisplayChoosingAChartRoute
-  PatternsServicesServiceARoute: typeof PatternsServicesServiceARoute
-  GuidesDataDisplayIndexRoute: typeof GuidesDataDisplayIndexRoute
-  PatternsServicesIndexRoute: typeof PatternsServicesIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -353,32 +117,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/colour': {
-      id: '/colour'
-      path: '/colour'
-      fullPath: '/colour'
-      preLoaderRoute: typeof ColourRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/components': {
-      id: '/components'
-      path: '/components'
-      fullPath: '/components'
-      preLoaderRoute: typeof ComponentsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/profile': {
       id: '/profile'
       path: '/profile'
       fullPath: '/profile'
       preLoaderRoute: typeof ProfileRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/shell': {
-      id: '/shell'
-      path: '/shell'
-      fullPath: '/shell'
-      preLoaderRoute: typeof ShellRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/': {
@@ -409,139 +152,16 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminUsersRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/guides/': {
-      id: '/guides/'
-      path: '/guides'
-      fullPath: '/guides/'
-      preLoaderRoute: typeof GuidesIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/kumo/': {
-      id: '/kumo/'
-      path: '/kumo'
-      fullPath: '/kumo/'
-      preLoaderRoute: typeof KumoIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/kumo/components': {
-      id: '/kumo/components'
-      path: '/kumo/components'
-      fullPath: '/kumo/components'
-      preLoaderRoute: typeof KumoComponentsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/kumo/metrics': {
-      id: '/kumo/metrics'
-      path: '/kumo/metrics'
-      fullPath: '/kumo/metrics'
-      preLoaderRoute: typeof KumoMetricsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/kumo/navigation': {
-      id: '/kumo/navigation'
-      path: '/kumo/navigation'
-      fullPath: '/kumo/navigation'
-      preLoaderRoute: typeof KumoNavigationRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/kumo/structure': {
-      id: '/kumo/structure'
-      path: '/kumo/structure'
-      fullPath: '/kumo/structure'
-      preLoaderRoute: typeof KumoStructureRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/kumo/themes': {
-      id: '/kumo/themes'
-      path: '/kumo/themes'
-      fullPath: '/kumo/themes'
-      preLoaderRoute: typeof KumoThemesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/patterns/': {
-      id: '/patterns/'
-      path: '/patterns'
-      fullPath: '/patterns/'
-      preLoaderRoute: typeof PatternsIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/patterns/charts': {
-      id: '/patterns/charts'
-      path: '/patterns/charts'
-      fullPath: '/patterns/charts'
-      preLoaderRoute: typeof PatternsChartsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/patterns/flows': {
-      id: '/patterns/flows'
-      path: '/patterns/flows'
-      fullPath: '/patterns/flows'
-      preLoaderRoute: typeof PatternsFlowsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/patterns/status': {
-      id: '/patterns/status'
-      path: '/patterns/status'
-      fullPath: '/patterns/status'
-      preLoaderRoute: typeof PatternsStatusRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/guides/data-display/': {
-      id: '/guides/data-display/'
-      path: '/guides/data-display'
-      fullPath: '/guides/data-display/'
-      preLoaderRoute: typeof GuidesDataDisplayIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/guides/data-display/choosing-a-chart': {
-      id: '/guides/data-display/choosing-a-chart'
-      path: '/guides/data-display/choosing-a-chart'
-      fullPath: '/guides/data-display/choosing-a-chart'
-      preLoaderRoute: typeof GuidesDataDisplayChoosingAChartRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/patterns/services/': {
-      id: '/patterns/services/'
-      path: '/patterns/services'
-      fullPath: '/patterns/services/'
-      preLoaderRoute: typeof PatternsServicesIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/patterns/services/service-a': {
-      id: '/patterns/services/service-a'
-      path: '/patterns/services/service-a'
-      fullPath: '/patterns/services/service-a'
-      preLoaderRoute: typeof PatternsServicesServiceARouteImport
-      parentRoute: typeof rootRouteImport
-    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  ColourRoute: ColourRoute,
-  ComponentsRoute: ComponentsRoute,
   ProfileRoute: ProfileRoute,
-  ShellRoute: ShellRoute,
   AdminAssistantRoute: AdminAssistantRoute,
   AdminThemeRoute: AdminThemeRoute,
   AdminUsersRoute: AdminUsersRoute,
-  KumoComponentsRoute: KumoComponentsRoute,
-  KumoMetricsRoute: KumoMetricsRoute,
-  KumoNavigationRoute: KumoNavigationRoute,
-  KumoStructureRoute: KumoStructureRoute,
-  KumoThemesRoute: KumoThemesRoute,
-  PatternsChartsRoute: PatternsChartsRoute,
-  PatternsFlowsRoute: PatternsFlowsRoute,
-  PatternsStatusRoute: PatternsStatusRoute,
   AdminIndexRoute: AdminIndexRoute,
-  GuidesIndexRoute: GuidesIndexRoute,
-  KumoIndexRoute: KumoIndexRoute,
-  PatternsIndexRoute: PatternsIndexRoute,
-  GuidesDataDisplayChoosingAChartRoute: GuidesDataDisplayChoosingAChartRoute,
-  PatternsServicesServiceARoute: PatternsServicesServiceARoute,
-  GuidesDataDisplayIndexRoute: GuidesDataDisplayIndexRoute,
-  PatternsServicesIndexRoute: PatternsServicesIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

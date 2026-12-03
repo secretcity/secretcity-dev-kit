@@ -29,7 +29,7 @@ Every app built from the kit carries a bolt-on AI assistant: a panel docked on t
 
 1. Set `frame.assistant.origin` in `service.yaml` to the assistant's origin. In the kit run `vp run frame:generate`, which writes `src/frame-settings.ts` and the `frame-src` in `public/_headers`; an app in a monorepo edits both by hand. `baseline-check` fails until all three agree.
 2. Leave `frame.assistant.enabled` out to let an admin decide, or set it to lock the panel.
-3. Workers Builds deploys the change.
+3. A person runs `vp run deploy`, which shows the plan and waits for `yes`.
 
 The older `frame.dockOrigin` key is still read when there is no `frame.assistant` block; the two together are refused.
 

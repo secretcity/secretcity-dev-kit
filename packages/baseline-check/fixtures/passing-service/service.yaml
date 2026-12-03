@@ -13,8 +13,8 @@ lifecycle: incubating
 baseline:
   version: 0.5.0
 cloudflare:
-  configPath: apps/ingest/cloudflare.config.ts
-  deploymentOwner: workers-builds
+  configPath: alchemy.run.ts
+  deploymentOwner: alchemy
 alchemy:
   external:
     - binding: CATALOG_DB

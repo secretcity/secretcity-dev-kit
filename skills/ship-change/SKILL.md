@@ -5,7 +5,7 @@ description: Takes a finished change from a branch to a ready pull request with 
 
 # Ship a change
 
-One pathway for every app: branch, pull request (a merge request on GitLab), Preview, verification, review, merge, production by Workers Builds ([`docs/delivery.md`](../../docs/delivery.md)). You run the first four. Review and merge are not yours: a person reviews and merges. You never merge, deploy or apply, and never review your own work.
+One pathway for every app: branch, pull request (a merge request on GitLab), Preview, verification, review, merge, production by a person's `vp run deploy` ([`docs/delivery.md`](../../docs/delivery.md)). You run the first four. Review and merge are not yours: a person reviews and merges. You never merge, deploy or apply, and never review your own work.
 
 `service.yaml` `forge` says which code host the repository is on. The steps name the GitHub CLI; on `forge: gitlab` use the GitLab CLI in its place:
 
@@ -33,7 +33,7 @@ One pathway for every app: branch, pull request (a merge request on GitLab), Pre
 
    Put every operator action in the third section as an exact command: Alchemy plan output and `vp run deploy`, remote D1 migrations, secrets, Access changes. You never run them. Agent comments start with a fixed first line: `## Verification report`, `## UI verification`, `## Blocked`, `## Landed`.
 
-4. Wait for Workers Builds. It builds a Preview for every app the change touches and posts the URLs on the pull request; `vp run preview:status` prints the build state and URL for the current commit. A failed build is a failed change: read its log, fix, push again.
+4. Wait for the Preview. Where the repository deploys Previews, each is the stack's `pr-<n>` stage and its URL is posted on the pull request; `vp run preview:status` prints the Preview check and URL for the current commit. A failed Preview is a failed change: read its log, fix, push again. Where the repository deploys none, prove the change locally with `vp run dev` and `preview-verify` against the local address, and say so.
 5. Load `verify-preview` and run it against each Preview URL. A pull request without a passing report is not ready. When pages changed, a separate visual check (another agent or a person) posts a `## UI verification` comment for the head commit; `Verdict: changes requested`, or no verdict, means the change is not ready.
 6. Post the report as one comment starting `## Verification report`, link it in the body, then mark the pull request ready (`gh pr ready`) and say so in your report to whoever briefed you, with the PR link, each Preview URL, one line on what to look at, and the operator steps. Then stop.
 7. When review asks for changes, check the pull request is still open (`gh pr view <n> --json state`), push to the same branch, verify again and update the report comment. Three failed attempts at one change end it: comment with the error and report, rather than pushing a fourth guess.

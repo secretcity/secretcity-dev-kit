@@ -11,7 +11,7 @@ export type PreviewAgentRole = "admin" | "member";
 
 /**
  * The Worker environment fields the Preview agent mapping reads. Set `PREVIEW_AGENT_CLIENT_ID` and
- * `PREVIEW_AGENT_ROLE` only in the Preview mode of `cloudflare.config.ts`.
+ * `PREVIEW_AGENT_ROLE` only for a Preview stage of `alchemy.run.ts`.
  */
 export interface PreviewAgentEnvironment {
   readonly APP_ENV?: string;

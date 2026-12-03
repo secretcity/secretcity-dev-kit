@@ -1,8 +1,7 @@
 // Gives a fresh copy of the kit its own identity, in one step, before anything is deployed.
 //   vp run kit:init -- --id chores --repository you/chores --name Chores --tile c [--app chores] [--family "you.dev"] [--theme secretcity] [--forge github|gitlab]
 //
-// Rewrites service.yaml (schema 3), package.json, the Worker and D1 names in apps/web/cloudflare.config.ts, the page title and
-// description in index.html, then regenerates the tokens of the theme (`--theme`, or the one service.yaml already names) and
+// Rewrites service.yaml (schema 3), package.json, the page title and description in index.html, then regenerates the tokens of the theme (`--theme`, or the one service.yaml already names) and
 // the brand tile. Run it once, then `vp run ready`.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -13,8 +12,6 @@ const root = new URL("../../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 const write = (path, contents) => writeFileSync(new URL(path, root), contents);
 
-/** The Worker configuration `kit:init` renames resources in. */
-const WORKER_CONFIG_PATH = "apps/web/cloudflare.config.ts";
 /** The Worker test whose example hostname carries the stack id. */
 const ENTRY_TEST_PATH = "apps/web/worker/entry.test.ts";
 
@@ -118,9 +115,8 @@ export function rewriteFiles(identity, files) {
   pkg.name = identity.id;
   pkg.version = "0.0.0";
 
-  // Resources keep the stack id.
-  const workerConfig = files[WORKER_CONFIG_PATH].replaceAll(previousId, identity.id);
-
+  // The Worker and database names come from service.yaml `id` when alchemy.run.ts runs, so there is
+  // no stack file to rewrite: the new id in service.yaml is the rename.
   const html = files["apps/web/index.html"]
     .replace(/<title>.*<\/title>/, `<title>${escapeHtml(identity.name)}</title>`)
     .replace(
@@ -139,7 +135,6 @@ export function rewriteFiles(identity, files) {
     ...renamed,
     ["service.yaml", forgedService],
     ["package.json", `${JSON.stringify(pkg, null, 2)}\n`],
-    [WORKER_CONFIG_PATH, workerConfig],
     ["apps/web/index.html", html],
   ];
 }
@@ -152,13 +147,7 @@ function run() {
   // `vp run kit:init -- --id …` passes the `--` separator through; drop it.
   const argv = process.argv.slice(2);
   const identity = parseIdentity(argv[0] === "--" ? argv.slice(1) : argv);
-  const paths = [
-    "service.yaml",
-    "package.json",
-    WORKER_CONFIG_PATH,
-    "apps/web/index.html",
-    ENTRY_TEST_PATH,
-  ];
+  const paths = ["service.yaml", "package.json", "apps/web/index.html", ENTRY_TEST_PATH];
   const files = Object.fromEntries(paths.map((path) => [path, read(path)]));
   for (const [path, contents] of rewriteFiles(identity, files)) write(path, contents);
   // Lay the rewritten files out the way `vp check` expects.

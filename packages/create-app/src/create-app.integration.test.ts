@@ -101,10 +101,16 @@ describe.skipIf(!existsSync(kitApp))(
       linkDependencies(appFolder);
       const bin = join(appFolder, "node_modules/.bin");
 
-      run(join(bin, "cf"), ["workers", "types", "--include-runtime"], appFolder);
+      // The Worker is declared in alchemy.run.ts: no config file, no generated types and no cf. These
+      // steps run offline; the stack itself is only read by baseline-check below (with Alchemy
+      // replaced by recorders), never planned, so no Cloudflare account is touched.
+      for (const gone of ["cloudflare.config.ts", "deployment.json"]) {
+        expect(existsSync(join(appFolder, gone)), gone).toBe(false);
+      }
+      run(process.execPath, ["--check", join(appFolder, "dev.mjs")], appFolder);
       run(join(bin, "tsc"), ["--noEmit", "-p", "tsconfig.json"], appFolder);
       run(join(bin, "tsc"), ["--noEmit", "-p", "worker/tsconfig.json"], appFolder);
-      run(join(bin, "cf"), ["build"], appFolder);
+      run(join(bin, "vp"), ["build"], appFolder);
       run(join(bin, "vp"), ["test", "run"], appFolder);
 
       const report = JSON.parse(
@@ -125,13 +131,11 @@ describe.skipIf(!existsSync(kitApp))(
       };
       expect(report.summary.errors).toBe(0);
       // Until someone fills in service.yaml `access`, sign-in is off (BL-205 no admin, BL-502
-      // empty team in both modes); only the first deploy fixes the placeholder D1 ids (BL-603).
+      // empty team in both modes).
       expect(report.findings.filter((f) => f.severity === "warn").map((f) => f.ruleId)).toEqual([
         "BL-205",
         "BL-502",
         "BL-502",
-        "BL-603",
-        "BL-603",
       ]);
     }, 300_000);
 
@@ -149,7 +153,9 @@ describe.skipIf(!existsSync(kitApp))(
       const appFolder = join(monorepo, "apps/ingest-gate");
       linkDependencies(appFolder);
       const bin = join(appFolder, "node_modules/.bin");
-      run(join(bin, "cf"), ["workers", "types", "--include-runtime"], appFolder);
+      expect(existsSync(join(appFolder, "cloudflare.config.ts"))).toBe(false);
+      expect(existsSync(join(appFolder, "alchemy.run.ts"))).toBe(true);
+      run(process.execPath, ["--check", join(appFolder, "dev.mjs")], appFolder);
       run(join(bin, "tsc"), ["--noEmit", "-p", "worker/tsconfig.json"], appFolder);
 
       const report = JSON.parse(

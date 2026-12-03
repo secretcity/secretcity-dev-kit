@@ -53,15 +53,11 @@ test("the old app-worker tsconfig, which included kit-relative files, fails", ()
     ...appWorkerFiles,
     "packages/app-worker/tsconfig.json": JSON.stringify({
       compilerOptions: { types: ["node"] },
-      include: [
-        "src/**/*.ts",
-        "../../worker-configuration.d.ts",
-        "../../apps/web/worker/vite-env.d.ts",
-      ],
+      include: ["src/**/*.ts", "../../tsconfig.base.json", "../../apps/web/worker/vite-env.d.ts"],
     }),
   });
   expect(findPortabilityViolations(root, ["app-worker"])).toEqual([
-    'packages/app-worker/tsconfig.json: "../../worker-configuration.d.ts" points outside the package folder',
+    'packages/app-worker/tsconfig.json: "../../tsconfig.base.json" points outside the package folder',
     'packages/app-worker/tsconfig.json: "../../apps/web/worker/vite-env.d.ts" points outside the package folder',
   ]);
 });

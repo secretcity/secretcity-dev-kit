@@ -22,12 +22,13 @@ cp .env.example .env
 Open `.env` and fill in `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (git ignores the file; the token's permissions are listed in [first deploy](docs/first-deploy.md)). Then deploy.
 
 ```sh
+vp run state:bootstrap   # once per account: Alchemy's state store and a retained backup bucket
 vp run deploy
 ```
 
-You see it check your token, read the account, and offer to create Alchemy's state store (a small Worker that remembers what the kit created) and to fill in `service.yaml` with your address and team domain. It then shows a plan of every change and waits for you to type `yes`; it never runs unattended. When it finishes it prints the app's address, `https://<id>.<subdomain>.workers.dev`.
+`state:bootstrap` shows what it will create (Alchemy's state store, a small Worker that remembers what the kit created, and a private bucket for state backups) and waits for you to type `yes`. `vp run deploy` then checks your token, reads the account and offers to fill in `service.yaml` with your address and team domain. It shows a plan of every change and waits for you to type `yes`; neither command runs unattended. When it finishes it prints the app's address, `https://<id>.<subdomain>.workers.dev`.
 
-Open the address and sign in with the address you listed: Cloudflare Access emails you a one-time code. You land in the app, and `/admin/users` lists you as `admin`. Commit `service.yaml` and `apps/web/deployment.json` afterwards. [First deploy](docs/first-deploy.md) has the details and the check; [troubleshooting](docs/troubleshooting.md) covers what can go wrong. To work locally instead, `vp run dev` signs you in as `admin@example.test`, and `/kumo` shows every component.
+Open the address and sign in with the address you listed: Cloudflare Access emails you a one-time code. You land in the app, and `/admin/users` lists you as `admin`. Commit `service.yaml` afterwards if the deploy filled it in. [First deploy](docs/first-deploy.md) has the details and the check; [troubleshooting](docs/troubleshooting.md) covers what can go wrong. To work locally instead, `vp run dev` (Alchemy's local mode: no account, no credentials) signs you in as `admin@example.test`, and `/kumo` shows every component.
 
 ## Start your own app from the template
 
@@ -66,8 +67,8 @@ Cloudflare account. Do not deploy it yourself.
 | Design    | The secretcity.dev design system as generated tokens, a Kumo theme, a per-app letter tile and icons, and a chart palette: [design system](docs/design-system.md), [Kumo integration](docs/kumo.md) |
 | Sign-in   | Cloudflare Access in front, with the people you list in `service.yaml`; the Worker verifies the Access token itself and fails closed                                                               |
 | Users     | A D1 user directory with admin and member roles, an admin page, and per-user light and dark preference                                                                                             |
-| Resources | Each app's [Alchemy](https://alchemy.run) stack owns its databases; you review every plan                                                                                                          |
-| Deploys   | One guided command, `vp run deploy`, with a plan you confirm; optionally Workers Builds for Previews: [first deploy](docs/first-deploy.md), [delivery](docs/delivery.md)                           |
+| Resources | Each app's [Alchemy](https://alchemy.run) stack owns its Worker, database and Access application; your own resources go in `infra/app.ts`; you review every plan                                   |
+| Deploys   | One guided command, `vp run deploy`, with one plan you confirm; Previews are the stack's `pr-<n>` stages: [first deploy](docs/first-deploy.md), [delivery](docs/delivery.md)                       |
 | Security  | A strict Content Security Policy with no inline scripts or styles, self-hosted fonts, and CI with a full-history secret scan                                                                       |
 | Assistant | The [assistant panel](docs/assistant.md): one frame from the assistant's origin, with an admin on/off switch                                                                                       |
 | Updates   | Copier-tracked releases, so apps take kit improvements as a reviewable diff                                                                                                                        |
@@ -135,9 +136,8 @@ You will see every check pass. If `baseline-check` names a rule, follow the matc
 | Asset register | An asset register; `frame.atlasUrl` is where asset names link to (optional, empty by default)                            |
 | Access         | Cloudflare Access: the sign-in in front of your Worker; the Worker also checks its token itself                          |
 | Access AUD     | The audience tag that names one Access application; the Worker accepts only tokens for its own                           |
-| Alchemy        | The tool that declares and creates an app's supporting resources (databases and the like); you review every plan         |
-| Workers Builds | Cloudflare's build service: optionally it deploys `main` to production and each other branch to a Preview                |
-| Preview        | A copy of the app built from a branch, behind the same sign-in, with its own preview data                                |
+| Alchemy        | The tool that declares and creates the app: its Worker, database and Access application; you review every plan           |
+| Preview        | A copy of the app for one pull request (the stack's `pr-<n>` stage), with its own Worker and preview data                |
 | Copier         | The tool that copies this kit into a new folder and later merges newer releases (needed only for derived apps)           |
 | Vite+ (`vp`)   | The toolchain that installs, builds, checks and runs everything here                                                     |
 | Kumo           | Cloudflare's component library, themed by the kit ([`docs/kumo.md`](docs/kumo.md))                                       |

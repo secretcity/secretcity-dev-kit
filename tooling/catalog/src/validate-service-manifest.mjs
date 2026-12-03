@@ -109,8 +109,8 @@ function validateRepositoryAndConfig(manifest, projectRoot, errors) {
     ) {
       errors.push("service.cloudflare.domain must be a hostname, or empty.");
     }
-    if (manifest.cloudflare.deploymentOwner !== "workers-builds") {
-      errors.push("service.cloudflare.deploymentOwner must be workers-builds for this template.");
+    if (manifest.cloudflare.deploymentOwner !== "alchemy") {
+      errors.push("service.cloudflare.deploymentOwner must be alchemy for this template.");
     }
   }
 }
@@ -290,7 +290,7 @@ const accessDomainPattern =
 
 /**
  * Validates `access`: the Zero Trust team domain (empty while sign-in is not set up) and the role
- * lists that `cloudflare.config.ts` and `alchemy.run.ts` both read (BL-205, BL-502).
+ * lists that the Alchemy stack (`alchemy.run.ts`) reads (BL-205, BL-502).
  */
 function validateAccess(access, errors) {
   const keys = ["teamDomain", "adminEmails", "memberEmails", "adminGroups", "memberGroups"];
@@ -617,8 +617,8 @@ function validateServiceManifestV2(manifest, projectRoot) {
         errors.push("service.cloudflare.configPath must stay inside the repository.");
       }
     }
-    if (manifest.cloudflare.deploymentOwner !== "workers-builds") {
-      errors.push("service.cloudflare.deploymentOwner must be workers-builds for this template.");
+    if (manifest.cloudflare.deploymentOwner !== "alchemy") {
+      errors.push("service.cloudflare.deploymentOwner must be alchemy for this template.");
     }
   }
 
@@ -804,7 +804,7 @@ async function main() {
         await readFile(configPath);
       } catch {
         issues.push(
-          `${relativePath}: Cloudflare config ${manifest.cloudflare.configPath} does not exist.`,
+          `${relativePath}: the Alchemy stack file ${manifest.cloudflare.configPath} does not exist.`,
         );
       }
     }
