@@ -254,7 +254,7 @@ describe.skipIf(!inKit)("kit tooling", () => {
       const result = await check(app);
       expect(result.exitCode).toBe(1);
       expect(result.err).toContain(
-        "kit-app.json kit.tag is v1.2.0, but .copier-answers.yml _commit is v1.3.0. After copier update, set kit.tag to the release it took.",
+        "kit-app.json kit.tag is v1.2.0, but .copier-answers.yml _commit is v1.3.0. After copier update, set kit.tag to the release it took. An app updates only to a release tag: run copier update --vcs-ref vX.Y.Z (a commit or a branch is not a release).",
       );
     });
   });

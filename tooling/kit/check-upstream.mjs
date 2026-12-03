@@ -784,7 +784,7 @@ function checkApp(root) {
           path: ".copier-answers.yml",
           code: "tag-mismatch",
           severity: "error",
-          reason: `kit-app.json kit.tag is ${manifest.kit.tag}, but .copier-answers.yml _commit is ${commit}. After copier update, set kit.tag to the release it took.`,
+          reason: `kit-app.json kit.tag is ${manifest.kit.tag}, but .copier-answers.yml _commit is ${commit}. After copier update, set kit.tag to the release it took. An app updates only to a release tag: run copier update --vcs-ref vX.Y.Z (a commit or a branch is not a release).`,
         });
       }
     } catch {

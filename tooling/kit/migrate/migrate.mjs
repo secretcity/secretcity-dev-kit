@@ -1033,7 +1033,7 @@ export function tagFor({ answers, kit }) {
     git(kit, ["show-ref", "--verify", "--quiet", `refs/tags/${value}`]);
     return {
       value,
-      note: `You updated to ${answers.commit ?? "a commit"}, which is not a release tag, so kit.tag names the release the kit's snapshot says it is (${value}). Update to a release tag when you can.`,
+      note: `You updated to ${answers.commit ?? "a commit"}, which is not a release tag. Update to a release tag (copier update --vcs-ref vX.Y.Z): an app takes releases only, and kit:upstream-check fails until _commit is a tag and kit.tag equals it. For now kit.tag holds ${value}, the release the kit's snapshot names.`,
     };
   } catch {
     let commit = "an unknown commit";
@@ -1044,7 +1044,7 @@ export function tagFor({ answers, kit }) {
     }
     return {
       value,
-      note: `${value} is not a tag in the kit yet: you updated to the commit ${commit}, which is not a release. kit.tag must look like a release tag, so it names the release that commit leads to. Run \`git ls-remote --tags <the kit's address> ${value}\` once the kit publishes it, and update to that tag.`,
+      note: `${value} is not a tag in the kit yet: you updated to the commit ${commit}, which is not a release. Update to a release tag (copier update --vcs-ref vX.Y.Z): an app takes releases only. kit.tag must look like a release tag, so it names the release that commit leads to. Run \`git ls-remote --tags <the kit's address> ${value}\` once the kit publishes it, and update to that tag.`,
     };
   }
 }
