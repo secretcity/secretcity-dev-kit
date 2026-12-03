@@ -1,0 +1,68 @@
+// The stacks the guarded commands may touch. The list is code, fixed here: `--stack` picks one of
+// these keys and nothing the checked-out branch holds (a file, a script, a setting) can add one.
+//
+//   app        the app's own stack in the repository root, applied only from origin/main
+//   reference  the kit's public reference site in apps/reference, applied only from origin/release
+//
+// Each entry fixes the folder the stack file is in, the branch the checkout must be at, and (for
+// the reference stack) the stack's name. The app stack's name is `service.yaml` `id`, as before.
+// The folder and the name are in the plan code, so a code for one stack is refused for another.
+import { Usage } from "./infra-guard.mjs";
+
+export const STACKS = Object.freeze({
+  app: Object.freeze({ key: "app", folder: ".", branch: "main", fixedName: undefined }),
+  reference: Object.freeze({
+    key: "reference",
+    folder: "apps/reference",
+    branch: "release",
+    fixedName: "secretcity-dev-kit-reference",
+  }),
+});
+
+export const STACK_KEYS = Object.freeze(Object.keys(STACKS));
+
+/** The entry for a key, or a usage error that lists the keys there are. */
+export function stackEntry(key) {
+  if (typeof key !== "string" || !Object.hasOwn(STACKS, key)) {
+    throw new Usage(`--stack must be one of: ${STACK_KEYS.join(", ")}`);
+  }
+  return STACKS[key];
+}
+
+/**
+ * Takes `--stack <key>` out of the arguments (once, at most). Returns `{ stack, rest }` where
+ * `stack` is the entry (the app when the flag is absent) and `rest` is every other argument.
+ */
+export function takeStackFlag(argv) {
+  const rest = [];
+  let key;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--stack") {
+      if (key !== undefined) throw new Usage("--stack was given twice");
+      key = argv[(index += 1)];
+      if (key === undefined)
+        throw new Usage(`--stack needs a value: one of ${STACK_KEYS.join(", ")}`);
+    } else {
+      rest.push(arg);
+    }
+  }
+  return { stack: stackEntry(key ?? "app"), rest };
+}
+
+/** ` --stack <key>` for a command line that must name a stack other than the app, else empty. */
+export function stackFlagFor(entry) {
+  const key = entry?.key ?? entry?.stackKey;
+  return key && key !== "app" ? ` --stack ${key}` : "";
+}
+
+/**
+ * The stack file names itself; that name must be the one the list (or service.yaml, for the app)
+ * gave. A branch that renames the stack in its file is refused, because the name keys the state,
+ * the lock, the exports and the plan code.
+ */
+export function stackNameProblem(planned, expectedName, folder) {
+  const found = planned?.stack?.name;
+  if (found === undefined || found === expectedName) return undefined;
+  return `the stack file in ${folder === "." ? "the repository root" : folder} names its stack ${JSON.stringify(String(found))}, not ${JSON.stringify(expectedName)}. Nothing was applied`;
+}

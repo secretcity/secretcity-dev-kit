@@ -482,6 +482,12 @@ runs against in-memory state and a test provider; R2 and git run against fakes o
 The live checks that need the owner's account (after the state stores are bootstrapped): run `vp run infra:plan` twice
 in a row with `CI=true` and see the same code; `reviewer-adversarial` attacks the guard on the pull request.
 
+## Amendment: fixed stacks, and `ALCHEMY_DEV` (added in the build)
+
+- **Stacks are a fixed list in code** (`tooling/kit/infra-stacks.mjs`), chosen with `--stack <key>` on all four commands: `app` (folder `.`, ref `origin/main`, the stack name from `service.yaml` `id`) and `reference` (folder `apps/reference`, ref `origin/release`, stack name `secretcity-dev-kit-reference`). Nothing a branch holds adds a key. The checkout rule, the fetch and the `ls-remote` agreement use the stack's branch, not always `main`. The stack file must name itself with the stack's name, or the command stops.
+- **The stack's folder is in the plan code** for every stack that is not in the repository root: the canonical JSON gains `"folder": "apps/reference"`. For the app (`"."`) the key is left out, so the three vectors above are unchanged. The stack name is in the hash for every stack.
+- **`infra:apply` refuses when `ALCHEMY_DEV` is set to anything, even empty**, before anything is read, with the other environment refusals.
+
 ## Out of scope
 
 - Creating or upgrading the state store, and creating the retained export bucket: the state-store package

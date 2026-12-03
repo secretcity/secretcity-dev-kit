@@ -139,6 +139,12 @@ export function readManifest(text) {
   return {
     document,
     id: manifest.id,
+    repository: typeof manifest.repository === "string" ? manifest.repository.trim() : "",
+    // Kept as written (a number from an unquoted all-digit id is refused later, not rounded here).
+    pinnedAccount:
+      typeof manifest.cloudflare?.accountId === "string"
+        ? manifest.cloudflare.accountId
+        : (manifest.cloudflare?.accountId ?? ""),
     teamDomain: typeof access.teamDomain === "string" ? access.teamDomain.trim() : "",
     adminEmails: Array.isArray(access.adminEmails) ? access.adminEmails : [],
     stateStore: stateStoreFrom(manifest),

@@ -104,6 +104,7 @@ describe("the passing fixture", () => {
         "602",
         "603",
         "604",
+        "605",
         "701",
         "702",
         "703",
@@ -1081,7 +1082,7 @@ describe("Worker conventions (BL-501 to BL-505)", () => {
   });
 });
 
-describe("Configuration (BL-601 to BL-604)", () => {
+describe("Configuration (BL-601 to BL-605)", () => {
   test("BL-601 requires an Alchemy stack named from service.yaml and a fixed stage", () => {
     const project = freshFixture();
     project.removeFile("alchemy.run.ts");
@@ -1090,21 +1091,62 @@ describe("Configuration (BL-601 to BL-604)", () => {
       "alchemy.run.ts",
       'import * as Alchemy from "alchemy";\nexport default Alchemy.Stack("hard-coded", {}, []);\n',
     );
-    project.replaceInFile("package.json", "deploy.mjs plan --stage prod", "deploy.mjs plan");
     const messages = check(project)
       .findings.filter((f) => f.ruleId === "BL-601")
       .map((f) => f.message);
-    expect(messages).toEqual([
-      "The stack name is not derived from service.yaml id.",
-      "infra:plan and infra:deploy do not both fix a --stage.",
+    expect(messages).toEqual(["The stack name is not derived from service.yaml id."]);
+  });
+
+  test("BL-601 refuses an infra script that fixes a stage other than prod", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "package.json",
+      '"node tooling/kit/infra.mjs plan"',
+      '"alchemy plan --stage resources"',
+    );
+    const found = check(project).findings.filter((f) => f.ruleId === "BL-601");
+    expect(found.map((f) => [f.severity, f.message])).toEqual([
+      ["error", 'infra:plan fixes the stage "resources", not "prod".'],
     ]);
   });
 
-  test("BL-601 warns, not fails, about a stage other than prod", () => {
+  test("BL-601 accepts infra scripts that fix no stage (the guarded commands run prod) or fix prod", () => {
     const project = freshFixture();
-    project.replaceInFile("package.json", /--stage prod/g, "--stage resources");
-    const found = check(project).findings.filter((f) => f.ruleId === "BL-601");
-    expect(found.map((f) => f.severity)).toEqual(["warn"]);
+    expect(findingsFor(project, "BL-601")).toEqual([]);
+    project.replaceInFile(
+      "package.json",
+      '"node tooling/kit/infra.mjs plan"',
+      '"alchemy plan --stage prod"',
+    );
+    expect(findingsFor(project, "BL-601")).toEqual([]);
+  });
+
+  test("BL-605 refuses a stack resource named like the retained state-export bucket, in every spelling of the stage", () => {
+    for (const name of ["alchemy-state-store-exports"]) {
+      for (const quote of ['"', "'", "`"]) {
+        const project = freshFixture();
+        project.writeFile(
+          "infra/app.ts",
+          `export const bucket = { name: ${quote}${name}${quote} };\n`,
+        );
+        const found = findingsFor(project, "BL-605");
+        expect(found.map((f) => f.severity)).toEqual(["error"]);
+        expect(found[0]?.file).toBe("infra/app.ts");
+      }
+    }
+  });
+
+  test("BL-605 follows a store Worker named in service.yaml, and ignores other buckets", () => {
+    const project = freshFixture();
+    project.writeFile("infra/app.ts", 'export const files = { name: "files-bucket" };\n');
+    expect(findingsFor(project, "BL-605")).toEqual([]);
+    project.writeFile("infra/app.ts", 'export const own = { name: "demo-store-exports" };\n');
+    project.replaceInFile(
+      "service.yaml",
+      "cloudflare:",
+      "alchemy:\n  stateStore:\n    workerName: demo-store\ncloudflare:",
+    );
+    expect(findingsFor(project, "BL-605").map((f) => f.severity)).toEqual(["error"]);
   });
 
   test("BL-602 requires bound resources to be declared in the stack", () => {
@@ -1308,8 +1350,8 @@ describe("every app has a stack (BL-601, BL-504)", () => {
   test("a headless service without the infra scripts fails BL-504", () => {
     const project = freshServiceFixture();
     project.replaceInFile("package.json", /"infra:plan": "[^"]*",\n/, "");
-    project.replaceInFile("package.json", /,\n\s*"infra:deploy": "[^"]*"/, "");
-    expect(errorIds(project)).toEqual(["BL-504", "BL-601"]);
+    project.replaceInFile("package.json", /,\n\s*"infra:apply": "[^"]*"/, "");
+    expect(errorIds(project)).toEqual(["BL-504"]);
   });
 });
 
@@ -1384,7 +1426,7 @@ describe("delivery (BL-701 to BL-707)", () => {
     const project = freshFixture();
     project.replaceInFile(
       "package.json",
-      '"deploy": "vp run infra:deploy"',
+      '"deploy": "vp run infra:apply"',
       '"deploy": "wrangler deploy"',
     );
     project.replaceInFile("apps/web/package.json", '"dev"', '"cf": "catalog:", "dev"');

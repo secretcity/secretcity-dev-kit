@@ -1,11 +1,11 @@
 ---
 name: deploy
-description: Prepares and hands over a deploy of the kit's app to the person's own Cloudflare account with `vp run deploy`, covering credentials in `.env`, the sign-in lists in `service.yaml`, the read-only plan, what the first deploy does, what to commit afterwards, the state export and the script's STOP lines. Use when asked to deploy, publish, go live, stand up the app on Cloudflare, or fix a deploy that stopped. Not for adding a resource (use add-resource), not for state or secrets design (use manage-state-and-config), not for Previews (use ship-change and verify-preview).
+description: Prepares and hands over a deploy of the kit's app to the person's own Cloudflare account with `vp run infra:apply <code>`, covering credentials in `.env`, the sign-in lists in `service.yaml`, the read-only plan, what the first deploy does, what to commit afterwards, the state export and the script's STOP lines. Use when asked to deploy, publish, go live, stand up the app on Cloudflare, or fix a deploy that stopped. Not for adding a resource (use add-resource), not for state or secrets design (use manage-state-and-config), not for Previews (use ship-change and verify-preview).
 ---
 
 # Deploy
 
-The person who owns the Cloudflare account runs `vp run deploy` at their own terminal and types `yes`. You prepare the ground and show the plan; the script refuses to run without a terminal and has no flag that answers yes, so never look for a way around that. The full walkthrough is [`docs/first-deploy.md`](../../docs/first-deploy.md); where state lives is [`docs/state.md`](../../docs/state.md). The script is `tooling/kit/deploy.mjs`.
+The person who owns the Cloudflare account runs `vp run infra:apply <code>` at their own terminal, with the code your `vp run infra:plan` printed, and types the stage name. You prepare the ground and show the plan; the script refuses to run without a terminal and has no flag that answers yes, so never look for a way around that. The full walkthrough is [`docs/first-deploy.md`](../../docs/first-deploy.md); where state lives is [`docs/state.md`](../../docs/state.md). The script is `tooling/kit/deploy.mjs`.
 
 ## Procedure
 
@@ -16,10 +16,10 @@ The person who owns the Cloudflare account runs `vp run deploy` at their own ter
 5. **Hand over.** On an account where `vp run state:check` does not say `current` for the store and `present` for the export bucket, the person first runs `vp run state:bootstrap` themselves (once per account; it asks for a typed `yes` and refuses with `CI` set). Then give them one line to run at their terminal, and what they will see:
 
    ```sh
-   vp run deploy
+   vp run infra:apply <code>
    ```
 
-   It checks the token and the state store (it stops and names `vp run state:bootstrap` if the store or the export bucket is not there; it never creates them), exports the current state to the retained R2 bucket, shows the one plan (the Access application, the database and the Worker) and waits for `yes`, applies it, and prints `https://<id>.<subdomain>.workers.dev`, or the hostname in `service.yaml` `cloudflare.domain` when one is set (the same plan adds it to the Access application and attaches it to the Worker). The stack declares the Access application first, from the Worker's hostnames, and the Worker binds its audience, so there is a single pass and no second upload.
+   It checks the token and the state store (it stops and names `vp run state:bootstrap` if the store or the export bucket is not there; it never creates them), exports the current state to the retained R2 bucket, shows the one plan (the Access application, the database and the Worker) and asks you to type the stage name, applies it, and prints `https://<id>.<subdomain>.workers.dev`, or the hostname in `service.yaml` `cloudflare.domain` when one is set (the same plan adds it to the Access application and attaches it to the Worker). The stack declares the Access application first, from the Worker's hostnames, and the Worker binds its audience, so there is a single pass and no second upload.
 
 6. **After it.** The person commits `service.yaml` if the deploy filled in the address or team domain. Nothing else is written into the repository. Open the address signed out: it must show the Access sign-in page, and `/admin/users` must list the admin.
 7. **State export.** Every deploy exports the state first. A person can also run `vp run state:export` at any time; it writes a dated JSON file to the account's retained export bucket (`<state store name>-exports`, default `alchemy-state-store-exports`), which no app stack owns. Treat that bucket as private and sensitive.
@@ -41,7 +41,7 @@ Each failure ends with a line starting `STOP:`. Read it and act on what it says.
 | `adminEmails` empty                          | Add the person's address to `service.yaml`, or let the deploy ask at a terminal.                  |
 | export bucket missing, or export not written | Nothing was deployed. `vp run state:bootstrap` makes the bucket; check the token's R2 permission. |
 | state store answers 403 on a plan or deploy  | The store's address is refused. Set `alchemy.stateStore.backend: local` (`docs/state.md`).        |
-| an `alchemy` command failed                  | Read the lines above it, fix that cause, then run `vp run deploy` again.                          |
+| an `alchemy` command failed                  | Read the lines above it, fix that cause, then run `vp run infra:apply <code>` again.              |
 
 ## Done when
 
@@ -51,6 +51,6 @@ Each failure ends with a line starting `STOP:`. Read it and act on what it says.
 
 ## Never
 
-- Never run `vp run deploy`, `vp run infra:deploy`, `vp run state:bootstrap`, `alchemy deploy` or `alchemy destroy` yourself, and never try to feed it a `yes`.
+- Never run `vp run infra:apply <code>`, `vp run infra:unlock`, `vp run state:bootstrap`, `alchemy deploy` or `alchemy destroy` yourself, and never try to feed it a `yes`.
 - Never print, log, commit or pass a token on a command line; never put one in `service.yaml` or `alchemy.run.ts`.
-- Never run `alchemy dev` or `alchemy deploy` by hand: `vp run dev` and `vp run deploy` build the command line and keep the state store safe.
+- Never run `alchemy dev` or `alchemy deploy` by hand: `vp run dev` and `vp run infra:apply <code>` build the command line and keep the state store safe.

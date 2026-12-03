@@ -58,41 +58,27 @@ const alchemyStack: StaticRule = {
         ),
       );
     }
+    // The guarded commands fix the stage themselves: `infra:plan` and `infra:apply` take no stage,
+    // and production is the only stage they run (a Preview stage is `pr-<n>`, owned by CI). A script
+    // that passes `--stage` must pass `prod`, because a stage that is anything but `pr-<n>` is
+    // production for every rule here.
     const scripts = readPackageScripts(project);
-    const stages = ["infra:plan", "infra:deploy"].map(
-      (name) => /--stage\s+(\S+)/.exec(scripts[name] ?? "")?.[1],
-    );
     const scriptsFile = project.relativePath(`${project.configRoot}/package.json`);
-    if (stages.some((stage) => stage === undefined)) {
-      found.push(
-        finding(
-          "BL-601",
-          "error",
-          scriptsFile,
-          "infra:plan and infra:deploy do not both fix a --stage.",
-          "Run Alchemy as `alchemy plan --stage prod` and `alchemy deploy --stage prod`.",
-        ),
-      );
-    } else if (stages[0] !== stages[1]) {
-      found.push(
-        finding(
-          "BL-601",
-          "error",
-          scriptsFile,
-          `infra:plan uses stage ${stages[0]} but infra:deploy uses ${stages[1]}.`,
-          "Use one fixed stage in both scripts.",
-        ),
-      );
-    } else if (stages[0] !== "prod") {
-      found.push(
-        finding(
-          "BL-601",
-          "warn",
-          scriptsFile,
-          `The fixed stage is "${stages[0]}", not "prod".`,
-          "Changing the stage of a deployed stack is a planned state migration; plan it, do not rename in place.",
-        ),
-      );
+    for (const name of ["infra:plan", "infra:apply"]) {
+      const script = scripts[name];
+      if (script === undefined) continue;
+      const stage = /--stage[=\s]+(\S+)/.exec(script)?.[1];
+      if (stage !== undefined && stage !== "prod") {
+        found.push(
+          finding(
+            "BL-601",
+            "error",
+            scriptsFile,
+            `${name} fixes the stage "${stage}", not "prod".`,
+            "Drop `--stage`: the guarded infra commands run the production stage only. Changing the stage of a deployed stack is a planned state migration; plan it, do not rename in place.",
+          ),
+        );
+      }
     }
     return found;
   },
@@ -272,10 +258,55 @@ const dependencyPins: StaticRule = {
   },
 };
 
-/** The configuration rules, BL-601 to BL-604. */
+/** The names a stack must never give a resource: the retained export bucket of the state store. */
+function reservedBucketNames(project: BaselineProject): string[] {
+  const data = recordOf(project.serviceYaml.data);
+  const store = recordOf(recordOf(data?.alchemy)?.stateStore);
+  const worker = typeof store?.workerName === "string" ? store.workerName : "alchemy-state-store";
+  return [`${worker.replaceAll("_", "-")}-exports`, "alchemy-state-store-exports"];
+}
+
+/**
+ * BL-605: the retained bucket's name is reserved. The export bucket holds every export of the
+ * state and is created by `state:bootstrap`, outside the stack, so no stack resource may take its
+ * name (a stack that did could destroy it). This holds for every stage that is not `pr-<n>`.
+ */
+const reservedBucketName: StaticRule = {
+  id: "BL-605",
+  title: "No stack resource is named like the retained state-export bucket",
+  check(project) {
+    const found = [];
+    const reserved = reservedBucketNames(project);
+    const stackPath = project.workerConfig.path;
+    const folder = stackPath.replace(/alchemy\.run\.ts$/, "");
+    const sources: [string, string][] = [[stackPath, project.workerConfig.text ?? ""]];
+    const own = project.readFile(`${folder}infra/app.ts`);
+    if (own !== undefined) sources.push([`${folder}infra/app.ts`, own]);
+    for (const [path, text] of sources) {
+      for (const name of new Set(reserved)) {
+        const pattern = new RegExp(`["'\`]${name}["'\`]`);
+        if (!pattern.test(text)) continue;
+        found.push(
+          finding(
+            "BL-605",
+            "error",
+            path,
+            `A resource is named "${name}", the retained state-export bucket.`,
+            "Choose another name: that bucket is created by `vp run state:bootstrap`, kept outside the stack, and must never be created, adopted or destroyed by it.",
+            lineOfMatch(text, pattern),
+          ),
+        );
+      }
+    }
+    return found;
+  },
+};
+
+/** The configuration rules, BL-601 to BL-605. */
 export const alchemyRules: readonly StaticRule[] = [
   alchemyStack,
   resourcesDeclared,
   resourceIdsMatchStack,
   dependencyPins,
+  reservedBucketName,
 ];

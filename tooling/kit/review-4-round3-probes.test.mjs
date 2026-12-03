@@ -1,7 +1,7 @@
 // Round 3 review probes for the allowlist and the store token (pull request 4). A failing test is a
 // finding. No account, no network, no process.
 import { readFileSync } from "node:fs";
-import { describe, expect, test } from "vite-plus/test";
+import { describe, expect, test, vi } from "vite-plus/test";
 import {
   STATE_STORE_VERSION_BINDING,
   STORE_TOKEN_MAX_AGE_MS,
@@ -119,19 +119,34 @@ describe("probe: the token is bound to account, store, stage and time", () => {
     expect(() => deployWith(token, { args: ["--stage=pr-7"] })).not.toThrow();
   });
 
-  test("a token issued in the future, or older than the limit, is refused at the real time", async () => {
-    const future = await tokenFor({ now: Date.now() + 60_000 });
-    expect(() => deployWith(future)).toThrow(/refusing/);
-    const old = await tokenFor({ now: Date.now() - STORE_TOKEN_MAX_AGE_MS - 1 });
-    expect(() => deployWith(old)).toThrow(/refusing/);
+  test("a token is refused when the real clock reads earlier than its issue time, or past the limit", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(9_000_000);
+      const token = await tokenFor();
+      vi.setSystemTime(9_000_000 - 60_000);
+      expect(() => deployWith(token)).toThrow(/refusing/);
+      vi.setSystemTime(9_000_000 + STORE_TOKEN_MAX_AGE_MS + 1);
+      expect(() => deployWith(token)).toThrow(/refusing/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("the caller cannot set the clock the freshness check reads", async () => {
-    // `now` is an option of alchemyInvocation "for tests". A caller that passes the issue time keeps
-    // an expired token alive for ever.
-    const issuedAt = Date.now() - 60 * 60 * 1000;
-    const old = await tokenFor({ now: issuedAt });
-    expect(() => deployWith(old, { now: issuedAt })).toThrow(/refusing/);
+    // confirmStoreCurrent takes no issue time (it reads Date.now() itself) and alchemyInvocation takes
+    // no clock: a caller that passes either keeps an expired token alive for no longer.
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(9_000_000);
+      const old = await tokenFor({ now: 9_000_000 + 60 * 60 * 1000 });
+      vi.setSystemTime(9_000_000 + STORE_TOKEN_MAX_AGE_MS + 1);
+      expect(() => deployWith(old, { now: 9_000_000 + STORE_TOKEN_MAX_AGE_MS })).toThrow(
+        /refusing/,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

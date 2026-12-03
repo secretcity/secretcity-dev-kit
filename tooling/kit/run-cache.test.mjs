@@ -10,6 +10,9 @@ const scripts = JSON.parse(
 const ACCOUNT_SCRIPTS = [
   "deploy",
   "infra:plan",
+  "infra:apply",
+  "infra:drift",
+  "infra:unlock",
   "infra:deploy",
   "state:check",
   "state:bootstrap",

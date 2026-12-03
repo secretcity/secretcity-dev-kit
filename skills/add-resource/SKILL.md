@@ -5,7 +5,7 @@ description: Adds a D1 table, R2 bucket, KV namespace or Queue to an app by decl
 
 # Add a resource
 
-One Alchemy stack owns the whole app: the kit's part is `alchemy.run.ts` (the Worker, its D1 database, the Access application), and yours is `infra/app.ts` ([`docs/architecture.md`](../../docs/architecture.md)). A resource declared in `infra/app.ts` and returned in `env` is created by the same plan and appears in the Worker's `Env` under the same name, so there is no binding file and no generated type. Rules: BL-201, BL-202, BL-601 to BL-603. This skill produces code and a plan; the person who runs `vp run deploy` applies it.
+One Alchemy stack owns the whole app: the kit's part is `alchemy.run.ts` (the Worker, its D1 database, the Access application), and yours is `infra/app.ts` ([`docs/architecture.md`](../../docs/architecture.md)). A resource declared in `infra/app.ts` and returned in `env` is created by the same plan and appears in the Worker's `Env` under the same name, so there is no binding file and no generated type. Rules: BL-201, BL-202, BL-601 to BL-603. This skill produces code and a plan; the person who runs `vp run infra:apply <code>` applies it.
 
 ## Procedure
 
@@ -31,7 +31,7 @@ One Alchemy stack owns the whole app: the kit's part is `alchemy.run.ts` (the Wo
    - Every table carries the deployment key and every query filters by it, so previews do not see production rows.
 5. Test the code that uses the resource against the in-memory SQLite helper (`packages/app-worker/src/sqlite-d1-test-database.ts`) for D1, or a fake binding for the others. `vp run dev` runs `alchemy dev`, which applies `migrations/` to the local database and emulates the other resources, so you can use it in the running app with no account.
 6. Run `vp run infra:plan` and keep its output. It must list exactly the resources you added. Run `vp run ready`.
-7. Hand the person: the plan output, then `vp run deploy` (it exports the state, then Alchemy creates the resource and applies migrations; see the `deploy` skill). Nothing is pasted back into the repository. Deliver the branch with `ship-change`.
+7. Hand the person: the plan output, then `vp run infra:apply <code>` (it exports the state, then Alchemy creates the resource and applies migrations; see the `deploy` skill). Nothing is pasted back into the repository. Deliver the branch with `ship-change`.
 
 ## Done when
 
@@ -41,7 +41,7 @@ One Alchemy stack owns the whole app: the kit's part is `alchemy.run.ts` (the Wo
 
 ## Never
 
-- Never run `vp run deploy`, `infra:deploy` or an R2 upload.
+- Never run `vp run infra:apply <code>`, `infra:apply` or an R2 upload.
 - Never rename or rewrite an applied migration, or change an existing resource's name, binding or stack id; that is a planned migration.
 - Never create a resource in the dashboard or with `cf` without declaring it in the stack.
 - Never edit `alchemy.run.ts` to add an app resource, and never put an id from another account or a secret in the repository.

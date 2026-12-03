@@ -1,0 +1,311 @@
+// The fixed list of stacks the guarded commands may touch: the app (root, origin/main) and the
+// reference site (apps/reference, origin/release). Nothing in the branch can add one.
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, test } from "vite-plus/test";
+import { runApply } from "./infra-apply.mjs";
+import { checkCheckoutForApply, describeCheckoutForPlan, makeGit } from "./infra-git.mjs";
+import { runPlan } from "./infra-plan.mjs";
+import {
+  STACKS,
+  STACK_KEYS,
+  stackEntry,
+  stackFlagFor,
+  stackNameProblem,
+  takeStackFlag,
+} from "./infra-stacks.mjs";
+import { Usage } from "./infra-guard.mjs";
+import { planCode, planDocument } from "./plan-code.mjs";
+import { stateStoreHash } from "./infra-plan.mjs";
+import {
+  ACCOUNT,
+  COMMIT,
+  CREATE,
+  NOOP,
+  STORE,
+  TOOLS,
+  fakeSignals,
+  makeApplyContext,
+  stackPlan,
+} from "./infra-test-kit.mjs";
+
+const REFERENCE_NAME = "secretcity-dev-kit-reference";
+
+describe("the list", () => {
+  test("holds exactly the app and the reference site, and cannot be changed", () => {
+    expect(STACK_KEYS).toEqual(["app", "reference"]);
+    expect(STACKS.app).toMatchObject({ folder: ".", branch: "main" });
+    expect(STACKS.reference).toMatchObject({
+      folder: "apps/reference",
+      branch: "release",
+      fixedName: REFERENCE_NAME,
+    });
+    expect(Object.isFrozen(STACKS)).toBe(true);
+    expect(Object.isFrozen(STACKS.reference)).toBe(true);
+    expect(() => {
+      "use strict";
+      STACKS.extra = { folder: "apps/other" };
+    }).toThrow();
+  });
+
+  test("--stack takes only a key from the list, once", () => {
+    expect(takeStackFlag([]).stack.key).toBe("app");
+    expect(takeStackFlag(["ABCD", "--stack", "reference"])).toMatchObject({
+      stack: { key: "reference" },
+      rest: ["ABCD"],
+    });
+    for (const bad of [
+      "",
+      "other",
+      "Reference",
+      "reference ",
+      "../x",
+      "apps/reference",
+      "__proto__",
+      "constructor",
+      "toString",
+    ]) {
+      expect(() => stackEntry(bad), bad).toThrow(Usage);
+      expect(() => takeStackFlag(["--stack", bad]), bad).toThrow(Usage);
+    }
+    expect(() => takeStackFlag(["--stack"])).toThrow(Usage);
+    expect(() => takeStackFlag(["--stack", "app", "--stack", "app"])).toThrow(Usage);
+  });
+
+  test("a command line names the stack only when it is not the app", () => {
+    expect(stackFlagFor(STACKS.app)).toBe("");
+    expect(stackFlagFor(STACKS.reference)).toBe(" --stack reference");
+  });
+});
+
+describe("the plan code binds the stack name and its folder", () => {
+  const input = {
+    stack: REFERENCE_NAME,
+    stage: "prod",
+    commit: COMMIT,
+    account: ACCOUNT,
+    stateStore: stateStoreHash(STORE),
+    tools: TOOLS,
+    plan: planDocument(stackPlan([CREATE])),
+  };
+
+  test("the app's codes keep their first design values", () => {
+    expect(planCode({ ...input, stack: "demo-app", plan: planDocument(stackPlan([NOOP])) })).toBe(
+      planCode({ ...input, stack: "demo-app", folder: ".", plan: planDocument(stackPlan([NOOP])) }),
+    );
+  });
+
+  test("another folder, or another stack name, is another code", () => {
+    const here = planCode({ ...input, folder: "apps/reference" });
+    expect(planCode({ ...input, folder: "." })).not.toBe(here);
+    expect(planCode({ ...input, folder: "apps/other" })).not.toBe(here);
+    expect(planCode({ ...input, folder: "apps/reference", stack: "demo-app" })).not.toBe(here);
+  });
+
+  test("a folder that leaves the repository cannot be hashed", () => {
+    for (const folder of ["", "/etc", "../x", "apps/../../x"]) {
+      expect(() => planCode({ ...input, folder }), folder).toThrow();
+    }
+  });
+});
+
+describe("the stack file's own name", () => {
+  test("a file that names another stack is refused", () => {
+    expect(
+      stackNameProblem({ stack: { name: REFERENCE_NAME } }, REFERENCE_NAME, "apps/reference"),
+    ).toBeUndefined();
+    expect(
+      stackNameProblem({ stack: { name: "demo-app" } }, REFERENCE_NAME, "apps/reference"),
+    ).toMatch(/names its stack "demo-app"/);
+    expect(stackNameProblem({}, REFERENCE_NAME, "apps/reference")).toBeUndefined();
+  });
+});
+
+describe("the reference stack through plan and apply", () => {
+  const settings = {
+    stack: REFERENCE_NAME,
+    stackKey: "reference",
+    folder: "apps/reference",
+    branch: "release",
+    stateStore: STORE,
+    repository: "acme/demo-app",
+    pinnedAccount: ACCOUNT,
+    accountId: ACCOUNT,
+    tools: { installed: { ...TOOLS }, catalog: { ...TOOLS } },
+  };
+  const plan = stackPlan([CREATE]);
+  plan.stack.name = REFERENCE_NAME;
+  const code = planCode({
+    stack: REFERENCE_NAME,
+    stage: "prod",
+    folder: "apps/reference",
+    commit: COMMIT,
+    account: ACCOUNT,
+    stateStore: stateStoreHash(STORE),
+    tools: TOOLS,
+    plan: planDocument(plan),
+  });
+  const reference = (extra = {}) => {
+    const done = stackPlan([NOOP]);
+    done.stack.name = REFERENCE_NAME;
+    return makeApplyContext({ plans: [plan, done], ctx: { settings: () => settings, ...extra } });
+  };
+
+  test("an apply names origin/release, passes the branch to the checkout and locks under the stack's own name", async () => {
+    const asked = [];
+    const ctx = reference({
+      checkoutForApply: (remote, branch) => {
+        asked.push(branch);
+        return { commit: COMMIT };
+      },
+    });
+    expect(await runApply([code], ctx)).toBe(0);
+    expect(asked).toEqual(["release"]);
+    expect(ctx.output).toContain(`commit      ${COMMIT}  (origin/release)`);
+    expect(
+      [...ctx.bucket.objects.keys()].some((key) => key.startsWith(`state/${REFERENCE_NAME}/prod/`)),
+    ).toBe(true);
+    expect(ctx.bucket.objects.has(`locks/${REFERENCE_NAME}/prod.json`)).toBe(false);
+  });
+
+  test("the app's code for the same plan is refused by the reference stack", async () => {
+    const appCode = planCode({
+      stack: REFERENCE_NAME,
+      stage: "prod",
+      commit: COMMIT,
+      account: ACCOUNT,
+      stateStore: stateStoreHash(STORE),
+      tools: TOOLS,
+      plan: planDocument(plan),
+    });
+    const ctx = reference();
+    expect(await runApply([appCode], ctx)).toBe(3);
+    expect(ctx.log).not.toContain("apply");
+  });
+
+  test("a stack file that renames its stack is refused before anything is exported", async () => {
+    const renamed = stackPlan([CREATE]);
+    renamed.stack.name = "demo-app";
+    const ctx = makeApplyContext({ plans: [renamed], ctx: { settings: () => settings } });
+    expect(await runApply([code], ctx)).toBe(3);
+    expect(ctx.errors.join("\n")).toMatch(/names its stack "demo-app"/);
+    expect(ctx.log).not.toContain("apply");
+    expect([...ctx.bucket.objects.keys()].filter((key) => key.startsWith("state/"))).toEqual([]);
+  });
+
+  test("the plan prints the stack flag in the apply line and the same code", async () => {
+    const ctx = makeApplyContext({
+      plans: [plan],
+      ctx: {
+        settings: () => settings,
+        checkout: () => ({ commit: COMMIT, label: "origin/release", dirty: [], untracked: [] }),
+      },
+    });
+    const exit = await runPlan([], ctx);
+    expect(exit).toBe(0);
+    expect(ctx.output).toContain(`PLAN CODE: ${code}`);
+    expect(
+      ctx.output.some((line) => line.endsWith(`vp run infra:apply ${code} --stack reference`)),
+    ).toBe(true);
+  });
+});
+
+describe("ALCHEMY_DEV", () => {
+  test("an apply refuses when it is set at all, even empty or false, before anything is read", async () => {
+    for (const value of ["1", "true", "false", "", "0"]) {
+      const ctx = makeApplyContext({ ctx: { env: { PATH: "/usr/bin", ALCHEMY_DEV: value } } });
+      const code = planCode({
+        stack: "demo-app",
+        stage: "prod",
+        commit: COMMIT,
+        account: ACCOUNT,
+        stateStore: stateStoreHash(STORE),
+        tools: TOOLS,
+        plan: planDocument(stackPlan([CREATE])),
+      });
+      await expect(runApply([code], ctx), value).rejects.toThrow(/ALCHEMY_DEV/);
+      expect(ctx.log).toEqual([]);
+      expect(ctx.bucket.calls).toEqual([]);
+    }
+    void fakeSignals;
+  });
+});
+
+describe("the branch the checkout must be at", () => {
+  const roots = [];
+  afterAll(() => roots.forEach((root) => rmSync(root, { recursive: true, force: true })));
+  const env = {
+    PATH: process.env.PATH,
+    HOME: tmpdir(),
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_AUTHOR_NAME: "t",
+    GIT_AUTHOR_EMAIL: "t@example.test",
+    GIT_COMMITTER_NAME: "t",
+    GIT_COMMITTER_EMAIL: "t@example.test",
+  };
+  const sh = (cwd, ...args) => {
+    const result = spawnSync("git", args, { cwd, env, encoding: "utf8" });
+    if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
+    return result.stdout.trim();
+  };
+  /** A remote with main one commit ahead of release, and a clone at the commit of `at`. */
+  const repos = (at) => {
+    const base = mkdtempSync(join(tmpdir(), "infra-stacks-"));
+    roots.push(base);
+    const remote = join(base, "remote.git");
+    const work = join(base, "work");
+    mkdirSync(work);
+    sh(base, "init", "--bare", "-b", "main", remote);
+    sh(work, "init", "-b", "main");
+    writeFileSync(join(work, "a.txt"), "one\n");
+    sh(work, "add", "-A");
+    sh(work, "commit", "-m", "first");
+    sh(work, "remote", "add", "origin", remote);
+    sh(work, "branch", "release");
+    writeFileSync(join(work, "a.txt"), "two\n");
+    sh(work, "commit", "-am", "second");
+    sh(work, "push", "origin", "main", "release");
+    sh(work, "checkout", at);
+    const git = makeGit(work, env);
+    return { git, work, remote };
+  };
+
+  test("the reference stack is applied from origin/release, and main is refused for it", () => {
+    const { git, work, remote } = repos("release");
+    expect(
+      checkCheckoutForApply({ git, root: work, expectedRemote: remote, branch: "release" }).commit,
+    ).toMatch(/^[0-9a-f]{40}$/);
+    expect(() => checkCheckoutForApply({ git, root: work, expectedRemote: remote })).toThrow(
+      /is not origin\/main .*behind origin\/main/,
+    );
+  });
+
+  test("the app is not applied from release, and the reference stack is not applied from main", () => {
+    const { git, work, remote } = repos("main");
+    expect(checkCheckoutForApply({ git, root: work, expectedRemote: remote }).commit).toMatch(
+      /^[0-9a-f]{40}$/,
+    );
+    expect(() =>
+      checkCheckoutForApply({ git, root: work, expectedRemote: remote, branch: "release" }),
+    ).toThrow(/is not origin\/release .*ahead of origin\/release/);
+  });
+
+  test("a branch that does not exist on the remote cannot be confirmed", () => {
+    const { git, work, remote } = repos("main");
+    expect(() =>
+      checkCheckoutForApply({ git, root: work, expectedRemote: remote, branch: "nope" }),
+    ).toThrow(/cannot be confirmed|disagree/);
+  });
+
+  test("the plan labels the checkout by the stack's branch", () => {
+    const { git, work } = repos("release");
+    sh(work, "fetch", "origin");
+    expect(describeCheckoutForPlan({ git, root: work, branch: "release" }).label).toBe(
+      "origin/release",
+    );
+    expect(describeCheckoutForPlan({ git, root: work }).label).toBe("not origin/main");
+  });
+});

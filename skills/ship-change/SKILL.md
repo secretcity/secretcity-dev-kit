@@ -5,7 +5,7 @@ description: Takes a finished change from a branch to a ready pull request with 
 
 # Ship a change
 
-One pathway for every app: branch, pull request (a merge request on GitLab), Preview, verification, review, merge, production by a person's `vp run deploy` ([`docs/delivery.md`](../../docs/delivery.md)). You run the first four. Review and merge are not yours: a person reviews and merges. You never merge, deploy or apply, and never review your own work.
+One pathway for every app: branch, pull request (a merge request on GitLab), Preview, verification, review, merge, production by a person's `vp run infra:apply <code>` ([`docs/delivery.md`](../../docs/delivery.md)). You run the first four. Review and merge are not yours: a person reviews and merges. You never merge, deploy or apply, and never review your own work.
 
 `service.yaml` `forge` says which code host the repository is on. The steps name the GitHub CLI; on `forge: gitlab` use the GitLab CLI in its place:
 
@@ -31,7 +31,7 @@ One pathway for every app: branch, pull request (a merge request on GitLab), Pre
    ## Verification report: link to the comment
    ```
 
-   Put every operator action in the third section as an exact command: Alchemy plan output and `vp run deploy`, remote D1 migrations, secrets, Access changes. You never run them. Agent comments start with a fixed first line: `## Verification report`, `## UI verification`, `## Blocked`, `## Landed`.
+   Put every operator action in the third section as an exact command: Alchemy plan output and `vp run infra:apply <code>`, remote D1 migrations, secrets, Access changes. You never run them. Agent comments start with a fixed first line: `## Verification report`, `## UI verification`, `## Blocked`, `## Landed`.
 
 4. Wait for the Preview. Where the repository deploys Previews, each is the stack's `pr-<n>` stage and its URL is posted on the pull request; `vp run preview:status` prints the Preview check and URL for the current commit. A failed Preview is a failed change: read its log, fix, push again. Where the repository deploys none, prove the change locally with `vp run dev` and `preview-verify` against the local address, and say so.
 5. Load `verify-preview` and run it against each Preview URL. A pull request without a passing report is not ready. When pages changed, a separate visual check (another agent or a person) posts a `## UI verification` comment for the head commit; `Verdict: changes requested`, or no verdict, means the change is not ready.
@@ -49,6 +49,6 @@ One pathway for every app: branch, pull request (a merge request on GitLab), Pre
 
 - Never push to the branch of a merged pull request; check `gh pr view <n> --json state` first and open a new branch and PR instead.
 - Never merge, push to `main`, or approve your own pull request.
-- Never deploy, run `vp run deploy`, remote migrations or secret commands; hand over the command.
+- Never deploy, run `vp run infra:apply <code>`, remote migrations or secret commands; hand over the command.
 - Never report a check you did not run.
 - Never put a secret or an Access service-token value in the pull request, a comment or a screenshot.

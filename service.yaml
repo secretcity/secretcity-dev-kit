@@ -46,6 +46,9 @@ access:
 #   stateStore:
 #     backend: local
 cloudflare:
+  # The production account's 32-character id (it names the account and is not a secret). `infra:plan`
+  # and `infra:apply` refuse unless it equals the account the token reads. Commit it through a pull request.
+  # accountId: ""
   # The Alchemy stack that owns the Worker, its database and the Access application.
   configPath: alchemy.run.ts
   deploymentOwner: alchemy

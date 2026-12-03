@@ -18,6 +18,14 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { Stop } from "./infra-guard.mjs";
+import { makeGit } from "./infra-git.mjs";
+import { deriveS3Credentials, makeBucket } from "./r2-s3.mjs";
+import {
+  confirmRecordMatches,
+  ensureRepositoryRecord,
+  readRepositoryRecord,
+} from "./repository-record.mjs";
 import {
   alchemyInvocation,
   bootstrapPlan,
@@ -70,6 +78,23 @@ export async function main({
   out = console.log,
   err = console.error,
   base = root,
+  // The retained bucket as an S3 client (r2-s3.mjs); a fake in the tests.
+  bucketFor = async (settings, bucketName) =>
+    makeBucket({
+      accountId: settings.accountId,
+      bucket: bucketName,
+      ...(await deriveS3Credentials({
+        token: settings.token,
+        accountId: settings.accountId,
+        fetchImpl,
+      })),
+      fetchImpl,
+    }),
+  // The URL of this clone's origin remote, which is recorded beside the repository name.
+  readOrigin = (folder) => {
+    const result = makeGit(folder)(["remote", "get-url", "origin"]);
+    return result.status === 0 ? result.stdout.trim() : undefined;
+  },
 } = {}) {
   const stop = (message) => {
     err(`\nSTOP: ${message}`);
@@ -120,9 +145,68 @@ export async function main({
     );
   }
 
+  // Which repository this stack belongs to goes in the retained bucket, once, so that `infra:apply`
+  // can learn it from a place the branch under test cannot change (repository-record.mjs).
+  const origin = readOrigin(base);
+  if (!origin) {
+    return stop(
+      "this clone has no origin remote, so the repository this stack belongs to cannot be recorded. Add the remote and run this again.",
+    );
+  }
+  let needsRecord = true;
+  if (before.bucket === "present") {
+    try {
+      const bucket = await bucketFor(settings, before.bucketName);
+      const existing = await readRepositoryRecord({ bucket, stack: settings.stack });
+      if (existing?.problem) return stop(existing.problem);
+      if (existing) {
+        // Throws a Stop, before anything changes, when the record names another repository.
+        confirmRecordMatches({
+          existing,
+          stack: settings.stack,
+          repository: settings.repository,
+          remote: origin,
+        });
+        needsRecord = false;
+      }
+    } catch (error) {
+      return stop(error instanceof Stop ? error.message : unreadable);
+    }
+  }
+  const recordRepository = async () => {
+    try {
+      const bucket = await bucketFor(settings, before.bucketName);
+      const recorded = await ensureRepositoryRecord({
+        bucket,
+        stack: settings.stack,
+        repository: settings.repository,
+        remote: origin,
+      });
+      out(
+        recorded.state === "created"
+          ? `Recorded ${settings.repository} as the repository of ${settings.stack}.`
+          : `The repository of ${settings.stack} is already recorded.`,
+      );
+      return 0;
+    } catch (error) {
+      return stop(
+        error instanceof Stop
+          ? error.message
+          : "the repository record could not be written (a request failed); run this again.",
+      );
+    }
+  };
+
   const steps = bootstrapPlan(before, settings.stateStore);
+  if (needsRecord) {
+    steps.push(
+      `record ${settings.repository} as the repository of ${settings.stack} in the bucket, never to be overwritten. \`vp run infra:apply\` checks the checkout against it`,
+    );
+  }
   if (steps.length === 0) {
-    out("\nThe state store and the export bucket are already in place: nothing to do.");
+    out(
+      "\nThe state store, the export bucket and the repository record are already in place: nothing to do.",
+    );
     return 0;
   }
   out(`\nThis will, in account ...${settings.accountId.slice(-4)}:`);
@@ -190,6 +274,11 @@ export async function main({
     return stop(
       "the account does not read as current after the changes; run `vp run state:check`.",
     );
+  }
+  if (needsRecord) {
+    out("\n== Recording the repository");
+    const recordedStatus = await recordRepository();
+    if (recordedStatus !== 0) return recordedStatus;
   }
   out("\nDONE: the state store and the export bucket are in place.");
   return 0;

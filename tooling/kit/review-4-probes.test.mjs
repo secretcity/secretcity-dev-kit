@@ -4,6 +4,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
+import { makeFakeBucket } from "./fake-bucket.mjs";
 import { main as bootstrapMain } from "./state-bootstrap.mjs";
 import { main as checkMain } from "./state-check.mjs";
 import {
@@ -15,7 +16,7 @@ import {
 
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const TOKEN = "t".repeat(40);
-const SERVICE = "id: demo-app\n";
+const SERVICE = "id: demo-app\nrepository: acme/demo-app\n";
 const env = { CLOUDFLARE_API_TOKEN: TOKEN, CLOUDFLARE_ACCOUNT_ID: ACCOUNT, PATH: "/usr/bin" };
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -78,6 +79,8 @@ async function bootstrap(account, overrides = {}) {
         runs.push(invocation);
         return 0;
       },
+      bucketFor: async () => makeFakeBucket(),
+      readOrigin: () => "https://github.com/acme/demo-app.git",
       out: (line) => out.push(line),
       err: (line) => err.push(line),
       base: "/repo/",
@@ -394,7 +397,7 @@ describe("probe: no account-touching script can replay a cached result", () => {
     expect(config).toMatch(/cache:\s*\{\s*scripts:\s*false/);
     const tasks = config.split(/\btasks:\s*\{/)[1] ?? "";
     expect(tasks).not.toMatch(
-      /state[:-](check|bootstrap|export)|deploy\.mjs|infra:(plan|deploy)|alchemy/,
+      /state[:-](check|bootstrap|export)|deploy\.mjs|infra:(plan|apply|drift|unlock|deploy)|alchemy/,
     );
     const scripts = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts;
     for (const name of [
@@ -402,6 +405,9 @@ describe("probe: no account-touching script can replay a cached result", () => {
       "state:bootstrap",
       "state:export",
       "infra:plan",
+      "infra:apply",
+      "infra:drift",
+      "infra:unlock",
       "infra:deploy",
     ]) {
       expect(scripts[name], name).toBeDefined();

@@ -16,7 +16,7 @@ import { detectFetchHandler } from "./worker-fetch-handler.ts";
 export const ACCESS_TEAM_DOMAIN_PATTERN =
   /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com$/;
 
-const INFRA_SCRIPTS = ["infra:plan", "infra:deploy"];
+const INFRA_SCRIPTS = ["infra:plan", "infra:apply"];
 const REQUIRED_SCRIPTS = ["build", "test", "typecheck", ...INFRA_SCRIPTS];
 
 function recordOf(value: unknown): Record<string, unknown> | undefined {
@@ -241,7 +241,7 @@ const observabilityAndDate: StaticRule = {
 const standardScripts: StaticRule = {
   id: "BL-504",
   title:
-    "Scripts dev (web), build, test, typecheck, infra:plan and infra:deploy exist; deploys are operator actions",
+    "Scripts dev (web), build, test, typecheck, infra:plan and infra:apply exist; deploys are operator actions",
   check(project) {
     const scripts = readPackageScripts(project);
     const wanted = project.kind === "web" ? ["dev", ...REQUIRED_SCRIPTS] : REQUIRED_SCRIPTS;
@@ -271,7 +271,7 @@ const standardScripts: StaticRule = {
     for (const path of ciFiles) {
       const text = project.readFile(path) ?? "";
       const match =
-        /(wrangler\s+deploy|cf\s+(?:previews\s+)?deploy|alchemy\s+deploy|infra:deploy|tofu\s+apply)/.exec(
+        /(wrangler\s+deploy|cf\s+(?:previews\s+)?deploy|alchemy\s+deploy|infra:deploy|infra:apply|infra:unlock|tofu\s+apply)/.exec(
           text,
         );
       if (match) {

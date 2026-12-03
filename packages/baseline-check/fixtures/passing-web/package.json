@@ -4,12 +4,12 @@
   "scripts": {
     "dev": "node tooling/kit/dev.mjs",
     "build": "vp -C apps/web build",
-    "deploy": "vp run infra:deploy",
+    "deploy": "vp run infra:apply",
     "preview:verify": "vp -C apps/web run preview:verify",
     "test": "vp run -r test",
     "typecheck": "vp run worker:typecheck",
-    "infra:plan": "node tooling/kit/deploy.mjs plan --stage prod",
-    "infra:deploy": "node tooling/kit/deploy.mjs deploy --stage prod"
+    "infra:plan": "node tooling/kit/infra.mjs plan",
+    "infra:apply": "node tooling/kit/infra.mjs apply"
   },
   "devDependencies": {
     "alchemy": "catalog:",

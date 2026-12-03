@@ -29,11 +29,14 @@
     "deploy": "vp run infra:deploy",
     "state:check": "node tooling/kit/state-check.mjs",
     "state:bootstrap": "node tooling/kit/state-bootstrap.mjs",
-    "state:export": "node tooling/kit/deploy.mjs state-export",
+    "state:export": "node tooling/kit/infra.mjs state-export",
     "typecheck": "vp run worker:typecheck",
     "worker:typecheck": "vp -C apps/web exec tsc --noEmit -p worker/tsconfig.json && vp -C packages/app-worker exec tsc --noEmit -p tsconfig.json && vp -C packages/baseline-check exec tsc --noEmit -p tsconfig.json && vp -C packages/create-app exec tsc --noEmit -p tsconfig.json",
-    "infra:plan": "vp run catalog:validate && node tooling/kit/deploy.mjs plan --stage prod",
-    "infra:deploy": "vp run catalog:validate && node tooling/kit/deploy.mjs deploy --stage prod",
+    "infra:plan": "vp run catalog:validate && node tooling/kit/infra.mjs plan",
+    "infra:apply": "node tooling/kit/infra.mjs apply",
+    "infra:drift": "vp run catalog:validate && node tooling/kit/infra.mjs drift",
+    "infra:unlock": "node tooling/kit/infra.mjs unlock",
+    "infra:deploy": "node tooling/kit/deploy.mjs deploy",
     "prepare": "vp config"
   },
   "devDependencies": {

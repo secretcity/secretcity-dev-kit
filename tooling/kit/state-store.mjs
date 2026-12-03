@@ -330,16 +330,23 @@ export function storeNameOf(stateStore) {
 
 /**
  * Runs the read-only check and, only when the store is present and current, returns the token
- * `alchemyInvocation` needs for every `--yes` (the deploy kind adds one) and for `dev`. A store that
- * is missing, outdated or cannot be told throws, so a token exists only in a process whose own
- * check just said `current`. The token is bound to the account id, the store's name and the stage
- * it was checked for, and `alchemyInvocation` refuses it for any other, or after
- * {@link STORE_TOKEN_MAX_AGE_MS}. `checkOptions` are those of {@link checkStateStore}, plus an
- * optional `stage` (default `prod`) and `now` (for tests).
+ * `alchemyInvocation` needs for every `--yes` (the deploy kind adds one), and the guarded apply's engine
+ * needs to apply (`assertStoreChecked`). A store that is missing, outdated or cannot be told throws, so a
+ * token exists only in a process whose own check just said `current`. The token is bound to the account id,
+ * the store's name and the stage it was checked for, and is refused for any other, or after
+ * {@link STORE_TOKEN_MAX_AGE_MS}. `checkOptions` are those of {@link checkStateStore}, plus an optional
+ * `stage` (default `prod`). The issue time is `Date.now()` taken here: there is no option a caller can set
+ * to make a token look newer, so an expired one cannot be kept alive.
  */
-export async function confirmStoreCurrent({ stage = STAGE, now = Date.now(), ...checkOptions }) {
+export async function confirmStoreCurrent({
+  stage = STAGE,
+  reader,
+  accountId,
+  stateStore,
+  expectedVersion,
+}) {
   if (!STAGE_PATTERN.test(stage)) throw new Error(`not a stage the kit deploys: ${stage}`);
-  const result = await checkStateStore(checkOptions);
+  const result = await checkStateStore({ reader, accountId, stateStore, expectedVersion });
   if (result.store !== "current") {
     throw new Error(
       `the state store is ${result.store}${result.reason ? ` (${result.reason})` : ""}; only \`vp run state:bootstrap\` changes that.`,
@@ -347,12 +354,24 @@ export async function confirmStoreCurrent({ stage = STAGE, now = Date.now(), ...
   }
   const token = Object.freeze({});
   issuedTokens.set(token, {
-    accountId: checkOptions.accountId,
-    storeName: storeNameOf(checkOptions.stateStore),
+    accountId,
+    storeName: storeNameOf(stateStore),
     stage,
-    issuedAt: now,
+    issuedAt: Date.now(),
   });
   return token;
+}
+
+/**
+ * Throws unless `token` came from {@link confirmStoreCurrent} for exactly this account, store and stage,
+ * less than ten minutes ago by the real clock. The guarded apply's engine calls it before it applies.
+ */
+export function assertStoreChecked(token, { env, stateStore, stage = STAGE }) {
+  requireToken(
+    token,
+    { env, stateStore, stage, now: Date.now() },
+    "an apply needs a fresh store check",
+  );
 }
 
 /** The stages the kit deploys: `prod`, and `pr-<n>` for a pull request's Preview. */
@@ -532,5 +551,7 @@ export function loadStateSettings({ root, env, readText }) {
     accountId: credentials.values.CLOUDFLARE_ACCOUNT_ID,
     stateStore: manifest?.stateStore,
     stack: manifest?.id,
+    repository: manifest?.repository,
+    pinnedAccount: manifest?.pinnedAccount,
   };
 }

@@ -241,7 +241,7 @@ const deliveryScripts: StaticRule = {
       ["build", /\bvite\s+build\b|\bbuild\b/, "the Vite build"],
       [
         "deploy",
-        /\balchemy\s+deploy\b|\binfra:deploy\b|\bdeploy\.mjs\b/,
+        /\balchemy\s+deploy\b|\binfra:(?:deploy|apply)\b|\bdeploy\.mjs\b|\binfra\.mjs\b/,
         "alchemy deploy (tooling/kit/deploy.mjs)",
       ],
       ...(project.kind === "web"
