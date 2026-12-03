@@ -1,0 +1,4 @@
+/* Restyling Kumo through its internal class name. */
+.kumo-button {
+  border-radius: 9999px;
+}

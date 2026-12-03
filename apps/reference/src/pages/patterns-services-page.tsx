@@ -209,7 +209,7 @@ export function PatternsServicesPage() {
             <span className="sr-only">Filter services</span>
             <MagnifyingGlass aria-hidden={true} size={16} />
             <input
-              className="small w-56 max-w-full"
+              className="small w-56 max-w-full placeholder:text-ink-muted"
               onChange={(event) => setFilter(event.target.value)}
               placeholder="Filter by name or region"
               type="search"

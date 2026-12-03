@@ -18,6 +18,7 @@ import {
   siteSectionHref,
   subnavFor,
 } from "../lib/navigation.ts";
+import { PatternGuidance } from "../patterns/pattern-guidance.tsx";
 import { NOT_FOUND_PAGE, type PageMeta } from "../lib/page-meta.ts";
 import { AppLinkButton, renderRouterLink } from "../lib/router-link.tsx";
 
@@ -134,6 +135,7 @@ function Layout() {
         renderLink={renderRouterLink}
       >
         <Outlet />
+        {page.pattern ? <PatternGuidance id={page.pattern} /> : null}
         <DataTipLayer />
       </SiteFrame>
     );
@@ -166,6 +168,7 @@ function Layout() {
       <div className="flex flex-col gap-8">
         <p className="body max-w-measure text-ink-muted">{page.description}</p>
         <Outlet />
+        {page.pattern ? <PatternGuidance id={page.pattern} /> : null}
       </div>
       <DataTipLayer />
     </AppFrame>

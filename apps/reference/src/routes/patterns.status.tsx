@@ -7,6 +7,7 @@ export const Route = createFileRoute("/patterns/status")({
       title: "Status",
       description:
         "Line status: one row per thing, its state in a badge, its history in a strip; hourly states, activity, a timeline and a lifecycle.",
+      pattern: "status",
     },
   },
   component: PatternsStatusPage,
