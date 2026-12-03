@@ -33,9 +33,10 @@ access:
   memberGroups: []
   # Optional: the name of an existing login method on the account (Zero Trust, Settings,
   # Authentication, Login methods), such as your company's identity provider. Empty: sign-in by a
-  # one-time PIN emailed to a listed address; `vp run infra:apply <code>` finds that method or offers to turn
-  # it on. Set: the Access application allows only the named method, which the deploy looks up and
-  # never creates or changes.
+  # one-time PIN emailed to a listed address; `vp run infra:plan` looks for that method and, when it is
+  # not turned on, stops and tells the person to turn on One-time PIN in the dashboard; it never
+  # offers to turn it on. Set: the Access application allows only the named method, which the plan
+  # looks up and never creates or changes.
   loginMethod: ""
 # Optional: where Alchemy keeps this app's state (docs/state.md). Leave it out to use the account's
 # shared store, the Worker `alchemy-state-store` on workers.dev. `workerName` and `domain` give the

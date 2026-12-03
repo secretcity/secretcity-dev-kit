@@ -6,12 +6,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
 import { evaluateStack } from "../../packages/baseline-check/src/worker-config.ts";
+import { stackTestRoot } from "./stack-test-root.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const appFile = readFileSync(join(root, "tooling/kit/fixtures/infra-app.ts.txt"), "utf8");
 
 function evaluateWithApp(header, body, wholeDefaultExport) {
-  const folder = mkdtempSync(join(root, ".stack-secret-"));
+  const folder = mkdtempSync(join(stackTestRoot(root), "stack-secret-"));
   try {
     mkdirSync(join(folder, "infra"));
     writeFileSync(join(folder, "infra/context.ts"), readFileSync(join(root, "infra/context.ts")));

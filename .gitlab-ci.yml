@@ -1,5 +1,5 @@
 # Verification only, the GitLab twin of .github/workflows/ci.yml. The Alchemy stack owns the
-# Worker, and a person plans and applies it with the guarded production commands (docs/delivery.md); this pipeline holds no Cloudflare
+# Worker, and a person plans it with `vp run infra:plan` and applies it with `vp run infra:apply <code>`; this pipeline holds no Cloudflare
 # credentials and never deploys. A copy keeps the file for its own code host only (copier.yml `forge`).
 
 # Main, and merge requests into any branch (so a stacked merge request is verified too); a merge

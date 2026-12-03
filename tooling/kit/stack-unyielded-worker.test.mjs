@@ -8,12 +8,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { evaluateStack } from "../../packages/baseline-check/src/worker-config.ts";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { stackTestRoot } from "./stack-test-root.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const appFile = readFileSync(join(root, "tooling/kit/fixtures/infra-app.ts.txt"), "utf8");
 
 function evaluateWithApp(body) {
-  const folder = mkdtempSync(join(root, ".stack-unyielded-"));
+  const folder = mkdtempSync(join(stackTestRoot(root), "stack-unyielded-"));
   try {
     mkdirSync(join(folder, "infra"));
     writeFileSync(join(folder, "infra/context.ts"), readFileSync(join(root, "infra/context.ts")));

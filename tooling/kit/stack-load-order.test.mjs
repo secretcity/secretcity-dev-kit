@@ -6,6 +6,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
+import { stackTestRoot } from "./stack-test-root.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const REGISTER = new URL(
@@ -16,7 +17,7 @@ const CHILD = fileURLToPath(new URL("./stack-state-and-dev/evaluate-stack.mjs", 
 const appFile = readFileSync(join(root, "tooling/kit/fixtures/infra-app.ts.txt"), "utf8");
 
 function evaluateWith(appSource, stage, env = {}, extraFiles = {}) {
-  const folder = mkdtempSync(join(root, ".stack-load-"));
+  const folder = mkdtempSync(join(stackTestRoot(root), "stack-load-"));
   try {
     mkdirSync(join(folder, "infra"));
     writeFileSync(join(folder, "infra/context.ts"), readFileSync(join(root, "infra/context.ts")));

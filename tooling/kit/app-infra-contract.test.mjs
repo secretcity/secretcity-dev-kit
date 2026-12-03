@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
 import { fixtureDrift } from "./sync-create-app-template.mjs";
 import { runBaselineCheck } from "../../packages/baseline-check/src/run-baseline-check.ts";
+import { stackTestRoot } from "./stack-test-root.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -38,7 +39,7 @@ describe("the context contract is the kit's", () => {
   });
 
   test("a new optional context field type-checks against an app's edited infra/app.ts", () => {
-    const folder = mkdtempSync(join(root, ".stack-contract-"));
+    const folder = mkdtempSync(join(stackTestRoot(root), "stack-contract-"));
     try {
       copyFileSync(join(root, "tooling/kit/fixtures/infra-app.ts.txt"), join(folder, "app.ts"));
       // An app that has edited its file: it reads the context and binds a secret.

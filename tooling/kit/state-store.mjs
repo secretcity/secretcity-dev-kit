@@ -17,6 +17,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { escapeForDisplay } from "./infra-guard.mjs";
 import {
   STAGE,
   STATE_STORE_WORKER,
@@ -457,7 +458,7 @@ export function baselineCheckVariables(env) {
  * the commands refuse so that nothing is planned or deployed in a shell that looks like one.
  */
 export function baselineCheckRefusal(env) {
-  const names = baselineCheckVariables(env);
+  const names = baselineCheckVariables(env).map(escapeForDisplay);
   if (names.length === 0) return "";
   const one = names.length === 1;
   return `${names.join(", ")} ${one ? "is" : "are"} set in this shell. ${one ? "It belongs" : "They belong"} to the baseline checker, never to a plan or deploy, and could make this run bind a placeholder instead of your secrets. Unset ${one ? "it" : "them"} (in fish: set -e ${names.join("; set -e ")}) and run this again.`;

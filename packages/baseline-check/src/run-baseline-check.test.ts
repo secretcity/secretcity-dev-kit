@@ -832,6 +832,29 @@ describe("Worker conventions (BL-501 to BL-505)", () => {
     expect(messages).toEqual(['A workflow runs "infra:deploy".']);
   });
 
+  test("BL-504 ignores a comment that names the guarded commands", () => {
+    const project = freshFixture();
+    project.writeFile(
+      ".github/workflows/ci.yml",
+      "# A person plans it with `vp run infra:plan` and applies it with `vp run infra:apply <code>`;\njobs:\n  ready:\n    steps:\n      - run: vp run ready\n",
+    );
+    const messages = check(project)
+      .findings.filter((f) => f.ruleId === "BL-504")
+      .map((f) => f.message);
+    expect(messages).toEqual([]);
+  });
+
+  test("BL-504 still fails a run step after such a comment, on the right line", () => {
+    const project = freshFixture();
+    project.writeFile(
+      ".github/workflows/ci.yml",
+      "# A person applies it with `vp run infra:apply <code>`;\njobs:\n  ready:\n    steps:\n      - run: vp run infra:apply ABCD-1234-EFGH\n",
+    );
+    const found = check(project).findings.filter((f) => f.ruleId === "BL-504");
+    expect(found.map((f) => f.message)).toEqual(['A workflow runs "infra:apply".']);
+    expect(found[0]?.line).toBe(5);
+  });
+
   test("BL-505 requires a same-origin CSP", () => {
     const project = freshFixture();
     project.replaceInFile(

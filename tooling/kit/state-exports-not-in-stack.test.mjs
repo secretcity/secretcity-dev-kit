@@ -15,12 +15,13 @@ import { afterAll, describe, expect, test } from "vite-plus/test";
 import { evaluateStack } from "../../packages/baseline-check/src/worker-config.ts";
 import { STATE_STORE_WORKER } from "./deploy-steps.mjs";
 import { exportBucketName } from "./state-store.mjs";
+import { stackTestRoot } from "./stack-test-root.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
 // The kit's stack with the kit's shipped default infra/app.ts, never the app's own (an app adds
 // resources there, and this test is about what the kit's stack builds).
-const folder = mkdtempSync(join(root, ".stack-exports-"));
+const folder = mkdtempSync(join(stackTestRoot(root), "stack-exports-"));
 mkdirSync(join(folder, "infra"));
 copyFileSync(join(root, "alchemy.run.ts"), join(folder, "alchemy.run.ts"));
 copyFileSync(join(root, "service.yaml"), join(folder, "service.yaml"));

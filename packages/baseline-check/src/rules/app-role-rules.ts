@@ -175,7 +175,7 @@ const rolesFromAppRolePolicy: StaticRule = {
             "warn",
             config.path,
             "APP_ROLES names no admin address or group: nobody can administer the app yet.",
-            "Add your address to service.yaml access.adminEmails (a person applies it with vp run infra:apply <code>, after vp run infra:plan).",
+            "Add your address to service.yaml access.adminEmails and merge it into main through a pull request; then a person runs vp run infra:plan and vp run infra:apply <code>.",
             lineOfMatch(text, /APP_ROLES/),
           ),
         );

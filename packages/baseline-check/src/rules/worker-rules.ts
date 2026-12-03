@@ -273,7 +273,10 @@ const standardScripts: StaticRule = {
       project.relativePath(`${project.configRoot}/.gitlab-ci.yml`),
     ];
     for (const path of ciFiles) {
-      const text = project.readFile(path) ?? "";
+      const raw = project.readFile(path) ?? "";
+      // A comment (a line whose first non-blank character is #) is not a step: blank it, keeping
+      // every offset, so the finding's line number is still right.
+      const text = raw.replace(/^[ \t]*#.*$/gm, (comment) => " ".repeat(comment.length));
       const match =
         /(wrangler\s+deploy|cf\s+(?:previews\s+)?deploy|alchemy\s+deploy|infra:deploy|infra:apply|infra:unlock|tofu\s+apply)/.exec(
           text,

@@ -28,6 +28,7 @@ import {
   EXIT,
   Stop,
   Usage,
+  escapeForDisplay,
   namesProblem,
   readCatalogToolVersions,
   readInstalledToolVersions,
@@ -593,15 +594,31 @@ export async function main({
     });
     return await COMMANDS[command](rest, ctx);
   } catch (error) {
+    // Nothing in here may throw or reject: a hostile error (a throwing `name` getter, a revoked
+    // Proxy) still ends as a STOP line and exit 3.
     const report = ctx?.err ?? ((line) => console.error(line));
-    if (error instanceof Usage || error instanceof Stop) {
-      report(`STOP: ${error.message}`);
-      return error.exit;
+    const safely = (fn, otherwise) => {
+      try {
+        return fn();
+      } catch {
+        return otherwise;
+      }
+    };
+    const known = safely(() => error instanceof Usage || error instanceof Stop, false);
+    const exit = known ? safely(() => error.exit, EXIT.stopped) : EXIT.stopped;
+    try {
+      if (known) report(`STOP: ${error.message}`);
+      else
+        report(
+          `STOP: an unexpected error stopped this before anything was applied: ${safely(() => (error instanceof Error ? escapeForDisplay(`${error.name}: ${error.message}`) : "an error"), "an error")}`,
+        );
+    } catch {
+      safely(
+        () => console.error("STOP: an error stopped this before anything was applied"),
+        undefined,
+      );
     }
-    report(
-      `STOP: an unexpected error stopped this before anything was applied: ${error instanceof Error ? error.name : "error"}${error instanceof Error ? `: ${error.message}` : ""}`,
-    );
-    return EXIT.stopped;
+    return exit;
   }
 }
 

@@ -24,6 +24,7 @@ import { describe, expect, test, vi } from "vite-plus/test";
 vi.setConfig({ testTimeout: 60_000 });
 import { localDevInvocation } from "./local-dev.mjs";
 import { alchemyInvocation, confirmStoreCurrent } from "./state-store.mjs";
+import { stackTestRoot } from "./stack-test-root.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const REGISTER = new URL(
@@ -41,7 +42,7 @@ const STACK_ENV = {
  * repository, so its imports resolve, with optional edits. Returns the stack file and a cleanup.
  */
 function stackCopy({ appFile, serviceYaml } = {}) {
-  const folder = mkdtempSync(join(root, ".stack-copy-"));
+  const folder = mkdtempSync(join(stackTestRoot(root), "stack-copy-"));
   mkdirSync(join(folder, "infra"));
   writeFileSync(join(folder, "infra/context.ts"), readFileSync(join(root, "infra/context.ts")));
   copyFileSync(join(root, "alchemy.run.ts"), join(folder, "alchemy.run.ts"));
