@@ -2,13 +2,18 @@
 // into a shell", "Triggers, forks"). Each rule is tested against the real file (no problem) and
 // against planted bad copies (the rule fires).
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "vite-plus/test";
 import { parse } from "yaml";
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
-const WORKFLOW = read(".github/workflows/pr-preview.yml");
-const GITLAB = read(".gitlab-ci.yml");
+// A copy made from the kit keeps one code host's CI file only (copier.yml `forge`), so each half of
+// this file runs only where its file is.
+const has = (path) => existsSync(new URL(`../../${path}`, import.meta.url));
+const hasWorkflow = has(".github/workflows/pr-preview.yml");
+const hasGitlab = has(".gitlab-ci.yml");
+const WORKFLOW = hasWorkflow ? read(".github/workflows/pr-preview.yml") : "";
+const GITLAB = hasGitlab ? read(".gitlab-ci.yml") : "";
 
 const FORBIDDEN_EXPRESSIONS = [
   "github.event.pull_request.title",
@@ -98,7 +103,7 @@ export function workflowProblems(text) {
   return problems;
 }
 
-describe("the Preview workflow", () => {
+describe.skipIf(!hasWorkflow)("the Preview workflow", () => {
   it("keeps every rule", () => assert.deepEqual(workflowProblems(WORKFLOW), []));
 
   describe("triggers", () => {
@@ -348,15 +353,15 @@ describe("docs list the token", () => {
     assert.match(docs, /Account API token/);
     assert.match(docs, /PREVIEW_CLOUDFLARE_API_TOKEN/);
   });
-  it("lists every variable and secret the workflow reads", () => {
+  it.skipIf(!hasWorkflow)("lists every variable and secret the workflow reads", () => {
     const names = new Set([...WORKFLOW.matchAll(/(?:secrets|vars)\.([A-Z_]+)/g)].map((m) => m[1]));
     names.delete("KIT_PREVIEW_FIXTURE");
     for (const name of names) assert.ok(docs.includes(name), `${name} is in docs/previews.md`);
   });
 });
 
-describe("the GitLab twin", () => {
-  const jobs = parse(GITLAB);
+describe.skipIf(!hasGitlab)("the GitLab twin", () => {
+  const jobs = parse(GITLAB) ?? {};
   it("pins the job image by digest on both Preview jobs", () => {
     for (const name of ["preview:deploy", "preview:teardown"]) {
       assert.match(jobs[name].image, /@sha256:[0-9a-f]{64}$/, name);

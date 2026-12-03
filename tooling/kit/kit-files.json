@@ -596,7 +596,7 @@
     "tooling/kit/pr-preview-plan.mjs": {"sha256":"ba382de4eb31be83dc50117578e2be2e89672f51b242cb000b1f45e5df40d1a3"},
     "tooling/kit/pr-preview-plan.test.mjs": {"sha256":"b6b661f04bd9f6409e62b441d667b41b086629c5ab6ba89986202dd5f2ef685e"},
     "tooling/kit/pr-preview-spawn.test.mjs": {"sha256":"7544998a679de47c8aed403cfb9352fc2f9b62f0c5cb44a9f1f2fcdd91110167"},
-    "tooling/kit/pr-preview-workflow.test.mjs": {"sha256":"0f93f13b45bd11f31c6aae80c09344a914101ec5470cfeecee61728489affdb7"},
+    "tooling/kit/pr-preview-workflow.test.mjs": {"sha256":"e3723f7f3a77289211b9b15ddaae3bb00a89d97b2a62f4d25938927340ddc588"},
     "tooling/kit/pr-preview.mjs": {"sha256":"783b5004e74d29f385f222d00a0b0543ed098828d50def07ac65ccdf444dd01e"},
     "tooling/kit/pr-preview.test.mjs": {"sha256":"7fd4af1d399e7d9cdbda4b718676a6187e9f7fd4abffd9ee6f8747ea8ae3e030"},
     "tooling/kit/preview-stage.d.mts": {"sha256":"176ab53536f14de4563b19d85be33ee50fa81aebaa214491a1faf3b590467fa8"},
