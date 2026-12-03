@@ -1015,7 +1015,7 @@ export function tagFor({ answers, kit }) {
   if (fromAnswers && /^v\d+\.\d+\.\d+$/.test(fromAnswers)) return { value: fromAnswers };
   if (fromAnswers) {
     try {
-      git(kit, ["rev-parse", "--verify", "--quiet", `refs/tags/${fromAnswers}`]);
+      git(kit, ["show-ref", "--verify", "--quiet", `refs/tags/${fromAnswers}`]);
       return { value: fromAnswers };
     } catch {
       // not a tag: fall through to the release the clone's snapshot names
@@ -1025,8 +1025,11 @@ export function tagFor({ answers, kit }) {
   const value = snapshotVersion ? `v${snapshotVersion}` : undefined;
   if (!value) return { value: undefined };
   try {
-    git(kit, ["rev-parse", "--verify", "--quiet", `refs/tags/${value}`]);
-    return { value };
+    git(kit, ["show-ref", "--verify", "--quiet", `refs/tags/${value}`]);
+    return {
+      value,
+      note: `You updated to ${answers.commit ?? "a commit"}, which is not a release tag, so kit.tag names the release the kit's snapshot says it is (${value}). Update to a release tag when you can.`,
+    };
   } catch {
     let commit = "an unknown commit";
     try {
