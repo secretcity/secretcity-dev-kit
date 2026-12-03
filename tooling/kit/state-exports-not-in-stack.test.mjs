@@ -3,6 +3,10 @@
 // runs the real program of alchemy.run.ts (the same Effect Alchemy runs) with the Cloudflare resource
 // constructors replaced by recorders, and asserts the bucket is not among the resources it declares.
 // No account, no network: the recorders return plain objects.
+//
+// Limit: this reads the stack as declared, not Alchemy's own plan or destroy graph. A destroy
+// removes only what the state records and the state records only what the stack declares, so the
+// proxy is sound, but it would not see a bucket a stack takes over later with `--adopt`.
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";

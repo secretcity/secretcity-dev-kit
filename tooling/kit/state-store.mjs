@@ -98,12 +98,15 @@ export function makeReader({
   token,
   fetchImpl = fetch,
   base = "https://api.cloudflare.com/client/v4",
+  timeoutMs = 30_000,
 }) {
   return {
     async get(path) {
+      // A request that hangs ends in a TimeoutError, which the callers read as "cannot tell".
       const response = await fetchImpl(`${base}${path}`, {
         method: "GET",
         headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(timeoutMs),
       });
       const body = await response.json().catch(() => ({}));
       return { status: response.status, ok: response.ok && body.success !== false, body };
@@ -164,11 +167,23 @@ async function observeDomain({ reader, accountId, workerName, domain }) {
 
 /** Is the export bucket there? `present`, `missing` or `unknown`. */
 async function observeBucket({ reader, accountId, bucketName }) {
-  const response = await reader.get(`/accounts/${accountId}/r2/buckets/${bucketName}`);
-  if (response.ok) return "present";
-  const codes = errorCodes(response.body);
-  if (response.status === 404 && (codes.length === 0 || codes.includes(10006))) return "missing";
-  return "unknown";
+  const path = `/accounts/${accountId}/r2/buckets/${bucketName}`;
+  const response = await reader.get(path);
+  if (!response.ok) {
+    const codes = errorCodes(response.body);
+    if (response.status === 404 && (codes.length === 0 || codes.includes(10006))) return "missing";
+    return "unknown";
+  }
+  // The bucket holds decrypted state, so it must stay private: no r2.dev address and no custom
+  // domain (docs/state.md). Both are read with the same kind of GET. An answer that does not have
+  // the expected shape is "unknown", never "private".
+  const managed = await reader.get(`${path}/domains/managed`);
+  const custom = await reader.get(`${path}/domains/custom`);
+  if (!managed.ok || !custom.ok) return "unknown";
+  const enabled = managed.body?.result?.enabled;
+  const domains = custom.body?.result?.domains;
+  if (typeof enabled !== "boolean" || !Array.isArray(domains)) return "unknown";
+  return enabled || domains.length > 0 ? "public" : "present";
 }
 
 /**
@@ -252,7 +267,7 @@ export async function checkStateStore({ reader, accountId, stateStore, expectedV
 export function checkExitCode(result) {
   if (result.store !== "current") return CHECK_EXIT[result.store] ?? CHECK_EXIT.unknown;
   if (result.bucket === "missing") return CHECK_EXIT.outdated;
-  if (result.bucket === "unknown") return CHECK_EXIT.unknown;
+  if (result.bucket === "unknown" || result.bucket === "public") return CHECK_EXIT.unknown;
   return CHECK_EXIT.current;
 }
 
@@ -262,6 +277,11 @@ export function checkReport(result) {
     `state-store: ${result.store} (${result.workerName}${result.reason ? `: ${result.reason}` : ""})`,
     `export-bucket: ${result.bucket} (${result.bucketName})`,
   ];
+  if (result.bucket === "public") {
+    lines.push(
+      `STOP: the export bucket ${result.bucketName} is reachable from the internet (an r2.dev address or a custom domain is on). It holds decrypted state: turn public access off in the dashboard (R2, the bucket, Settings) before any export.`,
+    );
+  }
   if (result.store === "current" && result.bucket === "missing") {
     lines.push(
       "The store is current but the export bucket is missing: `vp run state:bootstrap` creates it.",
@@ -297,6 +317,53 @@ export function bootstrapPlan(result, stateStore) {
   return steps;
 }
 
+/** Issued by {@link confirmStoreCurrent}; `alchemyInvocation` accepts no other. */
+const issuedTokens = new WeakSet();
+
+/**
+ * Runs the read-only check and, only when the store is present and current, returns the token
+ * `alchemyInvocation` needs before it passes `--yes` or `-y` through in a caller's `args`. A store
+ * that is missing, outdated or cannot be told throws, so the token exists only in a process whose
+ * own check just said `current`. `checkOptions` are those of {@link checkStateStore}.
+ */
+export async function confirmStoreCurrent(checkOptions) {
+  const result = await checkStateStore(checkOptions);
+  if (result.store !== "current") {
+    throw new Error(
+      `the state store is ${result.store}${result.reason ? ` (${result.reason})` : ""}; only \`vp run state:bootstrap\` changes that.`,
+    );
+  }
+  const token = Object.freeze({ checkedCurrent: true });
+  issuedTokens.add(token);
+  return token;
+}
+
+// Options that change what Alchemy reads or where it acts. `--env-file` is read before the process
+// environment, so a file with CI=false undoes the CI=true set here (alchemy/src/Util/ConfigProvider.ts:
+// 142-144, used at Alchemist/Operations.ts:50-59); `--profile`, `--config`/`-c` point Alchemy at other
+// credentials or another entrypoint, and so another store than the one the check read; `--adopt`
+// takes over existing resources. They are refused for every kind. `--yes`/`-y` sets
+// `updateStateStore`, so it is refused unless the caller holds a token from confirmStoreCurrent.
+const REFUSED_OPTIONS = ["--env-file", "--profile", "--config", "--adopt"];
+const YES_OPTIONS = ["--yes", "-y"];
+
+function refuseRiskyArguments(args, storeChecked) {
+  for (const arg of args) {
+    const text = String(arg);
+    const name = text.split("=")[0];
+    if (REFUSED_OPTIONS.includes(name) || name === "-c") {
+      throw new Error(
+        `refusing the Alchemy option ${name}: it can change which credentials, entrypoint, environment file or resources Alchemy uses, and so undo the store guard.`,
+      );
+    }
+    if (YES_OPTIONS.includes(name) && !issuedTokens.has(storeChecked ?? {})) {
+      throw new Error(
+        `refusing ${name}: it lets Alchemy create or upgrade the state store. Pass the \`storeChecked\` token that confirmStoreCurrent returns after \`state:check\` reads the store current in this process.`,
+      );
+    }
+  }
+}
+
 /**
  * The one place the kit builds an Alchemy command line. `kind` is one of:
  *
@@ -311,7 +378,8 @@ export function bootstrapPlan(result, stateStore) {
  *
  * Returns `{ command, args, env }` for `spawnSync`. The base environment is never mutated.
  */
-export function alchemyInvocation(kind, { env = {}, args = [], storeState } = {}) {
+export function alchemyInvocation(kind, { env = {}, args = [], storeState, storeChecked } = {}) {
+  refuseRiskyArguments(args, storeChecked);
   const base = { ...env };
   const alchemy = (...rest) => ["exec", "alchemy", ...rest];
   switch (kind) {

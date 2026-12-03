@@ -26,14 +26,21 @@ const storeAt = (version) =>
     success: true,
     result: { bindings: [{ name: STATE_STORE_VERSION_BINDING, text: String(version) }] },
   });
-const bucketPresent = () => json(200, { success: true, result: {} });
+// A private bucket answers the bucket read and both public-access reads (r2.dev and custom
+// domains) in the shape Cloudflare gives them.
+const bucketPresent = (url = "") =>
+  url.includes("/domains/managed")
+    ? json(200, { success: true, result: { enabled: false } })
+    : url.includes("/domains/custom")
+      ? json(200, { success: true, result: { domains: [] } })
+      : json(200, { success: true, result: {} });
 
 function api({ worker, bucket }) {
   const requests = [];
   const fetchImpl = async (url, init = {}) => {
     requests.push({ url: String(url), method: init.method ?? "GET", init });
     if (String(url).includes("/workers/scripts/")) return worker();
-    if (String(url).includes("/r2/buckets")) return bucket();
+    if (String(url).includes("/r2/buckets")) return bucket(String(url));
     throw new Error(`unexpected request: ${url}`);
   };
   return { requests, fetchImpl };
@@ -241,7 +248,7 @@ describe("probe: state:bootstrap is a person's step", () => {
     const account = api({
       worker: () =>
         state === "missing" ? json(404, { success: false, errors: [{ code: 10007 }] }) : storeAt(8),
-      bucket: () => bucketPresent(),
+      bucket: (url) => bucketPresent(url),
     });
     const runs = [];
     const { code } = await bootstrap(account, {
