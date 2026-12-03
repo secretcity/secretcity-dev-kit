@@ -1,17 +1,34 @@
 // infra/app.ts is the app's; the contract type it receives is the kit's (infra/context.ts). A later
 // kit release that adds a context field must not break an app's edited infra/app.ts.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
+import { fixtureDrift } from "./sync-create-app-template.mjs";
 import { runBaselineCheck } from "../../packages/baseline-check/src/run-baseline-check.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
+describe("the shipped default of infra/app.ts", () => {
+  test("the fixture the kit tests use is identical to infra/app.ts (in the kit; an app owns its file)", () => {
+    expect(
+      fixtureDrift(),
+      "Run `vp run create-app:sync-template`: it copies infra/app.ts to the fixture.",
+    ).toEqual([]);
+  });
+});
+
 describe("the context contract is the kit's", () => {
   test("infra/app.ts imports the type and declares neither it nor the kit's binding names", () => {
-    const app = readFileSync(join(root, "infra/app.ts"), "utf8");
+    const app = readFileSync(join(root, "tooling/kit/fixtures/infra-app.ts.txt"), "utf8");
     expect(app).toContain('import type { AppInfraContext } from "./context.ts"');
     expect(app).not.toMatch(/^export interface AppInfraContext/m);
     expect(app).not.toMatch(/^(?:export )?const KIT_BINDINGS/m);
@@ -23,7 +40,7 @@ describe("the context contract is the kit's", () => {
   test("a new optional context field type-checks against an app's edited infra/app.ts", () => {
     const folder = mkdtempSync(join(root, ".stack-contract-"));
     try {
-      copyFileSync(join(root, "infra/app.ts"), join(folder, "app.ts"));
+      copyFileSync(join(root, "tooling/kit/fixtures/infra-app.ts.txt"), join(folder, "app.ts"));
       // An app that has edited its file: it reads the context and binds a secret.
       writeFileSync(
         join(folder, "app.ts"),
@@ -114,10 +131,11 @@ describe("the sign-in warnings point at the real bindings", () => {
     const at = (ruleId, needle) =>
       report.findings.filter((f) => f.ruleId === ruleId && f.message.includes(needle));
     const team = at("BL-502", "ACCESS_TEAM_DOMAIN");
-    expect(team.length).toBeGreaterThan(0);
+    // In the kit these warnings exist; an app that has set up sign-in has none to point anywhere.
+    if (!existsSync(join(root, "kit-app.json"))) expect(team.length).toBeGreaterThan(0);
     for (const finding of team) expect(finding.line).toBe(lineOf("ACCESS_TEAM_DOMAIN: "));
     const roles = at("BL-205", "APP_ROLES");
-    expect(roles.length).toBeGreaterThan(0);
+    if (!existsSync(join(root, "kit-app.json"))) expect(roles.length).toBeGreaterThan(0);
     for (const finding of roles) expect(finding.line).toBe(lineOf("APP_ROLES: "));
   });
 });

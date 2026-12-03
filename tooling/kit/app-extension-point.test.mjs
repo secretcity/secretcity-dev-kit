@@ -29,7 +29,7 @@ mkdirSync(cache, { recursive: true });
 const copies = [];
 
 // The shipped file with its function replaced, so the exported context type is the real one.
-const shipped = readFileSync(join(root, "infra/app.ts"), "utf8");
+const shipped = readFileSync(join(root, "tooling/kit/fixtures/infra-app.ts.txt"), "utf8");
 const APP_FILE = (extraEnv) => {
   // The last one: the doc comment above it shows the same line as an example.
   const at = shipped.lastIndexOf("export default function appInfra");

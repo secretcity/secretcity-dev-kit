@@ -13,7 +13,7 @@ const REGISTER = new URL(
   import.meta.url,
 ).href;
 const CHILD = fileURLToPath(new URL("./stack-state-and-dev/evaluate-stack.mjs", import.meta.url));
-const appFile = readFileSync(join(root, "infra/app.ts"), "utf8");
+const appFile = readFileSync(join(root, "tooling/kit/fixtures/infra-app.ts.txt"), "utf8");
 
 function evaluateWith(appSource, stage, env = {}, extraFiles = {}) {
   const folder = mkdtempSync(join(root, ".stack-load-"));

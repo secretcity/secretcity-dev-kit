@@ -8,7 +8,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { evaluateStack } from "../../packages/baseline-check/src/worker-config.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const appFile = readFileSync(join(root, "infra/app.ts"), "utf8");
+const appFile = readFileSync(join(root, "tooling/kit/fixtures/infra-app.ts.txt"), "utf8");
 
 function evaluateWithApp(header, body, wholeDefaultExport) {
   const folder = mkdtempSync(join(root, ".stack-secret-"));

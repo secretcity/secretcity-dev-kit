@@ -23,7 +23,10 @@ function onDisk(folder, prefix = "") {
 }
 
 test("packages/create-app/template/app is a current copy of the template app", () => {
-  expect(templateDrift(computeTemplate(), onDisk(templateApp))).toEqual([]);
+  expect(
+    templateDrift(computeTemplate(), onDisk(templateApp)),
+    "The template is out of date: run `vp run create-app:sync-template`.",
+  ).toEqual([]);
 });
 
 test("describeDrift names missing, changed and extra files", () => {

@@ -10,7 +10,7 @@ import { evaluateStack } from "../../packages/baseline-check/src/worker-config.t
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const appFile = readFileSync(join(root, "infra/app.ts"), "utf8");
+const appFile = readFileSync(join(root, "tooling/kit/fixtures/infra-app.ts.txt"), "utf8");
 
 function evaluateWithApp(body) {
   const folder = mkdtempSync(join(root, ".stack-unyielded-"));

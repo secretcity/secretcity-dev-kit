@@ -1,6 +1,7 @@
 // A real plan or deploy can never be taken for a checker evaluation, and the deploy credential is
 // never an app secret. No account, no network.
 import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
 import { resolveAppSecret } from "../../packages/app-worker/src/app-secret.mjs";
@@ -109,11 +110,31 @@ describe("resolveAppSecret on a real run", () => {
 
 describe("the evaluator, and only the evaluator, is an evaluation", () => {
   test("a process started with the recorder hook is an evaluation", () => {
-    expect(isEvaluationIn({}, true)).toBe("true");
+    // The hook's mark and the child's variable, as the evaluator child has them.
+    expect(isEvaluationIn({ BASELINE_CHECK_STACK_FILE: join(root, "alchemy.run.ts") }, true)).toBe(
+      "true",
+    );
   });
 
-  test("the recorder hook with no variable at all is still the only thing that counts", () => {
+  test("the variable alone, without the recorder hook, is not an evaluation", () => {
     expect(isEvaluationIn({ BASELINE_CHECK_STACK_FILE: "/x/alchemy.run.ts" })).toBe("false");
+  });
+});
+
+describe("the global mark alone is not an evaluation", () => {
+  test("the mark set with no BASELINE_CHECK_STACK_FILE in the environment gives false", () => {
+    const run = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `globalThis[Symbol.for("secretcity.baseline-check.evaluating")] = true;
+const m = await import(${JSON.stringify(STACK_MODE)});
+process.stdout.write(String(m.loadedMode.isEvaluation));`,
+      ],
+      { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME } },
+    );
+    expect(run.stdout.trim()).toBe("false");
   });
 });
 

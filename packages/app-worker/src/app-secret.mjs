@@ -3,7 +3,7 @@
 // describes it. No value is ever read, printed or put in a message here: only names.
 
 /** Names that belong to the deployer or the tooling and are never an app's secret. */
-const REFUSED_NAMES = /^(?:CLOUDFLARE_|ALCHEMY_|BASELINE_CHECK_)/;
+const REFUSED_NAMES = /^(?:CLOUDFLARE_|ALCHEMY_|BASELINE_CHECK_)/i;
 
 /** The text bound while `baseline-check` evaluates the stack: the value is never read then. */
 export const EVALUATION_PLACEHOLDER = "baseline-check-evaluation";

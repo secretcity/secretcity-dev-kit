@@ -6,9 +6,15 @@
 // service.yaml yet still evaluates (the stack itself refuses to deploy in that case).
 //
 // This is a guardrail against honest mistakes, not a security boundary: a stack written to deceive
-// the checker can detect that it is being evaluated (the recorders, BASELINE_CHECK_STACK_FILE) and
-// behave differently. The boundaries that hold are the separate Preview account, the Preview-only
-// CI token, and the Preview guard and guarded apply (decisions/0003-alchemy-owns-the-app.md).
+// the checker can detect that it is being evaluated (the recorders, BASELINE_CHECK_STACK_FILE, the
+// global mark Symbol.for("secretcity.baseline-check.evaluating"), these hooks) and behave
+// differently. The boundaries that hold are the separate Preview account, the Preview-only CI
+// token, and the Preview guard and guarded apply (decisions/0003-alchemy-owns-the-app.md).
+//
+// So a finding is judged by who it needs. One that needs deliberately obfuscated app code, and is
+// contained by the account boundary, is a note. These still block: honest code that goes wrong,
+// crossing the account boundary, reaching the state store, a real run seeing `isEvaluation`, and a
+// placeholder upload.
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 

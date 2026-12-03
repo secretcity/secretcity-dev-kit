@@ -15,6 +15,12 @@ import { parseDocument } from "yaml";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 // Only template/app is generated; template/service is hand-written.
 const templateRoot = join(root, "packages/create-app/template/app");
+// The shipped default of the app-owned infra/app.ts, kept identical to it in the kit. Kit tests build
+// their fixtures from this copy, never from the app's own infra/app.ts, which an app edits. It is a
+// .txt so no tool treats it as source.
+const defaultAppRelative = "tooling/kit/fixtures/infra-app.ts.txt";
+const defaultAppPath = join(root, defaultAppRelative);
+const isApp = (folder = root) => existsSync(join(folder, "kit-app.json"));
 const skipped = new Set(["node_modules", ".cloudflare", ".wrangler", "dist", ".alchemy"]);
 
 /** Every file under `directory` as a path relative to it, with forward slashes. */
@@ -101,7 +107,8 @@ export function computeTemplate() {
   );
   // The kit-owned contract of the extension point, and the app-owned extension point itself.
   files.set("infra/context.ts", readFileSync(join(root, "infra/context.ts")));
-  files.set("infra/app.ts", readFileSync(join(root, "infra/app.ts")));
+  // An app's own infra/app.ts is its own: the template always carries the kit's shipped default.
+  files.set("infra/app.ts", readFileSync(isApp() ? defaultAppPath : join(root, "infra/app.ts")));
   return files;
 }
 
@@ -141,10 +148,29 @@ export function templateDrift(wanted, actual, folder = root) {
   return describeDrift(w, a);
 }
 
+/** In the kit, the default-app fixture must equal infra/app.ts; an app's infra/app.ts is its own. */
+export function fixtureDrift(folder = root) {
+  if (isApp(folder)) return [];
+  const shipped = readFileSync(join(folder, "infra/app.ts"));
+  const fixture = existsSync(join(folder, defaultAppRelative))
+    ? readFileSync(join(folder, defaultAppRelative))
+    : undefined;
+  return fixture !== undefined && digest(fixture) === digest(shipped)
+    ? []
+    : [`changed  ${defaultAppRelative}`];
+}
+
 function run() {
+  if (!isApp()) {
+    // In the kit the fixture follows infra/app.ts; check mode only reports.
+    if (!process.argv.includes("--check")) {
+      mkdirSync(dirname(defaultAppPath), { recursive: true });
+      writeFileSync(defaultAppPath, readFileSync(join(root, "infra/app.ts")));
+    }
+  }
   const wanted = computeTemplate();
   if (process.argv.includes("--check")) {
-    const drift = templateDrift(wanted, currentTemplate());
+    const drift = [...templateDrift(wanted, currentTemplate()), ...fixtureDrift()];
     if (drift.length > 0) {
       console.error(
         `packages/create-app/template differs from apps/web:\n${drift.join("\n")}\nRun \`vp run create-app:sync-template\`.`,
