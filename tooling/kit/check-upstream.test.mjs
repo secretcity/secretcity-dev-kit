@@ -1,7 +1,14 @@
 import { chmodSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, test } from "vite-plus/test";
 import { RULE_BEGIN, RULE_END } from "@secretcity/baseline-check/upgradability";
-import { check, DETACH_RECORD, makeApp, RECORD, REPOSITORY } from "./upgrade-fixture.mjs";
+import {
+  check,
+  DETACH_RECORD,
+  detachApp,
+  makeApp,
+  RECORD,
+  REPOSITORY,
+} from "./upgrade-fixture.mjs";
 import { inKit } from "./upgrade-fixture.mjs";
 
 // These tests exercise the kit's own files (copier.yml, the snapshot), so they run in the kit and not in an app made from it.
@@ -288,6 +295,7 @@ Kit files stay as the kit ships them, so that the app can take every kit release
         mode: "app",
         state: "tracked",
         kit: { repository: REPOSITORY, tag: "v1.2.0" },
+        record: null,
         findings: [
           {
             path: "apps/web/worker/entry.ts",
@@ -353,7 +361,7 @@ Kit files stay as the kit ships them, so that the app can take every kit release
       expect(drift.exitCode).toBe(0);
       expect(drift.out).toContain("warning: - apps/web/worker/entry.ts: changed.");
       expect(drift.out).toContain(
-        "The person removed the rule. Restoring the block from the kit makes these errors again.",
+        "The rule was removed on the record above. Restoring the block from the kit makes these errors again.",
       );
       expect((await report(app)).state).toBe("tracked-rule-removed");
     });
@@ -389,22 +397,7 @@ Kit files stay as the kit ships them, so that the app can take every kit release
   });
 
   describe("a standalone app", () => {
-    const standalone = (app) => {
-      const record = "decisions/0005-detach-from-kit.md";
-      app.write(
-        "kit-app.json",
-        JSON.stringify(
-          {
-            ...JSON.parse(app.read("kit-app.json")),
-            upstream: "standalone",
-            detached: { on: "2026-12-03", record },
-          },
-          null,
-          2,
-        ),
-      );
-      return record;
-    };
+    const standalone = (app) => detachApp(app);
 
     test("passes without reading the snapshot, whatever was edited", async () => {
       const app = fresh();
@@ -414,7 +407,7 @@ Kit files stay as the kit ships them, so that the app can take every kit release
       const result = await check(app);
       expect(result.exitCode).toBe(0);
       expect(result.out).toBe(
-        "kit:upstream-check: this app is standalone since 2026-12-03 (decisions/0005-detach-from-kit.md). It takes no kit releases, so there is nothing to check.",
+        "kit:upstream-check: The app was detached from the kit, approved by Sam Example on 2026-12-03 (decisions/0005-detach-from-kit.md). It takes no kit releases, so there is nothing to check.",
       );
       expect((await report(app)).state).toBe("standalone");
     });
@@ -443,7 +436,7 @@ Kit files stay as the kit ships them, so that the app can take every kit release
       const first = await check(missing);
       expect(first.exitCode).toBe(1);
       expect(first.err).toBe(
-        "kit:upstream-check: kit-app.json is missing. This is a copy of the kit, so it needs one: run vp run kit:init with the app's identity, or restore kit-app.json from Git history.",
+        "kit:upstream-check: kit-app.json is missing. This is a copy of the kit, so it needs one: run vp run kit:init with the app's identity, or restore kit-app.json from Git history. A folder is the kit (or an overlay of it) only when service.yaml's repository equals the committed snapshot's kit.repository and, when GITHUB_REPOSITORY is set, that too; an app has its own repository.",
       );
       const invalid = fresh();
       invalid.write("kit-app.json", "{}");

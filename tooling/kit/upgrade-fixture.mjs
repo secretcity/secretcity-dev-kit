@@ -49,6 +49,12 @@ export const BASE_ANSWERS =
 export function makeApp({ commit = false, manifest = {}, answers = BASE_ANSWERS } = {}) {
   const root = mkdtempSync(join(tmpdir(), "kit-app-"));
   cpSync(templateFolder(), root, { recursive: true, verbatimSymlinks: true });
+  // `kit:init` gives an app its own repository; the snapshot still names the kit's.
+  const service = readFileSync(join(root, "service.yaml"), "utf8");
+  writeFileSync(
+    join(root, "service.yaml"),
+    service.replace(/^repository: .+$/m, "repository: example/app-fixture"),
+  );
   writeFileSync(join(root, ".copier-answers.yml"), answers);
   writeFileSync(
     join(root, "kit-app.json"),
@@ -86,13 +92,14 @@ function git(root, args) {
 }
 
 /** Runs the checker and captures what it printed. */
-export async function check(app, argv = []) {
+export async function check(app, argv = [], env = {}) {
   const { runCheck } = await import("./check-upstream.mjs");
   const out = [];
   const err = [];
   const exitCode = runCheck({
     root: app.root,
     argv,
+    env,
     write: (line) => out.push(line),
     warn: (line) => err.push(line),
   });
@@ -103,3 +110,27 @@ export const RECORD = (name = "Sam Example") =>
   `---\ntype: decision\ndescription: "x"\nstatus: accepted\ndate: 2026-12-03\ndeciders: ["${name}"]\nsupersedes: []\ntags: [decision, remove-upgrade-rule]\n---\n\n# Remove the stay-upgradable rule\n\nText.\n`;
 export const DETACH_RECORD = (name = "Sam Example") =>
   `---\ntype: decision\ndescription: "x"\nstatus: accepted\ndate: 2026-12-03\ndeciders: ["${name}"]\nsupersedes: []\ntags: [decision, detach-from-kit]\n---\n\n# Detach from the secretcity dev kit\n\nText.\n`;
+
+/** The one-line note `kit:detach` leaves in AGENTS.md in place of the rule block. */
+export const DETACH_NOTE = (on = "2026-12-03", record = "decisions/0005-detach-from-kit.md") =>
+  `<!-- kit-rule:stay-upgradable:detached --> This app left the secretcity dev kit on ${on} and is now its own standalone repository: it takes no further kit releases. The decision is in ${record}.`;
+
+/**
+ * Makes the app standalone the way `kit:detach` leaves it: kit-app.json says so, and the rule block
+ * is replaced by the note. Writes no record; returns the record's path.
+ */
+export function detachApp(
+  app,
+  { on = "2026-12-03", record = "decisions/0005-detach-from-kit.md" } = {},
+) {
+  app.write(
+    "kit-app.json",
+    `${JSON.stringify({ ...JSON.parse(app.read("kit-app.json")), upstream: "standalone", detached: { on, record } }, null, 2)}\n`,
+  );
+  const agents = app.read("AGENTS.md");
+  const begin = agents.indexOf("<!-- kit-rule:stay-upgradable:begin -->");
+  const endMarker = "<!-- kit-rule:stay-upgradable:end -->";
+  const end = agents.indexOf(endMarker) + endMarker.length;
+  app.write("AGENTS.md", `${agents.slice(0, begin)}${DETACH_NOTE(on, record)}${agents.slice(end)}`);
+  return record;
+}
