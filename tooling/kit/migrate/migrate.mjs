@@ -618,6 +618,17 @@ export function before({ app, kit, log = console.log, error = console.error }) {
     return 1;
   }
   applyWrites(app, writes, restores);
+  // Copier reads the app's changes from Git's index, so a change made here counts only once it is staged.
+  if (writes.size > 0) {
+    try {
+      git(app, ["add", "--", ...writes.keys()]);
+    } catch {
+      error(
+        `${PREFIX} could not stage what it wrote with Git, so the update may not merge it. Run \`git add -A\` in the app and run the update again.`,
+      );
+      return 1;
+    }
+  }
   if (writes.size === 0) log(`${PREFIX} nothing to do before the update.`);
   else {
     log(`${PREFIX} wrote ${writes.size} file(s): ${[...writes.keys()].sort().join(", ")}.`);
