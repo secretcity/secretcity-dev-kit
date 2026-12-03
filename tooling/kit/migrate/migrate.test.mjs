@@ -352,6 +352,13 @@ describe("before the update", () => {
     expect(existsSync(join(app, "docs/app/migration-2-0.md"))).toBe(true);
   });
 
+  test("the notes tell the person to adopt the 1.x Worker, with the app's service id", () => {
+    const app = makeApp();
+    expect(before({ app, kit, ...quiet() })).toBe(0);
+    expect(read(app, "docs/app/migration-2-0.md")).toContain("adoptWorker: chores");
+    expect(read(app, "service.yaml")).not.toContain("adoptWorker");
+  });
+
   test("an app page that imports a demo component gets a copy it owns, with its imports followed", () => {
     const app = makeApp(appPage);
     expect(before({ app, kit, ...quiet() })).toBe(0);

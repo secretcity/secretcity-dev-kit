@@ -69,8 +69,15 @@ Moving the Worker from Workers Builds to Alchemy is a person's job, in this orde
 1. **Before the update's pull request is merged, disconnect Workers Builds.** In the Cloudflare dashboard, open Workers & Pages, then the app's Worker, then Settings and Builds, and disconnect the Git repository. 2.0 no longer deploys with `cf deploy`, so a push to `main` would start a build that fails, or one that uploads the old shape of the Worker over the stack's.
 2. **Make the secret values available.** `vp run deploy` uploads the Worker with only the bindings the stack declares, so a value you set earlier with `cf workers secrets bulk` is not carried over. List the secret names the Worker has now (the dashboard's Settings, Variables and Secrets shows names, never values) and check each one is either a `context.secret("NAME")` the migration wrote or one you add to `infra/app.ts` and return in `env`. A name set by hand that `cloudflare.config.ts` never listed is dropped at the first deploy. In the shell that runs the plan and the deploy, type each value without echo, under the same name, for instance `read --silent --export --global PAYMENT_API_KEY` in fish. A plan with a name unset stops and names it; nothing is uploaded.
 3. **Make the state store and copy the old exports,** if the account has none: [`state.md`](state.md#an-app-deployed-with-a-1x-kit) has the commands. The old `<id>-infra-state` bucket leaves the stack and the first 2.0 apply stops on it until it is empty.
-4. **Run `vp run infra:plan` and read it.** Your buckets and Queues must show as unchanged or adopted under their old stack ids, your Preview resources as kept, and nothing may be deleted except the old `<id>-infra-state` bucket. If a bucket or Queue is created a second time, or any of yours is listed for deletion, stop and do not apply.
-5. **Run `vp run deploy` and type `yes`.** The first apply takes the Worker over: it uploads the 2.0 Worker under the name Workers Builds used and creates the Access application. The Worker fails closed, so until the Access audience is bound the address may answer 503; it never answers open. Check the address after the apply.
+4. **Adopt the 1.x Worker.** A Worker that `cf deploy` or Workers Builds uploaded is not Alchemy's, so the first 2.0 plan stops unless `service.yaml` says to adopt it. In the kit release that checks this field, add the following, with the value exactly your service id, then remove it by pull request after the first apply. The migration does not write it, because the catalog validator in this tree does not know the field and would refuse it; its notes repeat this step with your id.
+
+   ```yaml
+   alchemy:
+     adoptWorker: <your service id>
+   ```
+
+5. **Run `vp run infra:plan` and read it.** Your buckets and Queues must show as unchanged or adopted under their old stack ids, your Preview resources as kept, and nothing may be deleted except the old `<id>-infra-state` bucket. If a bucket or Queue is created a second time, or any of yours is listed for deletion, stop and do not apply.
+6. **Run `vp run deploy` and type `yes`.** The first apply takes the Worker over: it uploads the 2.0 Worker under the name Workers Builds used and creates the Access application. The Worker fails closed, so until the Access audience is bound the address may answer 503; it never answers open. Check the address after the apply.
 
 The migration also leaves these for you:
 

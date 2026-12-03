@@ -722,6 +722,11 @@ export function plan({ app, kit, release, releaseFiles, answers }) {
       }
     }
   }
+  if (appId) {
+    notes.push(
+      `service.yaml: a Worker that \`cf deploy\` uploaded under 1.x is not Alchemy's, so the first 2.0 plan stops unless service.yaml says to adopt it. When the kit release that checks this field is in your tree, add \`alchemy:\` with \`adoptWorker: ${appId}\` under it (exactly your service id) before the first plan, and remove it by pull request after the first apply. The migration does not write it: this kit's catalog validator does not know the field yet and would refuse it.`,
+    );
+  }
   if (readApp("AGENTS.app.md") === undefined) {
     const name =
       /^ {2}name:\s*"?(.+?)"?\s*$/m.exec(readApp("service.yaml") ?? "")?.[1] ?? appId ?? "This app";
