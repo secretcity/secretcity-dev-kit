@@ -73,12 +73,7 @@ vp run infra:apply <plan code> --stack reference
 
 `infra:plan` is read-only and an agent may run it. It prints `infra:plan  stack secretcity-dev-kit-reference  stage prod`, the commit and its label (`origin/release` when the checkout is clean at the release), the state store, one row for the Worker, a `summary` line, `destroys    no`, and `PLAN CODE: <12 characters>` with the exact apply line to run. `infra:apply` is the owner's: it needs a terminal, checks the account, the store and the recorded repository, takes a lock, plans again and refuses a different code, asks for the stage name (`prod`), exports the state, applies, requires an empty re-plan and prints `DONE: applied <code> at <commit>`.
 
-**Gaps in the guarded commands, found while writing this page** (they are not changed here; they belong to the guarded-apply change):
-
-1. `inputs()` in `tooling/kit/infra.mjs` runs for every stack and asks for what the app needs: `service.yaml` `access.teamDomain` and `access.adminEmails`, the Zero Trust organisation, a login method and the workers.dev name. The kit's own `service.yaml` leaves the first two empty, and the reference stack needs none of them, so `infra:plan --stack reference` stops with `NO PLAN CODE` until `inputs()` skips the Access checks (and the two `process.env` values it sets) for the `reference` stack.
-2. `recordedRepository` in `tooling/kit/infra.mjs` reads the repository record under `loaded.stack`, the app's name from `service.yaml`, for every stack. `docs/design/guarded-apply.md` says each stack reads its own record; it should use `stackName`.
-
-Until gap 1 is closed, O5 and O6 below cannot get a plan code for the reference stack.
+For the reference stack the guarded commands skip every Access check (the team domain, the administrators, the login method): the stack list marks `reference` with `access: false` in `tooling/kit/infra-stacks.mjs`. They still need the account to have a workers.dev name. Each stack also reads the repository record under its own name.
 
 ## The address: `kit.secretcity.dev`
 
