@@ -15,6 +15,8 @@ export interface PageMeta {
   readonly description: string;
   readonly section?: AppSection;
   readonly frame?: PageFrame;
+  /** The id of a pattern in `src/patterns/registry.ts`: the page then shows its do and don't and its code. */
+  readonly pattern?: string;
 }
 
 /** Shown when no route matches the address. */

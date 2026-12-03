@@ -28,6 +28,8 @@ The frame rules read one setting, `service.yaml` `frame.dockOrigin` (`src/rules/
 
 `fixtures/passing-web/` is a conforming web app and `fixtures/passing-service/` a conforming headless service (service tokens, external resources, no directory, no `alchemy.run.ts`). `src/run-baseline-check.test.ts` copies it, breaks one rule group at a time and checks the finding. The real baseline migrations are copied in at test time.
 
+`fixtures/patterns/` holds the "do" and "don't" examples of the reference site's pattern pages (`apps/reference/src/patterns/registry.ts`). Each "don't" must fail the rule its page names, and each "do" must leave a passing app with no error; `apps/reference/src/patterns/pattern-fixtures.test.ts` copies each into a passing app and checks both. The site shows these same files, so the page and the fixture cannot differ.
+
 The sources use erasable TypeScript only, so `bin/baseline-check.mjs` runs them on Node 24 without a build step.
 
 ## Reading the Worker

@@ -35,6 +35,14 @@ Releases are Git tags (`copier copy --vcs-ref <tag>`). The baseline contract the
 1. Take the release with `copier update`, then move your own bindings from `cloudflare.config.ts` into `infra/app.ts` and delete `cloudflare.config.ts` and `deployment.json`.
 2. Run `vp run ready`, then `vp run infra:plan` and read it: the Worker is now part of the stack, so a live Worker deployed another way needs its adoption planned with a person before any apply.
 
+### Added
+
+- **Reference site machinery.** The reference site builds `/llms.txt`, `/patterns.json` and `/version.json` from one pattern registry (`apps/reference/src/patterns/registry.ts`), with source links pinned to the release tag, and each pattern page shows a correct and a wrong example next to a Code view. Every wrong example is a fixture that `baseline-check` must fail, and a test fails if one stops failing its rule.
+
+### Fixed
+
+- **An inactive stat tile's label** is no longer faded below the 4.5:1 contrast the audit requires.
+
 ## 1.2.0 (2026-12-01)
 
 For a code host with no CI runner: the ready check runs on a maintainer's machine and is recorded on the commit.

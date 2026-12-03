@@ -7,6 +7,7 @@ export const Route = createFileRoute("/components")({
       title: "Components",
       description:
         "Every badge kind, the standard forms, a form with validation and the asset table, on neutral sample data.",
+      pattern: "components",
     },
   },
   component: () => <ComponentsPage />,

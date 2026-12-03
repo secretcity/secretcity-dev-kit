@@ -7,6 +7,7 @@ export const Route = createFileRoute("/patterns/services/service-a")({
       title: "Service A",
       description:
         "One thing in depth: its state, figures, latency against target, the rollout, 90 days and its history.",
+      pattern: "service-detail",
     },
   },
   component: PatternsServiceDetailPage,
