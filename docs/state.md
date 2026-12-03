@@ -59,7 +59,7 @@ Alchemy's `Cloudflare.state()` creates a missing store, and upgrades an outdated
 - **`--yes` and `alchemy dev` override it.** `alchemy deploy --yes` passes `updateStateStore: true` (`alchemy/src/Cli/commands/deploy.ts:161`), `alchemy dev` always does (`alchemy/src/Cli/exec.ts:78`) and so does `alchemy state bootstrap` (`alchemy/src/Alchemist/State.ts:190`). `CI=true` does not stop any of the three.
 - **A read that fails to see the store counts as "missing".** `State.ts` (cloudflare) lines 690 to 698 says so in its own comment, which is why the check treats a refused read as "cannot tell".
 
-So the kit starts every Alchemy process through one function, `alchemyInvocation` in `tooling/kit/state-store.mjs`. `plan` and `state read` carry `CI=true` and no `--yes`. `deploy` (which needs `--yes`) and `dev` carry `CI=true` too, and refuse to start unless a check just said the store is `current`. Only the `bootstrap` kind creates, it refuses when `CI` is set, and only `vp run state:bootstrap` uses it. Tests hold each of these (`tooling/kit/state-store.test.mjs`).
+So the kit starts every Alchemy process through one function, `alchemyInvocation` in `tooling/kit/state-store.mjs`. `plan` and `state read` carry `CI=true` and no `--yes`. `deploy` (which needs `--yes`) carries `CI=true` too, and refuses to start without a token that a check in the same process just issued (bound to the account, the store and the stage, good for ten minutes). `dev` is refused outright: `vp run dev` uses `cf dev` with local state. Only the `bootstrap` kind creates, it refuses when `CI` is set, and only `vp run state:bootstrap` uses it. Tests hold each of these (`tooling/kit/state-store.test.mjs`).
 
 ## Exports to R2
 
@@ -76,43 +76,69 @@ Every `vp run deploy` first writes the stack's whole state, as one JSON document
 A 1.x app has its own bucket, `<id>-infra-state`, declared in its stack. 2.0 no longer declares it, so the next `vp run infra:plan` lists it for deletion, and `vp run deploy` prints a warning naming it while nothing has changed. The first 2.0 apply then stops part-way with `BucketNotEmpty`: R2 refuses to delete a bucket that holds objects, and the 1.x declaration had no force-destroy. No export is lost, but the apply does not finish until the old bucket is empty. So, before that apply:
 
 1. Run `vp run state:bootstrap` (it makes the new bucket).
-2. Copy every export across. An export is decrypted state, so this fish script keeps one file at a time in a temporary file, deletes it right after each copy, and deletes it again when the shell exits (including an interrupted run). It follows the listing's pages and compares the old and new lists, key and size, at the end. The `jq` paths come from Cloudflare's List Objects reference (https://developers.cloudflare.com/api/resources/r2/subresources/buckets/subresources/objects/methods/list/, read on 3 Dec 2026): the objects are `.result[]` with a `.key` and a `.size`, and paging is `.result_info.is_truncated` with `.result_info.cursor`, passed back as `--cursor`. `cf schema r2 objects list` confirms the `--prefix` and `--cursor` flags in the `cf` this kit pins.
+2. Copy every export across. An export is decrypted state, so this fish script keeps one file at a time in a temporary file, deletes it right after each copy, and deletes it again when the shell exits (including an interrupted run). It lists this app's exports, `state/<id>/`, page by page, and ends in success only if the old list is not empty and the old and new lists match exactly, key and size. Every other outcome stops it with a message: a failed `cf` or `jq` command (it checks `$pipestatus` after each pipeline, and uses `jq -e`), an answer of an unexpected shape, an empty old list, a failed copy, or lists that differ.
+
+   **The `cf` output shape is not confirmed against a live account.** The `jq` paths come from Cloudflare's List Objects reference (https://developers.cloudflare.com/api/resources/r2/subresources/buckets/subresources/objects/methods/list/, read on 3 Dec 2026): objects are `.result[]` with `.key` and `.size`, and paging is `.result_info.is_truncated` and `.result_info.cursor`, passed back as `--cursor`. `cf schema r2 objects list` confirms the `--prefix` and `--cursor` flags in the `cf` this kit pins, but not its output. Nobody has run this script against an account, and `cf r2 objects get` is assumed to write the raw object body to stdout. Run `cf r2 objects list --bucket-name <id>-infra-state --prefix state/<id>/` by hand first and check that its output matches; if it does not, the script stops rather than guessing.
 
    ```fish
-   set old <id>-infra-state
-   set new alchemy-state-store-exports
-
-   function list_exports --argument-names bucket
+   function list_exports --argument-names bucket prefix
      set cursor ""
      while true
        if test -z "$cursor"
-         set page (cf r2 objects list --bucket-name $bucket --prefix state/ | string collect)
+         set raw (cf r2 objects list --bucket-name $bucket --prefix $prefix)
        else
-         set page (cf r2 objects list --bucket-name $bucket --prefix state/ --cursor $cursor | string collect)
+         set raw (cf r2 objects list --bucket-name $bucket --prefix $prefix --cursor $cursor)
        end
-       echo $page | jq -r '.result[] | "\(.key) \(.size)"'
-       test (echo $page | jq -r '.result_info.is_truncated') = true; or break
-       set cursor (echo $page | jq -r '.result_info.cursor')
+       or begin; echo "cf could not list $bucket" >&2; return 1; end
+       set page (string join \n -- $raw | string collect)
+
+       echo $page | jq -e -r '.result | arrays | .[] | "\(.key) \(.size)"'
+       test "$pipestatus" = "0 0"; or begin; echo "unexpected listing shape from $bucket" >&2; return 1; end
+
+       set more (echo $page | jq -r 'if .result_info.is_truncated == true then "more" elif .result_info.is_truncated == false then "done" else "bad" end')
+       test "$pipestatus" = "0 0"; or return 1
+       test "$more" = done; and break
+       test "$more" = more; or begin; echo "unexpected paging shape from $bucket" >&2; return 1; end
+       set cursor (echo $page | jq -e -r '.result_info.cursor | strings')
+       test "$pipestatus" = "0 0"; or begin; echo "no cursor to continue from" >&2; return 1; end
      end
    end
 
-   set tmp (mktemp)
-   function remove_tmp --on-event fish_exit
-     rm -f $tmp
+   function copy_exports --argument-names old new stack
+     set prefix state/$stack/
+     set tmp (mktemp); or return 1
+     function remove_tmp --on-event fish_exit --inherit-variable tmp
+       rm -f $tmp
+     end
+
+     set before (list_exports $old $prefix); or return 1
+     if test (count $before) -eq 0
+       echo "refusing: $old lists no exports under $prefix, so there is nothing to copy or compare" >&2
+       return 1
+     end
+     for line in $before
+       set key (string split -m1 ' ' -- $line)[1]
+       cf r2 objects get $key --bucket-name $old > $tmp
+       and cf r2 objects put $key --bucket-name $new --file $tmp > /dev/null
+       set copied $status
+       rm -f $tmp
+       test $copied -eq 0; or begin; echo "copy failed: $key" >&2; return 1; end
+     end
+
+     set after (list_exports $new $prefix); or return 1
+     set left (printf '%s\n' $before | sort | string collect)
+     set right (printf '%s\n' $after | sort | string collect)
+     if test "$left" != "$right"
+       echo "refusing to report success: the old and new lists differ (old $(count $before) objects, new $(count $after))" >&2
+       return 1
+     end
+     echo "the new bucket holds all "(count $before)" exports of $stack, with the same sizes"
    end
 
-   for key in (list_exports $old | string replace -r ' [0-9]+$' '')
-     cf r2 objects get $key --bucket-name $old > $tmp
-     and cf r2 objects put $key --bucket-name $new --file $tmp
-     set copied $status
-     rm -f $tmp
-     test $copied -eq 0; or echo "copy failed: $key"
-   end
-
-   diff (list_exports $old | sort | psub) (list_exports $new | sort | psub); and echo "the new bucket holds every export"
+   copy_exports <id>-infra-state alchemy-state-store-exports <id>
    ```
 
-3. Only when `diff` printed nothing and the last line said the new bucket holds every export, empty the old bucket yourself (`cf r2 objects bulk-delete`, a deletion only you run) and apply.
+3. Only when the last line said the new bucket holds all the exports, empty the old bucket yourself (`cf r2 objects bulk-delete`, a deletion only you run) and apply.
 
 The kit's migration for 2.0 is meant to do this for you.
 

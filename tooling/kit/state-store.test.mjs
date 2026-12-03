@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, test } from "vite-plus/test";
+import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import {
   CHECK_EXIT,
   STATE_STORE_VERSION_BINDING,
@@ -329,6 +329,7 @@ describe("what bootstrap would do", () => {
 });
 
 describe("how Alchemy is started", () => {
+  afterEach(() => vi.useRealTimers());
   const base = { CLOUDFLARE_ACCOUNT_ID: ACCOUNT, PATH: "/usr/bin" };
   const OTHER_ACCOUNT = "fedcba9876543210fedcba9876543210";
   const currentReader = () => stubReader({ [settingsPath()]: settingsWith(8), ...privateBucket() });
@@ -410,7 +411,7 @@ describe("how Alchemy is started", () => {
       ["--stage=--env-file"],
       ["--stage", "prod", "--stage", "pr-1"],
     ];
-    for (const kind of ["plan", "deploy", "dev"]) {
+    for (const kind of ["plan", "deploy"]) {
       for (const args of refused) {
         expect(
           () =>
@@ -433,9 +434,6 @@ describe("how Alchemy is started", () => {
       expect(() =>
         alchemyInvocation("plan", { env: base, stateStore: STORE, args: ["--yes"], storeChecked }),
       ).toThrow(/refusing/);
-      expect(() =>
-        alchemyInvocation("dev", { env: base, stateStore: STORE, storeChecked }),
-      ).toThrow(/refusing/);
     }
     expect(() => alchemyInvocation("deploy", { env: base, storeState: "current" })).toThrow(
       /refusing/,
@@ -448,8 +446,11 @@ describe("how Alchemy is started", () => {
     expect(
       deployWith(token, { args: ["--yes"] }).args.filter((arg) => arg === "--yes"),
     ).toHaveLength(1);
-    const dev = alchemyInvocation("dev", { env: base, stateStore: STORE, storeChecked: token });
-    expect(dev.args).toEqual(["exec", "alchemy", "dev", "--stage", "prod"]);
+    // dev mode is refused even with a real token: the kit's dev is `cf dev` with local state.
+    expect(() =>
+      alchemyInvocation("dev", { env: base, stateStore: STORE, storeChecked: token }),
+    ).toThrow(/Alchemy dev mode is not supported; `vp run dev` uses `cf dev` with local state/);
+    expect(() => alchemyInvocation("dev", { env: base })).toThrow(/dev mode is not supported/);
     expect(
       alchemyInvocation("plan", {
         env: base,
@@ -461,9 +462,12 @@ describe("how Alchemy is started", () => {
   });
 
   test("a token is bound to its account, its store and its stage, and lasts ten minutes", async () => {
-    const t0 = 1_000_000;
-    const token = await issue({ now: t0 });
-    const ok = (extra = {}) => deployWith(token, { now: t0 + 60_000, ...extra });
+    // The clock is the test runner's, not an option of alchemyInvocation.
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    const token = await issue({ now: 1_000_000 });
+    vi.setSystemTime(1_000_000 + 60_000);
+    const ok = (extra = {}) => deployWith(token, extra);
     expect(() => ok()).not.toThrow();
     expect(() => ok({ env: { ...base, CLOUDFLARE_ACCOUNT_ID: OTHER_ACCOUNT } })).toThrow(/account/);
     expect(() => ok({ stateStore: { backend: "cloudflare", workerName: "acme-state" } })).toThrow(
@@ -472,9 +476,18 @@ describe("how Alchemy is started", () => {
     expect(() => ok({ stateStore: { backend: "local" } })).toThrow(/store/);
     expect(() => ok({ stateStore: undefined })).toThrow(/stateStore/);
     expect(() => ok({ args: ["--stage", "pr-3"] })).toThrow(/stage/);
-    expect(() => deployWith(token, { now: t0 + 10 * 60_000 })).not.toThrow();
-    expect(() => deployWith(token, { now: t0 + 10 * 60_000 + 1 })).toThrow(/ten minutes/);
-    expect(() => deployWith(token, { now: t0 - 1 })).toThrow(/ten minutes/);
+    vi.setSystemTime(1_000_000 + 10 * 60_000);
+    expect(() => deployWith(token)).not.toThrow();
+    vi.setSystemTime(1_000_000 + 10 * 60_000 + 1);
+    expect(() => deployWith(token)).toThrow(/ten minutes/);
+    vi.setSystemTime(1_000_000 - 1);
+    expect(() => deployWith(token)).toThrow(/ten minutes/);
+  });
+
+  test("alchemyInvocation has no clock option: a caller cannot keep an expired token alive", async () => {
+    const issuedAt = Date.now() - 60 * 60 * 1000;
+    const old = await issue({ now: issuedAt });
+    expect(() => deployWith(old, { now: issuedAt })).toThrow(/ten minutes/);
   });
 
   test("a token for the default store does not open a store of its own, nor the reverse", async () => {
@@ -545,8 +558,7 @@ describe("no path other than state:bootstrap can create the store", () => {
 
   test("dev: the local dev scripts never start Alchemy, so they cannot create or upgrade a store", () => {
     // `alchemy dev` would: it upgrades or creates the store even with CI set (alchemy/src/Cli/exec.ts:78).
-    // When dev moves to Alchemy it must go through alchemyInvocation("dev"), which refuses unless the
-    // store was checked as current (tested above).
+    // The dev kind of alchemyInvocation refuses outright (tested above).
     for (const name of ["dev", "dev:cloudflare", "infra:dev:migrate"]) {
       expect(scripts[name], name).not.toMatch(/alchemy|state-bootstrap|deploy\.mjs/);
     }
