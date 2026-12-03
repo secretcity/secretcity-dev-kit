@@ -9,6 +9,8 @@
 /** What the process looked like when this module ran. */
 export const loadedMode = Object.freeze({
   isLocalDev: process.env.ALCHEMY_DEV === "true",
+  // True only in the child process that baseline-check starts to evaluate the stack.
+  isEvaluation: process.env.BASELINE_CHECK_STACK_FILE !== undefined,
   alchemyDev: process.env.ALCHEMY_DEV,
   alchemyStage: process.env.ALCHEMY_STAGE,
   argv: Object.freeze([...process.argv]),

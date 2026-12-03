@@ -11,10 +11,12 @@ import {
 } from "@secretcity/app-worker/sign-in-settings";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
 import { parseDocument } from "yaml";
 // The mode and stage Alchemy was started with, read as this file starts to load. infra/app.ts is
 // not imported here: it is imported inside the Worker's program (below), after this file has read
 // the mode, the stage and service.yaml, so app code can run only once those are fixed.
+import { resolveAppSecret } from "@secretcity/app-worker/app-secret";
 import { loadedMode, requireUnchangedMode } from "@secretcity/app-worker/stack-mode";
 import {
   appEnvironmentFor,
@@ -122,6 +124,26 @@ const plainEnvironment = (name: string) =>
       Config.map((value) => value.trim()),
     ),
   );
+
+/**
+ * A secret for infra/app.ts (`context.secret("APP_API_KEY")`): a `Redacted` value read from the
+ * environment of the person who runs the plan or deploy. The one place the stack treats secrets
+ * specially (see resolveAppSecret): `baseline-check` evaluates without the value, a real run with
+ * the variable unset stops with a message naming it, and under `alchemy dev` an unset value gets a
+ * placeholder. Plain `Config.String(...).withDefault(...)` reads are not touched.
+ */
+const appSecret = (name: string) =>
+  Effect.try({
+    try: () =>
+      Redacted.make(
+        resolveAppSecret(name, {
+          isEvaluation: loadedMode.isEvaluation,
+          isLocalDev,
+          read: (key) => process.env[key],
+        }),
+      ),
+    catch: (error) => new Error(`alchemy.run.ts: ${(error as Error).message}`),
+  }).pipe(Effect.orDie);
 
 /** Names the kit binds itself; the app file in infra/app.ts may not bind them again. */
 const KIT_BINDINGS = [
@@ -247,6 +269,7 @@ export const web = Cloudflare.Website.Vite(
       isProduction: production,
       isLocal: isLocalDev,
       name: resourceName,
+      secret: appSecret,
     });
     const extraEnv = extra.env;
     for (const name of Object.keys(extraEnv)) {

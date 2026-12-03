@@ -209,6 +209,14 @@ describe("what an env value may be: a stand-in or plain data", () => {
     expect(describeAll(project)).toEqual([]);
   });
 
+  test("a Redacted nested below the top level is refused, saying it is accepted only whole", () => {
+    const project = withWebBinding("        CFG: { token: Redacted.make('x') },");
+    refusedNaming(project, "CFG");
+    expect(errorsOf(project, "BL-701").join("\n")).toContain(
+      "a Redacted is accepted only as a whole binding",
+    );
+  });
+
   test("an array, an object, text, a number, a boolean and null are plain data", () => {
     const project = withWebBinding(
       '        A: [1, "two", { three: [true, null] }],\n        B: { nested: { ok: 1 } },\n        C: 3.5,\n        D: null,',

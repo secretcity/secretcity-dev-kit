@@ -1,6 +1,6 @@
 // Inside the kit, with the kit's own alchemy.run.ts: infra/app.ts written the way the docs say (a
-// secret as a `Redacted` value read from the deployer's environment, docs/first-deploy.md and
-// skills/add-resource) must evaluate.
+// secret bound with `context.secret`, docs/first-deploy.md) must evaluate with the variable unset.
+// The test reads the snippet out of the docs, so the docs and the test cannot drift apart.
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import { evaluateStack } from "../../packages/baseline-check/src/worker-config.t
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const appFile = readFileSync(join(root, "infra/app.ts"), "utf8");
 
-function evaluateWithApp(header, body) {
+function evaluateWithApp(header, body, wholeDefaultExport) {
   const folder = mkdtempSync(join(root, ".stack-secret-"));
   try {
     mkdirSync(join(folder, "infra"));
@@ -20,7 +20,8 @@ function evaluateWithApp(header, body) {
       join(folder, "infra/app.ts"),
       `${header}\n${appFile.replace(
         /^export default[\s\S]*$/m,
-        `export default (context) => Effect.gen(function* () {\n${body}\n});\n`,
+        wholeDefaultExport ??
+          `export default (context) => Effect.gen(function* () {\n${body}\n});\n`,
       )}`,
     );
     return evaluateStack(join(folder, "alchemy.run.ts"));
@@ -29,20 +30,35 @@ function evaluateWithApp(header, body) {
   }
 }
 
-describe("a secret declared in infra/app.ts the way the docs say", () => {
-  test("a Redacted from Config.Redacted (with a default) evaluates", () => {
-    const result = evaluateWithApp(
-      'import * as Config from "effect/Config";\nimport * as Redacted from "effect/Redacted";',
-      '  const apiKey = yield* Effect.orDie(Config.Redacted("APP_API_KEY").pipe(Config.withDefault(Redacted.make(""))));\n  return { env: { API_KEY: apiKey } };',
-    );
+/** The first `ts` code block of the "Secrets, if the app has any" section of docs/first-deploy.md. */
+function documentedSecretSnippet() {
+  const doc = readFileSync(join(root, "docs/first-deploy.md"), "utf8");
+  const section = doc.slice(doc.indexOf("## Secrets, if the app has any"));
+  const match = /```ts\n([\s\S]*?)```/.exec(section);
+  if (match === null)
+    throw new Error("docs/first-deploy.md has no ts snippet in its secrets section");
+  return match[1];
+}
+
+describe("a secret declared in infra/app.ts the way docs/first-deploy.md says", () => {
+  test("the documented snippet evaluates with the variable unset", () => {
+    delete process.env.APP_API_KEY;
+    const snippet = documentedSecretSnippet();
+    expect(snippet).toContain('context.secret("APP_API_KEY")');
+    // The snippet is a whole `export default function appInfra(context)`: use it as written.
+    const result = evaluateWithApp("", "", snippet);
     expect(result.ok, JSON.stringify(result).slice(0, 400)).toBe(true);
+    const env = JSON.stringify(result);
+    expect(env).toContain("API_KEY");
+    expect(env).not.toContain("baseline-check-evaluation");
   });
 
-  test("control: the same infra/app.ts with a plain text value evaluates", () => {
+  test('control: a plain Config.String(...).withDefault("") read keeps its behaviour', () => {
     const result = evaluateWithApp(
-      "",
-      '  return { env: { API_KEY: process.env.APP_API_KEY ?? "" } };',
+      'import * as Config from "effect/Config";',
+      '  const value = yield* Effect.orDie(Config.String("APP_SOME_SETTING").pipe(Config.withDefault("fallback")));\n  return { env: { SETTING: value } };',
     );
     expect(result.ok, JSON.stringify(result).slice(0, 400)).toBe(true);
+    expect(JSON.stringify(result)).toContain("fallback");
   });
 });

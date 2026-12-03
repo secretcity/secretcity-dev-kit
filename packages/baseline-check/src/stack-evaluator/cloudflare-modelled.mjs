@@ -184,6 +184,11 @@ function plainData(path, value, depth = 0) {
     throw new Error(`binding ${path} is nested more than ${MAXIMUM_DEPTH} levels deep`);
   }
   if (types.isProxy(value)) throw new Error(`binding ${path} is a Proxy, not plain data`);
+  if (Redacted.isRedacted(value)) {
+    throw new Error(
+      `binding ${path} holds a Redacted below the top level: a Redacted is accepted only as a whole binding (env: { NAME: secret })`,
+    );
+  }
   const prototype = Object.getPrototypeOf(value);
   const isArray = Array.isArray(value);
   if (

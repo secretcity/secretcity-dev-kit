@@ -66,6 +66,28 @@ describe("sign-in: production never looks like a Preview (0003 section 6, BL-708
     );
     expect(deliveryErrors(project)).not.toEqual([]);
   });
+
+  test("production binding a PREVIEW_* secret (a Redacted) is an error naming it", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "alchemy.run.ts",
+      "        DB: users,\n",
+      '        DB: users,\n        ...(preview ? {} : { PREVIEW_AGENT_SECRET: Redacted.make("x") }),\n',
+    );
+    const found = deliveryErrors(project).join("\n");
+    expect(found).toContain("BL-708");
+    expect(found).toContain("PREVIEW_AGENT_SECRET");
+  });
+
+  test("control: a Preview-only PREVIEW_* secret is accepted", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "alchemy.run.ts",
+      "        DB: users,\n",
+      '        DB: users,\n        ...(preview ? { PREVIEW_AGENT_SECRET: Redacted.make("x") } : {}),\n',
+    );
+    expect(deliveryErrors(project)).toEqual([]);
+  });
 });
 
 describe("Access is declared only from service.yaml, in production only (0003 section 1)", () => {

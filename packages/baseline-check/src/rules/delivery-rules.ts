@@ -592,6 +592,9 @@ const productionIsNotAPreview: StaticRule = {
     const config = project.workerConfig;
     const vars = recordOf(config.data?.vars);
     if (vars === undefined) return [];
+    const secretNames = Array.isArray(config.data?.secrets)
+      ? config.data.secrets.filter((name): name is string => typeof name === "string")
+      : [];
     const text = config.text ?? "";
     const found = [];
     if (vars.APP_ENV === "preview") {
@@ -606,7 +609,10 @@ const productionIsNotAPreview: StaticRule = {
         ),
       );
     }
-    for (const name of Object.keys(vars).filter((key) => key.startsWith("PREVIEW_"))) {
+    const previewNames = [...Object.keys(vars), ...secretNames].filter((key) =>
+      key.startsWith("PREVIEW_"),
+    );
+    for (const name of [...new Set(previewNames)]) {
       found.push(
         finding(
           "BL-708",

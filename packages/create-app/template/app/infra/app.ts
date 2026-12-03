@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import type * as Redacted from "effect/Redacted";
 
 /**
  * What the stack tells your app file about the stage it is building.
@@ -15,6 +16,7 @@ export interface AppInfraContext {
   readonly isProduction: boolean;
   readonly isLocal: boolean;
   name(base: string): string;
+  secret(name: string): Effect.Effect<Redacted.Redacted<string>>;
 }
 
 /**
@@ -32,6 +34,17 @@ export interface AppInfraContext {
  *   return Effect.gen(function* () {
  *     const uploads = yield* Cloudflare.R2.Bucket("Uploads");
  *     return { env: { UPLOADS: uploads } };
+ *   });
+ * }
+ * ```
+ *
+ * A secret (an API key) is bound with `context.secret`, never written in this file:
+ *
+ * ```ts
+ * export default function appInfra(context: AppInfraContext) {
+ *   return Effect.gen(function* () {
+ *     const apiKey = yield* context.secret("APP_API_KEY");
+ *     return { env: { API_KEY: apiKey } };
  *   });
  * }
  * ```

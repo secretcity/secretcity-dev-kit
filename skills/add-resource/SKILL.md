@@ -22,7 +22,7 @@ One Alchemy stack owns the whole app: the kit's part is `alchemy.run.ts` (the Wo
 
    Use `Cloudflare.R2.Bucket`, `Cloudflare.KV.Namespace` (takes `title`), `Cloudflare.Queues.Queue` or `Cloudflare.D1.Database` (takes `migrations: "./migrations"`). Where a resource takes a physical name, build it with `context.name("<base>")`: it adds the stage outside production, so a Preview never shares a resource with production (BL-704).
 
-2. Do not reuse a binding name the kit already uses (they are listed in `infra/app.ts`); the stack refuses a duplicate. Add a secret the same way, as a `Redacted` value read from the environment of whoever deploys it, never as plain text.
+2. Do not reuse a binding name the kit already uses (they are listed in `infra/app.ts`); the stack refuses a duplicate. Add a secret the same way, with `context.secret("NAME")`, which reads the value from the environment of whoever deploys it and refuses a real run when it is unset; never as plain text.
 3. Use the typed binding in the Worker as `env.UPLOADS`. Add the field to `AppWorkerEnvironment` in `apps/web/worker/types.ts` only if a test needs to build the environment without the rest.
 4. For D1 schema, add `migrations/<number>_<what_it_does>.sql`:
    - App migrations count up from the app's own last number and stay below 9000.
