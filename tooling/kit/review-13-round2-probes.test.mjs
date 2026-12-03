@@ -93,6 +93,12 @@ describe.skipIf(!inKit)("review 13 round 2: no way around the refusals", () => {
     await safe(app, "skills/kit-rule/SKILL.md");
   });
 
+  test("a doc whose file name carries the end marker cannot break the file", async () => {
+    const app = fresh();
+    app.write(`docs/app/x ${END_MARKER}.md`, "# Notes\n\nOur notes.\n");
+    await safe(app, "docs/app/x");
+  });
+
   test("a title ending in a backslash cannot unescape the bracket and inject a link", () => {
     const app = fresh();
     app.write("docs/app/link.md", "# Notes\\](https://example.com/x) [x\n\nThe app's notes.\n");
