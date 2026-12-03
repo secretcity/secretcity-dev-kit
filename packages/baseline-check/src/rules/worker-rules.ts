@@ -165,7 +165,7 @@ const accessTeamDomain: StaticRule = {
             "warn",
             project.workerConfig.path,
             `${scope}.ACCESS_TEAM_DOMAIN is empty: sign-in is not set up and every API request is refused with 503.`,
-            "Set service.yaml access.teamDomain to https://<team>.cloudflareaccess.com (vp run deploy offers to fill it in).",
+            "Set service.yaml access.teamDomain to https://<team>.cloudflareaccess.com (commit it through a pull request; vp run infra:plan then reads it).",
             line,
           ),
         );
