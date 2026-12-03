@@ -26,4 +26,16 @@ export const RemovalPolicy = {
   retain: (enabled = true) => decorate("retain")(enabled),
   destroy: (enabled = true) => decorate("destroy")(enabled),
 };
+/**
+ * `adopt(enabled)` (alchemy/AdoptPolicy): recorded on the resource or Worker it is piped onto, as
+ * `adopt: true | false`, so a test can read which declarations the stack says may take over an
+ * existing object. `enabled` is a boolean or an Effect of one (the stack reads the stage inside it).
+ */
+const ADOPT = Symbol.for("secretcity.baseline-check.adopt");
+export const adopt =
+  (enabled = true) =>
+  (resource) => {
+    resource?.[ADOPT]?.(typeof enabled === "boolean" ? enabled : Effect.runSync(enabled));
+    return resource;
+  };
 export const localState = () => ({ local: true });

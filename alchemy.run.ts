@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as Alchemy from "alchemy";
+import { adopt } from "alchemy/AdoptPolicy";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import { appRolesBinding } from "@secretcity/app-worker/app-roles-binding";
 import {
@@ -38,9 +39,10 @@ const appRoot = existsSync(join(stackFolder, "apps/web/vite.config.ts")) ? "apps
 // service.yaml as it was when this file started to load, whole. The state store setting and the
 // stack id come from it, and the program refuses to run if the file is different afterwards.
 const serviceYamlAtLoad = readFileSync(serviceYaml, "utf8");
-const { stackName, stateStore } = readStackSettings();
+const { stackName, stateStore, adoptWorker } = readStackSettings();
 // What this file read from service.yaml, for the guarded commands to compare with what they checked.
-export const stackSettings = { stackName, stateStore };
+// `adoptWorker` is "" or the stack id: the guarded plan and apply refuse any adoption it does not allow.
+export const stackSettings = { stackName, stateStore, adoptWorker };
 
 /**
  * Reads the stable app stack identity from service.yaml before Alchemy plans resources, and the
@@ -50,6 +52,7 @@ export const stackSettings = { stackName, stateStore };
 function readStackSettings(): {
   stackName: string;
   stateStore: { backend?: string; workerName?: string; domain?: string };
+  adoptWorker: string;
 } {
   const document = parseDocument(serviceYamlAtLoad, { uniqueKeys: true });
   if (document.errors.length > 0) {
@@ -88,7 +91,23 @@ function readStackSettings(): {
     }
   }
 
-  return { stackName: manifest.id, stateStore };
+  // `alchemy.adoptWorker`: the one explicit choice that lets the first 2.0 plan of a 1.x app take over
+  // its production Worker (docs/state.md). It names the stack id or it is refused, before anything is evaluated.
+  let adoptWorker = "";
+  const chosen =
+    alchemy !== null && typeof alchemy === "object" && "adoptWorker" in alchemy
+      ? alchemy.adoptWorker
+      : undefined;
+  if (chosen !== undefined && chosen !== null && chosen !== "") {
+    if (chosen !== manifest.id) {
+      throw new Error(
+        "Alchemy stack configuration: alchemy.adoptWorker must equal the service id (the production Worker's name), or be removed.",
+      );
+    }
+    adoptWorker = chosen;
+  }
+
+  return { stackName: manifest.id, stateStore, adoptWorker };
 }
 
 /**
@@ -175,6 +194,11 @@ export const web = Cloudflare.Website.Vite(
     const signIn = readSignInSettings(serviceYaml);
     const appDomain = readAppDomain(serviceYaml);
     const workerName = workerNameFor(kind, stackName, stage);
+    if (adoptWorker !== "" && !production) {
+      process.stderr.write(
+        "note: service.yaml alchemy.adoptWorker applies to the production stage only; ignored here.\n",
+      );
+    }
     // Every physical resource name carries the stage outside production, so a Preview's destroy
     // can only touch resources named for it (docs/state.md).
     const resourceName = (base: string) => resourceNameFor(kind, stackName, stage, base);
@@ -210,6 +234,7 @@ export const web = Cloudflare.Website.Vite(
           ),
         );
       }
+      // Never adopted: the Worker's adoption (below) must not reach the Access application.
       const application = yield* Cloudflare.Access.Application("SignIn", {
         type: "self_hosted",
         name: stackName,
@@ -235,7 +260,7 @@ export const web = Cloudflare.Website.Vite(
             ],
           },
         ],
-      });
+      }).pipe(adopt(false));
       accessAudience = application.aud as unknown as string;
       accessTeamDomain = signIn.teamDomain;
     } else if (preview) {
@@ -372,7 +397,19 @@ export default Alchemy.Stack(
         new Error("alchemy.run.ts: KIT_PREVIEW_OWNER is set for a stage that is not a Preview."),
       );
     }
-    const site = yield* web;
+    // Adoption is explicit and only for the production Worker: `alchemy.adoptWorker` equals the stack id
+    // and the stage is `prod`. Only the Web Worker is wrapped; every other resource keeps the build's
+    // `adopt: false`, and the guarded plan and apply refuse any other adopted row (tooling/kit/infra-adopt.mjs).
+    const adoptsWorker = Effect.gen(function* () {
+      if (adoptWorker === "") return false;
+      const current = yield* Alchemy.Stack;
+      try {
+        return stageKind(current.stage, { isLocalDev }) === "production";
+      } catch {
+        return false;
+      }
+    });
+    const site = yield* web.pipe(adopt(adoptsWorker));
     return {
       serviceId: stackName,
       url: site.url,

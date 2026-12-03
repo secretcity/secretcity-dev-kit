@@ -47,6 +47,7 @@ export function withoutSignInSettings(source) {
   if (
     !document.hasIn(["access"]) &&
     !document.hasIn(["alchemy", "stateStore"]) &&
+    !document.hasIn(["alchemy", "adoptWorker"]) &&
     !document.hasIn(["cloudflare", "domain"])
   )
     return source;
@@ -62,9 +63,11 @@ export function withoutSignInSettings(source) {
   }
   // So is its own hostname.
   if (document.hasIn(["cloudflare", "domain"])) document.deleteIn(["cloudflare", "domain"]);
+  // So is a pending Worker adoption (alchemy.adoptWorker): it names this app's own Worker.
+  if (document.hasIn(["alchemy", "adoptWorker"])) document.deleteIn(["alchemy", "adoptWorker"]);
   // The app's own state store (alchemy.stateStore) is this app's too.
-  if (document.hasIn(["alchemy", "stateStore"])) {
-    document.deleteIn(["alchemy", "stateStore"]);
+  if (document.hasIn(["alchemy", "stateStore"])) document.deleteIn(["alchemy", "stateStore"]);
+  if (document.hasIn(["alchemy"])) {
     const rest = document.getIn(["alchemy"]);
     if (rest === null || rest === undefined || (rest.items && rest.items.length === 0)) {
       document.delete("alchemy");

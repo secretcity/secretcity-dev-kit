@@ -21,6 +21,7 @@ import {
   parsePlanArguments,
   toolProblem,
 } from "./infra-guard.mjs";
+import { adoptionHeadline, adoptionNote, adoptionProblem } from "./infra-adopt.mjs";
 import { describeHolder } from "./infra-lock.mjs";
 import { launchInClone } from "./infra-clone.mjs";
 import { baselineCheckRefusal } from "./state-store.mjs";
@@ -187,6 +188,7 @@ export function planBody(document) {
   const destroys = countDestroys(document);
   const lines = rowLines(document);
   return [
+    ...adoptionHeadline(document),
     ...lines,
     ...(lines.length > 0 ? [""] : []),
     `summary     create ${summary.create}, update ${summary.update + summary.adopted}, replace ${summary.replace}, delete ${summary.delete + summary.orphaned}, run ${summary.run}, unchanged ${summary.noop}`,
@@ -293,6 +295,14 @@ export async function runPlan(argv, ctx) {
       await handle.close?.();
     }
     if (document) {
+      const unadoptable = adoptionProblem({
+        document,
+        stack: settings.stack,
+        adoptWorker: handle.stackSettings?.adoptWorker,
+      });
+      if (unadoptable) throw new Stop(unadoptable);
+      const unneeded = adoptionNote({ document, adoptWorker: handle.stackSettings?.adoptWorker });
+      if (unneeded) note.push(unneeded);
       body = planBody(document);
       if (reasons.length === 0) {
         code = planCode({

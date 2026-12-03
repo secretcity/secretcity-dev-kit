@@ -38,6 +38,7 @@ import {
   parseApplyArguments,
   toolProblem,
 } from "./infra-guard.mjs";
+import { adoptionNote, adoptionProblem } from "./infra-adopt.mjs";
 import { exportDocument, exportKeyFor, writeStateExport } from "./infra-export.mjs";
 import { NotHashable, planCode, planDocument } from "./plan-code.mjs";
 import {
@@ -284,6 +285,14 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
         );
       throw error;
     }
+    const unadoptable = adoptionProblem({
+      document,
+      stack: settings.stack,
+      adoptWorker: handle.stackSettings?.adoptWorker,
+    });
+    if (unadoptable) throw new Stop(unadoptable);
+    const unneeded = adoptionNote({ document, adoptWorker: handle.stackSettings?.adoptWorker });
+    if (unneeded) ctx.out(unneeded);
     const fresh = planCode({
       stack: settings.stack,
       stage: STAGE,

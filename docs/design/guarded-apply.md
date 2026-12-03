@@ -594,6 +594,20 @@ not used.
 **Command lines.** `vp run` hands a script a leading `--`; the plan, apply and unlock parsers accept one and refuse a
 second. Commands printed with a flag use it: `vp run infra:apply -- <code> --allow-destroy --stack reference`.
 
+## Amendment: adopting a 1.x Worker
+
+A Worker `cf deploy` uploaded has no Alchemy tags; `WorkerProvider.read` returns it `Unowned`, and the first 2.0 plan stops with `OwnedBySomeoneElse`. beta.85 offers a global `adopt` build option (`Alchemist/Operations.ts:41,76,81`) and a per-resource `adopt(enabled)` combinator that wins over it (`Plan.ts:1449`, `Resource.ts:124-128`). The engine keeps `adopt: false`; the one way a plan adopts anything is the committed field `alchemy.adoptWorker: <id>`, which makes `alchemy.run.ts` pipe the `Web` Worker alone through `adopt(true)` in production (the Access application is pinned to `adopt(false)`, because a resource registered inside the wrapped effect would inherit the choice). The guard is `tooling/kit/infra-adopt.mjs`, in `infra:plan` (before the code) and `infra:apply` (before the code is compared):
+
+| Plan adopts                                             | Field      | Result                                               |
+| ------------------------------------------------------- | ---------- | ---------------------------------------------------- |
+| nothing                                                 | any        | goes on; with the field, a note to remove it         |
+| exactly one `Cloudflare.Worker` named `<id>`            | `<id>`     | goes on; `ADOPTS Worker <id>` printed above the rows |
+| anything, field unset                                   | unset      | `STOP` (exit 3), nothing changed                     |
+| a second row, or a row of another type, or another name | `<id>`     | `STOP` (exit 3), nothing changed                     |
+| any                                                     | not `<id>` | the stack file refuses as it loads                   |
+
+The plan code hashes the commit and each node's action, so a different choice is a different code and the apply, which plans the same commit again, makes the same choice. `infra:drift` does not apply the guard: it never changes anything.
+
 ## Out of scope
 
 - Creating or upgrading the state store, and creating the retained export bucket: the state-store package

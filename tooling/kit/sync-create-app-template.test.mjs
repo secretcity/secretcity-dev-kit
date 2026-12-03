@@ -70,6 +70,13 @@ test("the template's service.yaml carries no app's sign-in settings", async () =
   );
   expect(own).not.toMatch(/alchemy|stateStore|example\.com/);
   expect(own).toContain("cloudflare:");
+  // A pending Worker adoption is the app's own too; an alchemy block with other settings keeps them.
+  const adopting = withoutSignInSettings(
+    "id: app\nalchemy:\n  adoptWorker: app\n  external:\n    - binding: X\n      owner: y\n",
+  );
+  expect(adopting).not.toMatch(/adoptWorker/);
+  expect(adopting).toContain("external:");
+  expect(withoutSignInSettings("id: app\nalchemy:\n  adoptWorker: app\n")).toBe("id: app\n");
 });
 
 test("templateDrift exempts infra/app.ts only in an app (a folder with kit-app.json)", () => {

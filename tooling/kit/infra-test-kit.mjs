@@ -86,6 +86,7 @@ export function fakeEngine({
   rows = [],
   output = null,
   readError,
+  stackSettings = {},
 } = {}) {
   let planned = 0;
   return {
@@ -96,7 +97,7 @@ export function fakeEngine({
       const handle = {
         stackPlan: plan,
         // What the stack file reports it read from service.yaml (alchemy.run.ts exports it).
-        stackSettings: { stackName: STACK, stateStore: STORE },
+        stackSettings: { stackName: STACK, stateStore: STORE, ...stackSettings },
         stage,
         closed: false,
         close: async () => {

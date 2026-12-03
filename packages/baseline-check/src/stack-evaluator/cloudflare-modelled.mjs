@@ -96,6 +96,8 @@ const entries = new WeakMap();
 
 /** The key the alchemy recorder's `RemovalPolicy.retain()` / `.destroy()` use to reach an entry. */
 export const REMOVAL_POLICY_KEY = Symbol.for("secretcity.baseline-check.removal-policy");
+/** The key the alchemy recorder's `adopt(...)` uses to reach a declaration. */
+export const ADOPT_KEY = Symbol.for("secretcity.baseline-check.adopt");
 
 function declare(family, kind) {
   const construct = (id, props = {}) => {
@@ -121,6 +123,10 @@ function declare(family, kind) {
       [REMOVAL_POLICY_KEY]: (policy) => {
         const entry = entries.get(standIn);
         if (entry !== undefined) entry.removalPolicy = policy;
+      },
+      [ADOPT_KEY]: (value) => {
+        const entry = entries.get(standIn);
+        if (entry !== undefined) entry.adopt = value;
       },
     };
     standIns.set(made, standIn);
@@ -371,6 +377,11 @@ function declareWorker(id, props) {
     [Symbol.iterator]() {
       return Effect.suspend(() => resolve())[Symbol.iterator]();
     },
+    // Alchemy's resources are Effects, so `.pipe(adopt(...))` works on a Worker too.
+    pipe: (...steps) => steps.reduce((value, step) => step(value), worker),
+    [ADOPT_KEY]: (value) => {
+      worker.adopt = value;
+    },
   };
   workerDeclarations.set(worker, { id });
   const resolve = () =>
@@ -398,6 +409,7 @@ function declareWorker(id, props) {
         observability: resolvedProps.observability,
         assets: resolvedProps.assets,
         env,
+        ...(worker.adopt === undefined ? {} : { adopt: worker.adopt }),
       });
       return result;
     });

@@ -333,6 +333,18 @@ test("access.emailDomains is optional and takes a list of domains", () => {
   }
 });
 
+test("alchemy.adoptWorker must be the service id", () => {
+  const check = (adoptWorker) =>
+    validateServiceManifest({ ...validV3, alchemy: { adoptWorker } }, process.cwd());
+  expect(check(validV3.id)).toEqual([]);
+  expect(check("someone-else")).toEqual([
+    "service.alchemy.adoptWorker must equal service.id, the production Worker's name.",
+  ]);
+  expect(check(true)).toEqual([
+    "service.alchemy.adoptWorker must equal service.id, the production Worker's name.",
+  ]);
+});
+
 test("alchemy.stateStore takes a Worker name and a hostname, both optional", () => {
   const check = (stateStore) =>
     validateServiceManifest({ ...validV3, alchemy: { stateStore } }, process.cwd());

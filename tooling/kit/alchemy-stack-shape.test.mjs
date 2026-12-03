@@ -69,9 +69,18 @@ describe("the mode and stage are read before the app's code runs", () => {
 
 describe("the stack and the kit's scripts never take over or force", () => {
   test("nothing adopts resources", () => {
-    for (const path of ["alchemy.run.ts", "infra/app.ts"]) {
-      expect(withoutComments(read(path)), path).not.toMatch(/\badopt\b|--adopt/);
-    }
+    // The app's own extension never adopts. The stack adopts in one way only: the Web Worker, through
+    // `adopt(adoptsWorker)` (alchemy.adoptWorker, production, tooling/kit/infra-adopt.mjs guards the
+    // plan), with the Access application pinned to `adopt(false)`.
+    expect(withoutComments(read("infra/app.ts")), "infra/app.ts").not.toMatch(/\badopt\b|--adopt/);
+    const own = withoutComments(read("alchemy.run.ts"));
+    expect(own).not.toMatch(/--adopt|adopt\(true\)/);
+    expect([...own.matchAll(/\badopt\(([^)]*)\)/g)].map((match) => match[1]).sort()).toEqual([
+      "adoptsWorker",
+      "false",
+    ]);
+    // The engine never takes the global switch.
+    expect(withoutComments(read("tooling/kit/infra-engine.mjs"))).toMatch(/adopt: false/);
     const kit = readdirSync(join(root, "tooling/kit"))
       .filter((name) => name.endsWith(".mjs") && !/\.test\./.test(name))
       .map((name) => [name, withoutComments(read(`tooling/kit/${name}`))]);

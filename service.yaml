@@ -44,9 +44,14 @@ access:
 # ignored `.alchemy/` folder on one machine, for `vp run dev`. A stack that keeps local state cannot
 # be applied to production through the kit: the guarded `infra:plan`, `infra:apply` and `infra:drift`
 # refuse it, because they run in a temporary clone. A Preview (pr-<n>) stage is refused as well.
+# Optional, for an app first deployed with kit 1.x only: `adoptWorker: <id>` (the id above) lets the first
+# 2.0 `infra:plan` take over the production Worker that `cf deploy` uploaded, which has no Alchemy tags.
+# Add it by pull request, check the plan's ADOPTS line, apply, then remove it by pull request. Any other
+# value is refused; a Preview or local run ignores it (docs/state.md, "An app deployed with a 1.x kit").
 # alchemy:
 #   stateStore:
 #     backend: local
+#   adoptWorker: my-app
 cloudflare:
   # The production account's 32-character id (it names the account and is not a secret). `infra:plan`
   # and `infra:apply` refuse unless it equals the account the token reads. Commit it through a pull request.

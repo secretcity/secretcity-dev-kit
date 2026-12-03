@@ -31,7 +31,9 @@ const stub = (name) => new URL(name, here).href;
 const WRAPPED = "baseline-check-sign-in-settings:";
 
 export async function resolve(specifier, context, nextResolve) {
-  if (specifier === "alchemy") return { url: stub("./alchemy-recorder.mjs"), shortCircuit: true };
+  if (specifier === "alchemy" || specifier === "alchemy/AdoptPolicy") {
+    return { url: stub("./alchemy-recorder.mjs"), shortCircuit: true };
+  }
   if (specifier === "@alchemy.run/cloudflare") {
     return { url: stub("./cloudflare-recorder.mjs"), shortCircuit: true };
   }

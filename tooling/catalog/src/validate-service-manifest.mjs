@@ -169,7 +169,7 @@ export function validateServiceManifestV3(manifest, projectRoot = process.cwd())
   }
   if (Object.hasOwn(manifest, "brand")) validateBrand(manifest, errors, projectRoot);
   if (Object.hasOwn(manifest, "template")) validateTemplate(manifest, errors);
-  if (Object.hasOwn(manifest, "alchemy")) validateAlchemy(manifest.alchemy, errors);
+  if (Object.hasOwn(manifest, "alchemy")) validateAlchemy(manifest.alchemy, errors, manifest.id);
   if (Object.hasOwn(manifest, "frame")) validateFrame(manifest.frame, errors);
   if (Object.hasOwn(manifest, "access")) validateAccess(manifest.access, errors);
   if (Object.hasOwn(manifest, "migrations")) validateMigrations(manifest.migrations, errors);
@@ -472,17 +472,22 @@ function validateStateStore(stateStore, errors) {
 }
 
 /** Validates `alchemy.external`: bindings whose resource another stack declares (BL-602). */
-function validateAlchemy(alchemy, errors) {
+function validateAlchemy(alchemy, errors, id) {
   if (alchemy === null || typeof alchemy !== "object" || Array.isArray(alchemy)) {
     errors.push("service.alchemy must be an object.");
     return;
   }
   for (const key of Object.keys(alchemy)) {
-    if (!["external", "stateStore"].includes(key)) {
+    if (!["external", "stateStore", "adoptWorker"].includes(key)) {
       errors.push(`service.alchemy.${key} is not a recognized field.`);
     }
   }
   if (Object.hasOwn(alchemy, "stateStore")) validateStateStore(alchemy.stateStore, errors);
+  // The one explicit choice that lets the first 2.0 plan of a 1.x app take over its Worker
+  // (docs/state.md): it must be the service id, because only the production Worker is named that.
+  if (Object.hasOwn(alchemy, "adoptWorker") && alchemy.adoptWorker !== id) {
+    errors.push("service.alchemy.adoptWorker must equal service.id, the production Worker's name.");
+  }
   if (!Object.hasOwn(alchemy, "external")) return;
   if (!Array.isArray(alchemy.external)) {
     errors.push("service.alchemy.external must be a list.");
