@@ -5,6 +5,16 @@ const channel = childChannel();
 const params = await channel.waitForStart();
 const mode = params.code;
 if (mode === "die") process.kill(process.pid, "SIGKILL");
+if (mode === "ack") {
+  // The engine's own rule: it goes on only after the parent has acknowledged.
+  const ok = await channel.notify("applying", { timeoutMs: 1500 }).then(
+    () => true,
+    () => false,
+  );
+  console.log(`child ack ${ok}`);
+  process.exitCode = ok ? 0 : 3;
+  process.exit(ok ? 0 : 3);
+}
 if (mode === "die-applying") {
   channel.notify("applying");
   await new Promise((resolve) => setTimeout(resolve, 100));

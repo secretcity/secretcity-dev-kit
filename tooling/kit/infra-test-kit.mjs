@@ -261,6 +261,9 @@ export function makeApplyContext(overrides = {}) {
       return "prod";
     },
     readLock: async () => ({ exists: false }),
+    applying: async () => {
+      log.push("applying");
+    },
     signals,
     exitNow: (code) => log.push(`exit:${code}`),
     clock: () => bucket.time,

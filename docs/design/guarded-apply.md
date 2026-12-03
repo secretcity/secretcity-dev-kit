@@ -141,13 +141,14 @@ fresh copy. `infra:plan` for `prod` issues no code while it is empty, and `infra
 
 ### Exit codes (all four commands)
 
-| Code | Meaning                                                                                                                                                                                           |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Done. For `infra:plan`: a plan was printed (with or without a code). For `infra:drift`: in sync.                                                                                                  |
-| 2    | Usage: unknown flag, malformed code, a stage that is not allowed, extra arguments. Nothing was read from Cloudflare.                                                                              |
-| 3    | Stopped before anything in the account changed: a refusal (any guard below) or an error before the apply began. Any lock this run took has been released.                                         |
-| 4    | `infra:drift` only: drift found.                                                                                                                                                                  |
-| 5    | `infra:apply` only: the apply began and did not finish cleanly (an apply error, a re-plan that is not empty, a re-plan that failed, the lock lost or not released). The account may have changed. |
+| Code | Meaning                                                                                                                                                                                                                                                                                   |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Done. For `infra:plan`: a plan was printed (with or without a code). For `infra:drift`: in sync.                                                                                                                                                                                          |
+| 2    | Usage: unknown flag, malformed code, a stage that is not allowed, extra arguments. Nothing was read from Cloudflare.                                                                                                                                                                      |
+| 3    | Stopped before anything in the account changed: a refusal (any guard below) or an error before the apply began. The engine releases the lock it took; when the engine was killed (SIGKILL, power) the lock stays, and the message says so.                                                |
+| 4    | `infra:drift` only: drift found.                                                                                                                                                                                                                                                          |
+| 5    | `infra:apply` only: the apply began and did not finish cleanly (an apply error, an unexpected error after it began, a re-plan that is not empty, a re-plan that failed, the lock lost or not released, or the engine killed after it said it was applying). The account may have changed. |
+| 130  | `infra:apply` only: Ctrl-C twice. The engine left at once and the lock stays (it names the lock id first); the parent words it INCOMPLETE when this came after the apply began.                                                                                                           |
 
 ### Output shape
 
@@ -350,15 +351,21 @@ The failures the brief names, worked through:
 - **Lock lost.** Someone cleared the lock, or heartbeats failed for 90 seconds. Apply stops the Alchemy apply at the next
   interruption point, does not release (the lock is no longer its own) and exits 5. The person waits for any other
   holder to finish, then runs `infra:drift` and plans again.
-- **The process is killed** (closed terminal, power) at any step after 6: the lock stays and its heartbeat stops. After
-  120 seconds `infra:plan` and `infra:apply` call it stale and print the unlock command; a person decides.
+- **The process is killed** (SIGKILL, power) at any step after 6: the lock stays and its heartbeat stops, whatever the
+  exit code (3 before the apply began, 5 after). After 120 seconds `infra:plan` and `infra:apply` call it stale and print
+  the unlock command; a person decides. A closed terminal is not this case: it is SIGHUP, below.
 - **Signals.** The first SIGINT (Ctrl-C), SIGTERM or SIGHUP starts an orderly stop: before step 12 the engine releases
   the lock and exits 3; during step 12 it interrupts Alchemy, releases and exits 5. A closing terminal or a shutdown
   sends SIGHUP or SIGTERM to every process of the job, and the parent passes it on again, so a repeat of SIGTERM or
   SIGHUP while the stop runs is ignored. Only a second SIGINT (Ctrl-C twice) leaves at once, and leaves the lock. The
-  handlers are removed only after the lock release. The engine tells the parent over the channel when it starts
-  applying; if the engine ends unexpectedly before that, the parent says "STOPPED before anything was applied" (exit
-  3), and only after it says "INCOMPLETE ... check with infra:drift" (exit 5).
+  handlers are removed only after the lock release. Before it applies, the engine sends
+  `applying` over the channel and waits (a few seconds) for the parent to reply; the parent records it first. The engine
+  refuses, with exit 3, the lock released and nothing applied, when the channel is closed, the send fails, no reply comes
+  or it has no way to send. So an engine whose parent has gone never applies. If the engine ends unexpectedly before
+  that, the parent says "STOPPED before anything was applied" (exit 3); after it, any end other than 0 and 5 (a signal,
+  SIGKILL, exit 130, exit 1) is worded "INCOMPLETE ... check with infra:drift" and says whether the lock may remain and
+  how to clear it (`infra:unlock -- <id>`; stale after 120 seconds). Any error that is not a refusal, once the apply
+  began, is exit 5 INCOMPLETE too, and the lock release and handler removal run whatever else fails.
 
 `infra:plan` states: read settings, read the account and lock (read-only), plan, print. Any failure before printing is
 exit 3. It never takes the lock and never writes to the account, the state store, the bucket or the repository.

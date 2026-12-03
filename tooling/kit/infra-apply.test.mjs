@@ -75,6 +75,7 @@ describe("a good apply", () => {
       "ask",
       "readState",
       "confirmStore",
+      "applying",
       "apply",
       "close",
       "plan:prod",
@@ -511,6 +512,28 @@ describe("interrupts", () => {
       s.emit("SIGINT");
     });
     expect(second.ctx.log.some((entry) => entry.startsWith("exit:"))).toBe(true);
+  });
+
+  test("the engine tells the parent it is applying after the store check and before the apply, and never without it", async () => {
+    cover("signal: applying notice");
+    const ctx = makeApplyContext({});
+    expect((await run(GOOD, ctx)).exit).toBe(0);
+    const at = (entry) => ctx.log.indexOf(entry);
+    expect(ctx.log.filter((entry) => entry === "applying")).toHaveLength(1);
+    expect(at("confirmStore")).toBeLessThan(at("applying"));
+    expect(at("applying")).toBeLessThan(at("apply"));
+    for (const applying of [
+      undefined,
+      async () => {
+        throw new Error("the channel is closed");
+      },
+    ]) {
+      const refused = makeApplyContext({ ctx: { applying } });
+      expect((await run(GOOD, refused)).exit).toBe(3);
+      expect(applied(refused)).toBe(false);
+      expect(lockObject(refused)).toBeUndefined();
+      expect(refused.errors.join("\n")).toMatch(/nothing was applied/);
+    }
   });
 
   test("a second signal leaves at once", async () => {

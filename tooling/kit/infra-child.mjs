@@ -79,7 +79,9 @@ export function runEngineInChild({
         return;
       }
       if (message.type === "applying") {
+        // Recorded first, then acknowledged: the engine applies only after it gets this reply.
         applying = true;
+        if (child.connected) child.send({ type: "ack", for: "applying" }, () => {});
         return;
       }
       if (message.type === "cancel" && prompts.has(message.id)) {
@@ -103,22 +105,32 @@ export function runEngineInChild({
     });
     // Before the engine says it is applying nothing was changed, so an unexpected end is a stop, and
     // only after it is an incomplete apply that needs a drift check.
+    const LOCK_LEFT =
+      "The apply lock may still be held (its id is on the `lock` line above). After checking that no apply is running: vp run infra:unlock -- <that id>. A lock whose heartbeat stopped is called stale after 120 seconds, and the next vp run infra:apply or infra:plan says so";
     const unexpectedEnd = (what) => {
       if (applying) {
         err(
-          `INCOMPLETE: the apply process ${what}. Check with vp run infra:drift before anything else`,
+          `INCOMPLETE: the apply process ${what} after it began applying. Check with vp run infra:drift before anything else. ${LOCK_LEFT}`,
         );
         return EXIT.incomplete;
       }
       err(
-        `STOPPED before anything was applied: the apply process ${what}. Nothing was changed. The apply lock is released by the engine on its way out; if it was cut short, the next vp run infra:apply names a stale lock and how to clear it`,
+        `STOPPED before anything was applied: the apply process ${what}. Nothing was changed. ${LOCK_LEFT}`,
       );
       return EXIT.stopped;
     };
     child.on("error", () => finish(unexpectedEnd("could not be run or stopped unexpectedly")));
     child.on("exit", (code, signal) => {
-      if (typeof code === "number") return finish(code);
-      return finish(unexpectedEnd(`was ended by ${signal ?? "a signal"}`));
+      if (typeof code !== "number")
+        return finish(unexpectedEnd(`was ended by ${signal ?? "a signal"}`));
+      // After the apply began the engine ends only with 0 (done) or 5 (incomplete) and has said why.
+      // Any other code (a second Ctrl-C leaves with 130, a crash with 1) is an unfinished apply.
+      if (applying && code !== EXIT.done && code !== EXIT.incomplete) {
+        err(
+          `INCOMPLETE: the apply process left with exit ${code} after it began applying. Check with vp run infra:drift before anything else. ${LOCK_LEFT}`,
+        );
+      }
+      return finish(code);
     });
   });
 }
@@ -138,6 +150,7 @@ export function childChannel(proc = process) {
     startReject = reject;
   });
   started.catch(() => {});
+  const acks = new Map();
   // When the parent goes away (killed, crashed, terminal closed) nothing can answer any more: every
   // waiting question is rejected, so the engine stops and releases its lock instead of waiting for ever.
   proc.on("disconnect", () => {
@@ -145,12 +158,18 @@ export function childChannel(proc = process) {
     for (const entry of [...waiting.values()])
       entry.reject(new Error("the parent process went away"));
     waiting.clear();
+    for (const entry of [...acks.values()]) entry.reject(new Error("the parent process went away"));
+    acks.clear();
   });
   proc.on("message", (message) => {
     if (message === null || typeof message !== "object") return;
     if (message.type === "start") {
       const { type, ...rest } = message;
       startResolve({ ...rest, allowDestroy: rest.allowDestroy === true });
+    } else if (message.type === "ack" && acks.has(message.for)) {
+      const entry = acks.get(message.for);
+      acks.delete(message.for);
+      entry.resolve();
     } else if (message.type === "answer" && waiting.has(message.id)) {
       const entry = waiting.get(message.id);
       waiting.delete(message.id);
@@ -167,14 +186,42 @@ export function childChannel(proc = process) {
         started.then(resolve, reject);
       });
     },
-    /** Tells the parent something happened (no answer). A closed channel is ignored. */
-    notify(type) {
-      if (!proc.connected) return;
-      try {
-        proc.send({ type }, () => {});
-      } catch {
-        // The parent has gone.
-      }
+    /**
+     * Tells the parent something and waits for its acknowledgement. Rejects when the channel is
+     * closed, the send fails, the parent goes away, or no reply comes within `timeoutMs`.
+     */
+    notify(type, { timeoutMs = 5000 } = {}) {
+      return new Promise((resolve, reject) => {
+        const gone = () => new Error("the parent process went away");
+        if (!proc.connected) return reject(gone());
+        const timer = setTimeout(() => {
+          acks.delete(type);
+          reject(new Error("the parent did not answer in time"));
+        }, timeoutMs);
+        acks.set(type, {
+          resolve: () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          reject: (error) => {
+            clearTimeout(timer);
+            reject(error);
+          },
+        });
+        try {
+          proc.send({ type }, (error) => {
+            if (error && acks.has(type)) {
+              const entry = acks.get(type);
+              acks.delete(type);
+              entry.reject(gone());
+            }
+          });
+        } catch {
+          acks.delete(type);
+          clearTimeout(timer);
+          reject(gone());
+        }
+      });
     },
     ask(question, { signal } = {}) {
       return new Promise((resolve, reject) => {

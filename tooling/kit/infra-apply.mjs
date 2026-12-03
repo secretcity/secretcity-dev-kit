@@ -166,8 +166,14 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
   let interrupts = 0;
   const onSignal = (name) => () => {
     if (name === "SIGINT") interrupts += 1;
-    if (interrupts > 1) ctx.exitNow(130);
-    else controller.abort();
+    if (interrupts > 1) {
+      // Leaving at once: say which lock stays, before the process goes.
+      if (lock !== undefined)
+        ctx.err(
+          `NOTE: leaving now; the lock ${lock.lockId} is still held. After checking no apply is running: vp run infra:unlock -- ${lock.lockId}${stackFlagFor(settings)} (a lock whose heartbeat stopped is stale after 120 seconds)`,
+        );
+      ctx.exitNow(130);
+    } else controller.abort();
   };
   const handlers = [
     ["SIGINT", onSignal("SIGINT")],
@@ -319,9 +325,16 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
     });
     checkpoint();
 
+    // The parent must know, and say so, before anything changes: if it cannot be told (the channel
+    // is closed, the send fails, no reply, no way to send) nothing is applied.
+    try {
+      await ctx.applying();
+    } catch (error) {
+      throw new Stop(
+        `the parent process could not be told the apply is starting (${error instanceof Error ? escapeForDisplay(error.message) : "an error"}), so nothing was applied`,
+      );
+    }
     phase = "apply";
-    // Tells the parent that changes may now be made, so it can word an unexpected end honestly.
-    ctx.applying?.();
     try {
       await ctx.engine.apply(handle, { signal: controller.signal, storeChecked });
     } catch (error) {
@@ -338,8 +351,9 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
       exit = EXIT.incomplete;
       return exit;
     } finally {
-      await handle.close?.();
+      const closing = handle;
       handle = undefined;
+      await closing.close?.();
     }
     if (lockLost) {
       ctx.err(
@@ -372,8 +386,9 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
       );
       return EXIT.incomplete;
     } finally {
-      await replanHandle?.close?.();
+      const closing = replanHandle;
       replanHandle = undefined;
+      await closing?.close?.();
     }
     ctx.out("re-plan     empty");
 
@@ -390,12 +405,29 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
     ctx.out(`DONE: applied ${given} at ${commit}`);
     return EXIT.done;
   } catch (error) {
-    if (!(error instanceof Stop)) throw error;
+    if (!(error instanceof Stop)) {
+      // Before the apply began an unexpected error is the caller's (main words it as a stop).
+      if (phase === "before") throw error;
+      ctx.err(
+        `INCOMPLETE: an unexpected error after the apply began (${error instanceof Error ? escapeForDisplay(`${error.name}: ${error.message}`) : "an error"}). Check with vp run infra:drift before anything else`,
+      );
+      return EXIT.incomplete;
+    }
     ctx.err(`STOP: ${error.message}`);
     return phase === "before" ? error.exit : EXIT.incomplete;
   } finally {
-    await handle?.close?.();
-    await replanHandle?.close?.();
+    // Each step has its own catch, so a failing close can never skip the lock release or the
+    // removal of the signal handlers.
+    const open = [handle, replanHandle];
+    handle = undefined;
+    replanHandle = undefined;
+    for (const item of open) {
+      try {
+        await item?.close?.();
+      } catch {
+        // The Alchemy scope failed to close; the lock release below still has to run.
+      }
+    }
     if (lock !== undefined) {
       lock.stop();
       if (!lockLost) {

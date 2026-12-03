@@ -122,3 +122,48 @@ test("when the parent goes away every waiting question is rejected, and so is a 
   await expect(waitingToo).rejects.toThrow(/went away/);
   await expect(start).rejects.toThrow(/went away/);
 });
+
+test("the parent acknowledges the applying notice, and the child goes on only after it", async () => {
+  const { exit } = await run({ code: "ack", allowDestroy: false, stage: "prod" }, async () => "");
+  expect(exit).toBe(0);
+});
+
+test("a parent that never acknowledges leaves the child refusing (exit 3)", async () => {
+  const { runEngineInChild: real } = await import("./infra-child.mjs");
+  const { fork } = await import("node:child_process");
+  const exit = await real({
+    entry: fixture,
+    args: [],
+    start: { code: "ack", allowDestroy: false, stage: "prod" },
+    ask: async () => "",
+    signals: quiet,
+    err: () => {},
+    // A parent whose channel swallows the notice: the child's message never reaches it.
+    forkProcess: (entry, args, options) => {
+      const child = fork(entry, args, options);
+      const emit = child.emit.bind(child);
+      child.emit = (name, message, ...rest) =>
+        name === "message" && message?.type === "applying" ? false : emit(name, message, ...rest);
+      return child;
+    },
+  });
+  expect(exit).toBe(3);
+}, 20_000);
+
+test("a channel that is closed, or a send that fails, rejects the notice at once", async () => {
+  const { EventEmitter } = await import("node:events");
+  const closed = new EventEmitter();
+  closed.connected = false;
+  closed.send = () => false;
+  await expect(childChannel(closed).notify("applying")).rejects.toThrow(/went away/);
+  const failing = new EventEmitter();
+  failing.connected = true;
+  failing.send = (message, callback) => setImmediate(() => callback(new Error("closed")));
+  await expect(childChannel(failing).notify("applying")).rejects.toThrow(/went away/);
+  const silent = new EventEmitter();
+  silent.connected = true;
+  silent.send = (message, callback) => callback(null);
+  await expect(childChannel(silent).notify("applying", { timeoutMs: 30 })).rejects.toThrow(
+    /did not answer/,
+  );
+});
