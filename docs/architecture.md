@@ -35,12 +35,12 @@ Cloudflare serves the built app as static assets with `notFoundHandling: "single
 
 ## Who owns what
 
-| Part                                        | Owner                                         | How it changes                                                                    |
-| ------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------- |
-| Worker code, production and Previews        | Workers Builds                                | Push to `main`, or to any other branch for a Preview                              |
-| D1 databases and other supporting resources | The app's Alchemy stack, stage `prod`         | `vp run infra:plan`, then a person runs `vp run infra:deploy`                     |
-| The state store                             | Alchemy, once per account ([state](state.md)) | `vp run deploy` creates it after you confirm                                      |
-| Checks                                      | GitHub Actions                                | `vp run ready` and a gitleaks scan on every push; holds no Cloudflare credentials |
+| Part                                        | Owner                                         | How it changes                                                                     |
+| ------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Worker code, production and Previews        | Workers Builds                                | Push to `main`, or to any other branch for a Preview                               |
+| D1 databases and other supporting resources | The app's Alchemy stack, stage `prod`         | `vp run infra:plan`, then a person runs `vp run infra:deploy`                      |
+| The state store and its export bucket       | Alchemy, once per account ([state](state.md)) | A person runs `vp run state:bootstrap` and confirms; `vp run state:check` reads it |
+| Checks                                      | GitHub Actions                                | `vp run ready` and a gitleaks scan on every push; holds no Cloudflare credentials  |
 
 Each resource has exactly one owner, so no two tools fight over it. Alchemy never uploads the Worker, and Workers Builds never creates a database. [ADR 0001](../decisions/0001-alchemy-app-resource-lifecycle.md) records why.
 

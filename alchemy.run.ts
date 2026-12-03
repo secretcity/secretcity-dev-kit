@@ -119,11 +119,10 @@ export default Alchemy.Stack(
       name: `${stackName}-users-preview`,
       migrations: "./migrations",
     });
-    // Dated JSON exports of this stack's state, written by `vp run state:export` before every
-    // deploy (docs/state.md). Private: no public access, no custom domain.
-    const stateExports = yield* Cloudflare.R2.Bucket("StateExports", {
-      name: `${stackName}-infra-state`,
-    });
+    // The bucket for dated state exports is deliberately NOT declared here. It belongs to the
+    // account, not to this stack: `vp run state:bootstrap` creates it, so `alchemy destroy` on
+    // this stack cannot remove the backups (docs/state.md; tooling/kit/state-store.test.mjs holds
+    // that as a test).
 
     // Cloudflare Access in front of the Worker and its Preview URLs. Only the people listed in
     // service.yaml `access` get through, signing in by a one-time PIN or the named login method;
@@ -143,7 +142,6 @@ export default Alchemy.Stack(
       productionDatabaseId: productionUsers.databaseId,
       previewDatabaseName: previewUsers.databaseName,
       previewDatabaseId: previewUsers.databaseId,
-      stateExportBucket: stateExports.bucketName,
     };
     if (workerId === "none") return { ...outputs, accessAudience: "" };
 

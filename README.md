@@ -22,10 +22,11 @@ cp .env.example .env
 Open `.env` and fill in `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (git ignores the file; the token's permissions are listed in [first deploy](docs/first-deploy.md)). Then deploy.
 
 ```sh
+vp run state:bootstrap   # once per account: Alchemy's state store and a retained backup bucket
 vp run deploy
 ```
 
-You see it check your token, read the account, and offer to create Alchemy's state store (a small Worker that remembers what the kit created) and to fill in `service.yaml` with your address and team domain. It then shows a plan of every change and waits for you to type `yes`; it never runs unattended. When it finishes it prints the app's address, `https://<id>.<subdomain>.workers.dev`.
+`state:bootstrap` shows what it will create (Alchemy's state store, a small Worker that remembers what the kit created, and a private bucket for state backups) and waits for you to type `yes`. `vp run deploy` then checks your token, reads the account and offers to fill in `service.yaml` with your address and team domain. It shows a plan of every change and waits for you to type `yes`; neither command runs unattended. When it finishes it prints the app's address, `https://<id>.<subdomain>.workers.dev`.
 
 Open the address and sign in with the address you listed: Cloudflare Access emails you a one-time code. You land in the app, and `/admin/users` lists you as `admin`. Commit `service.yaml` and `apps/web/deployment.json` afterwards. [First deploy](docs/first-deploy.md) has the details and the check; [troubleshooting](docs/troubleshooting.md) covers what can go wrong. To work locally instead, `vp run dev` signs you in as `admin@example.test`, and `/kumo` shows every component.
 

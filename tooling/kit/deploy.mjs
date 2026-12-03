@@ -1,9 +1,13 @@
 // The kit's one deploy path (docs/first-deploy.md, docs/state.md).
 //
 //   vp run deploy            plan, ask for a typed yes, apply, upload the Worker, print the URL
-//   vp run infra:plan        read-only: shows what a deploy would change; never creates the store
-//   vp run state:bootstrap   creates Alchemy's state store in the account, after a typed yes
-//   vp run state:export      writes a dated JSON export of this stack's state to its R2 bucket
+//   vp run infra:plan        read-only: shows what a deploy would change
+//   vp run state:export      writes a dated JSON export of this stack's state to the retained bucket
+//
+// The state store and the export bucket are made by `vp run state:bootstrap` (state-bootstrap.mjs),
+// never here. Every Alchemy command this file starts is built by `alchemyInvocation`
+// (state-store.mjs), which sets CI=true so Alchemy refuses to create or upgrade a store, and this
+// file stops first unless `state:check`'s read says the store is current.
 //
 // Credentials: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID from the environment, else from the
 // ignored `.env` at the repository root. Both Alchemy and `cf` read them; they are passed to child
@@ -15,6 +19,14 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
+import {
+  alchemyInvocation,
+  checkReport,
+  checkStateStore,
+  exportBucketName,
+  makeReader,
+  readExpectedStoreVersion,
+} from "./state-store.mjs";
 import {
   STAGE,
   deploymentRecordFrom,
@@ -43,11 +55,9 @@ const API = "https://api.cloudflare.com/client/v4";
 const [mode = "deploy", ...rest] = process.argv.slice(2);
 const stageFlag =
   rest.length === 0 || (rest.length === 2 && rest[0] === "--stage" && rest[1] === STAGE);
-if (!["deploy", "plan", "state-export", "state-bootstrap"].includes(mode) || !stageFlag) {
+if (!["deploy", "plan", "state-export"].includes(mode) || !stageFlag) {
   // There is deliberately no flag that answers "yes" for the person.
-  console.error(
-    `usage: node tooling/kit/deploy.mjs [deploy|plan|state-export|state-bootstrap] [--stage ${STAGE}]`,
-  );
+  console.error(`usage: node tooling/kit/deploy.mjs [deploy|plan|state-export] [--stage ${STAGE}]`);
   process.exit(2);
 }
 
@@ -116,10 +126,23 @@ function run(command, args, options = {}) {
   }
   return result.stdout;
 }
-const alchemy = (args, options) => run("vp", ["exec", "alchemy", ...args], options);
+/** The state store's verdict from this run's read-only check; `deploy` needs it to be `current`. */
+let storeState = "unchecked";
+/**
+ * Runs one Alchemy command, built by `alchemyInvocation` so its environment carries CI=true. The
+ * `bootstrap` kind is not reachable from here: state-bootstrap.mjs owns it.
+ */
+const alchemy = (kind, options = {}) => {
+  const invocation = alchemyInvocation(kind, {
+    env: { ...childEnvironment, ...options.env },
+    args: options.args,
+    storeState,
+  });
+  return run(invocation.command, invocation.args, { ...options, env: invocation.env });
+};
 
 // --- what the account holds ------------------------------------------------------------------
-async function readAccount(workerName, stateStoreWorker) {
+async function readAccount(workerName) {
   const scripts = await cloudflare(`/accounts/${accountId}/workers/scripts`);
   if (scripts.status === 401 || scripts.status === 403) {
     stop(
@@ -130,44 +153,24 @@ async function readAccount(workerName, stateStoreWorker) {
   const list = Array.isArray(scripts.body.result) ? scripts.body.result : [];
   const subdomain = await cloudflare(`/accounts/${accountId}/workers/subdomain`);
   return {
-    hasStateStore: list.some((script) => script?.id === stateStoreWorker),
     workerTag: workerTagFrom(list, workerName),
     subdomain: subdomain.ok ? subdomain.body.result?.subdomain : undefined,
   };
 }
 
-// --- state store and export ------------------------------------------------------------------
-async function bootstrapStateStore({ workerName, domain }) {
-  console.log(
-    `This account has no Alchemy state store named ${workerName} yet. Alchemy keeps what it created in a small Worker of that name, with a Durable Object and two values in Secrets Store (an access token and an encryption key).${domain ? ` It is served on https://${domain}, attached to the Worker as a custom domain.` : " It is created once per account."} docs/state.md explains it.`,
-  );
-  if (!(await confirm(`Create the state store ${workerName} in this account now?`)))
-    stop("nothing changed.");
-  // Bootstraps the store alchemy.run.ts configures, which reads the same service.yaml setting.
-  alchemy(["state", "bootstrap"], { env: { KIT_WORKER_ID: "none" } });
-}
-
+// --- export ----------------------------------------------------------------------------------
 async function exportState(stack) {
-  const read = spawnSync(
-    "vp",
-    [
-      "exec",
-      "alchemy",
-      "state",
-      "read",
-      `${stack}/${STAGE}`,
-      "--recursive",
-      "--log-level",
-      "error",
-    ],
-    {
-      cwd: root,
-      env: childEnvironment,
-      stdio: ["inherit", "pipe", "pipe"],
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-    },
-  );
+  const invocation = alchemyInvocation("read", {
+    env: childEnvironment,
+    args: [`${stack}/${STAGE}`, "--recursive", "--log-level", "error"],
+  });
+  const read = spawnSync(invocation.command, invocation.args, {
+    cwd: root,
+    env: invocation.env,
+    stdio: ["inherit", "pipe", "pipe"],
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
   const outcome = stateReadOutcome(read);
   if (outcome.problem) {
     // Alchemy's own message, which names the cause; it holds no state values.
@@ -181,11 +184,14 @@ async function exportState(stack) {
   const state = outcome.state;
   // Only the JSON goes to the bucket, never a log line around it.
   const raw = JSON.stringify(state, null, 2);
-  const bucket = `${stack}-infra-state`;
+  // The account's retained bucket (docs/state.md), made by `vp run state:bootstrap`; not part of
+  // this stack, so a destroy of it cannot remove the exports.
+  const bucket = exportBucketName(stateStore.workerName);
   const exists = await cloudflare(`/accounts/${accountId}/r2/buckets/${bucket}`);
   if (!exists.ok) {
-    console.log(`The export bucket ${bucket} does not exist yet; this deploy creates it.`);
-    return "no-bucket";
+    stop(
+      `the export bucket ${bucket} is not in this account (HTTP ${exists.status}); run \`vp run state:bootstrap\` first. Nothing was deployed.`,
+    );
   }
   const key = exportKey(stack);
   // The export holds the stack's state as stored (decrypted). It goes from memory to the private
@@ -331,12 +337,13 @@ async function resolveNamedLoginMethod(name, { required }) {
 function planAndApply(workerTag, label) {
   const env = { KIT_WORKER_ID: workerTag ?? "none", KIT_LOGIN_METHOD_ID: loginMethodId };
   step(`Plan: ${label}`);
-  alchemy(["plan", "--stage", STAGE], { env });
+  alchemy("plan", { env });
   return env;
 }
 
 function readOutputs(stack) {
-  const raw = alchemy(["state", "read", `${stack}/${STAGE}/output`, "--log-level", "error"], {
+  const raw = alchemy("read", {
+    args: [`${stack}/${STAGE}/output`, "--log-level", "error"],
     capture: true,
   });
   const outputs = parseCapturedJson(raw);
@@ -361,28 +368,30 @@ const workerName = stack;
 
 step("Checking the account");
 const stateStore = manifest.stateStore;
-const localState = stateStore.backend === "local";
-const account = await readAccount(workerName, stateStore.workerName);
-console.log(
-  localState
-    ? "State: kept on this machine in .alchemy/state (service.yaml alchemy.stateStore); exported to R2 on every deploy."
-    : `State store ${stateStore.workerName}${stateStore.domain ? ` on ${stateStore.domain}` : ""}: ${account.hasStateStore ? "present" : "not created yet"}`,
-);
+const account = await readAccount(workerName);
+// The same read-only check as `vp run state:check`. This script never creates or upgrades the
+// store: it stops, and a person runs `vp run state:bootstrap`.
+const storeCheck = await checkStateStore({
+  reader: makeReader({ token: credentials.values.CLOUDFLARE_API_TOKEN }),
+  accountId,
+  stateStore,
+  expectedVersion: readExpectedStoreVersion(),
+});
+for (const line of checkReport(storeCheck)) console.log(line);
 console.log(`This app's Worker: ${account.workerTag ? "deployed before" : "not deployed yet"}`);
-
-if (mode === "state-bootstrap") {
-  if (localState) console.log("State is kept on this machine: there is no store to create.");
-  else if (account.hasStateStore) console.log("The state store already exists: nothing to do.");
-  else await bootstrapStateStore(stateStore);
-  process.exit(0);
+if (storeCheck.store !== "current") {
+  stop(
+    storeCheck.store === "unknown"
+      ? "the state store could not be told apart from a missing one, so nothing was run. Fix what the line above says, or run `vp run state:check`."
+      : `the state store is ${storeCheck.store}. A person runs \`vp run state:bootstrap\` to create or upgrade it; \`vp run deploy\` and \`vp run infra:plan\` never do.`,
+  );
 }
-if (!localState && !account.hasStateStore) {
-  if (mode === "deploy") await bootstrapStateStore(stateStore);
-  else
-    stop(
-      `this account has no Alchemy state store named ${stateStore.workerName} yet. \`vp run deploy\` (or \`vp run state:bootstrap\`) creates it; a plan never does.`,
-    );
+if (mode !== "plan" && storeCheck.bucket !== "present") {
+  stop(
+    `the export bucket ${storeCheck.bucketName} is ${storeCheck.bucket}. Run \`vp run state:bootstrap\` first: every deploy exports the state to it before changing anything.`,
+  );
 }
+storeState = storeCheck.store;
 if (mode === "state-export") {
   await exportState(stack);
   process.exit(0);
@@ -410,11 +419,11 @@ const firstUpload = account.workerTag === undefined;
 const env = planAndApply(
   account.workerTag,
   firstUpload
-    ? "first pass: the databases and the export bucket (the Access application follows once the Worker exists)"
-    : "the databases, the export bucket and the Access application",
+    ? "first pass: the databases (the Access application follows once the Worker exists)"
+    : "the databases and the Access application",
 );
 if (!(await confirm("Apply this plan to your Cloudflare account?"))) stop("nothing changed.");
-alchemy(["deploy", "--stage", STAGE, "--yes"], { env });
+alchemy("deploy", { env });
 const outputs = readOutputs(stack);
 writeRecord(deploymentRecordFrom(outputs));
 
@@ -426,7 +435,7 @@ step(
 run("vp", ["-C", "apps/web", "exec", "cf", "deploy"]);
 
 if (firstUpload) {
-  const after = await readAccount(workerName, stateStore.workerName);
+  const after = await readAccount(workerName);
   if (!after.workerTag)
     stop(
       "the Worker uploaded but its id is not listed yet; run `vp run deploy` again in a minute.",
@@ -446,7 +455,7 @@ if (firstUpload) {
       "the app is deployed but closed (no Access application). Run `vp run deploy` again to finish.",
     );
   }
-  alchemy(["deploy", "--stage", STAGE, "--yes"], { env: second });
+  alchemy("deploy", { env: second });
   const secondOutputs = readOutputs(stack);
   writeRecord(deploymentRecordFrom(secondOutputs));
   step("Uploading the Worker with the Access audience");

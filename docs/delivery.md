@@ -35,7 +35,7 @@ A migration file that has been applied is recorded by name and by content hash i
 
 ### State store upgrades
 
-The shared `alchemy-state-store` Worker is upgraded by the first stack run on a newer Alchemy (v7 to v8 with 2.0.0-beta.85). Take the R2 export first (by hand in a standalone app; the monorepo's apply script does it), and afterwards run `alchemy state bootstrap --backend cloudflare` on every machine so the profile's cached store URL points at the live Worker.
+The shared `alchemy-state-store` Worker is upgraded by the first stack run on a newer Alchemy (v7 to v8 with 2.0.0-beta.85). `vp run state:check` says `outdated` first, and only `vp run state:bootstrap` upgrades the store, after a typed yes. Take the R2 export first (`vp run state:export`), and afterwards run `alchemy state bootstrap --backend cloudflare` on every other machine so the profile's cached store URL points at the live Worker.
 
 ## Environments
 
