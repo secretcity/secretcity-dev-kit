@@ -244,10 +244,25 @@ export const web = Cloudflare.Website.Vite(
       ({ accessAudience, accessTeamDomain, agentClientId } = previewSignInFrom(process.env));
     }
 
-    const users = Cloudflare.D1.Database("Users", {
+    // The logical ids below are part of the state, so they are not renamed. An app made with kit 1.x
+    // holds `UsersProduction` and `UsersPreview` in its production state; a new id for the same
+    // physical name would adopt the database, and the old id would then be deleted as an orphan,
+    // taking the database with it. Production keeps the 1.x id and name (docs/state.md, "An app
+    // deployed with a 1.x kit"); a Preview or a local run may use any id. No database is ever
+    // deleted by a removed declaration: the policy is retain, which drops the state row only.
+    const users = Cloudflare.D1.Database(production ? "UsersProduction" : "Users", {
       name: production ? `${stackName}-users-production` : resourceName("users"),
       migrations: "./migrations",
-    });
+    }).pipe(Alchemy.RemovalPolicy.retain(production));
+    if (production) {
+      // 1.x declared a shared Preview database here. Declaring it again keeps the first 2.0 apply from
+      // deleting it as an orphan, and `retain` is written to its state row, so a later release can
+      // stop declaring it and the engine then forgets it without deleting it. Nothing binds it.
+      yield* Cloudflare.D1.Database("UsersPreview", {
+        name: `${stackName}-users-preview`,
+        migrations: "./migrations",
+      }).pipe(Alchemy.RemovalPolicy.retain());
+    }
     // Your own resources and bindings (infra/app.ts). It is imported only now, so that it runs after
     // this file has fixed the mode, the stage and service.yaml, and the program refuses to go on if
     // it changed any of them. Its `env` is added below; the names the kit binds are refused.
