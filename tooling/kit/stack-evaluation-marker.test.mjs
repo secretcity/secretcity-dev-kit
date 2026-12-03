@@ -1,10 +1,13 @@
 // A real plan or deploy can never be taken for a checker evaluation, and the deploy credential is
 // never an app secret. No account, no network.
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
 import { resolveAppSecret } from "../../packages/app-worker/src/app-secret.mjs";
+import { main as infraMain } from "./infra.mjs";
 import { localDevInvocation } from "./local-dev.mjs";
 import { main as bootstrap } from "./state-bootstrap.mjs";
 import { alchemyInvocation, baselineCheckRefusal, confirmStoreCurrent } from "./state-store.mjs";
@@ -155,6 +158,40 @@ describe("commands that run a real plan or deploy refuse a leftover BASELINE_CHE
     expect(run.status).toBe(3);
     expect(run.stderr).toContain("BASELINE_CHECK_STAGES");
     expect(run.stderr).toContain("baseline checker");
+  });
+
+  test("plan, drift, apply and state-export refuse it before any .env is read", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "marker-env-"));
+    try {
+      writeFileSync(join(dir, ".env"), "CLOUDFLARE_API_TOKEN=token-must-not-be-read-r11\n");
+      for (const command of ["plan", "drift", "apply", "state-export"]) {
+        let envRead = false;
+        const lines = [];
+        const saved = console.error;
+        console.error = (line) => lines.push(line);
+        let code;
+        try {
+          code = await infraMain({
+            argv: command === "apply" ? [command, "ABCD-1234-EFGH"] : [command],
+            env: { PATH: "/usr/bin", BASELINE_CHECK_STAGES: "[]" },
+            base: `${dir}/`,
+            overrides: {
+              readText: (path) => {
+                envRead = true;
+                return path.endsWith(".env") ? "CLOUDFLARE_API_TOKEN=x\n" : undefined;
+              },
+            },
+          });
+        } finally {
+          console.error = saved;
+        }
+        expect(code, command).toBe(3);
+        expect(lines.join("\n"), command).toContain("BASELINE_CHECK_STAGES");
+        expect(envRead, `${command} read a file`).toBe(false);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("the state bootstrap stops the same way", async () => {

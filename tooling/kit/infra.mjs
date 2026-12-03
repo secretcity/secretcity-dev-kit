@@ -53,6 +53,7 @@ import { deriveS3Credentials, makeBucket } from "./r2-s3.mjs";
 import { readRepositoryRecord } from "./repository-record.mjs";
 import {
   ALCHEMY_PASSED_THROUGH,
+  baselineCheckRefusal,
   checkStateStore,
   confirmStoreCurrent,
   exportBucketName,
@@ -567,6 +568,15 @@ export async function main({
       "STOP: usage: node tooling/kit/infra.mjs <plan|apply|drift|unlock|state-export> [arguments]",
     );
     return EXIT.usage;
+  }
+  // A shell that carries BASELINE_CHECK_* is a checker's. Plan, drift, apply, state-export and the
+  // engines refuse it here, before the context reads `.env`, so no credential is loaded at all.
+  if (command !== "unlock") {
+    const leftover = baselineCheckRefusal(env);
+    if (leftover !== "") {
+      console.error(`STOP: ${leftover}`);
+      return EXIT.stopped;
+    }
   }
   // plan and drift force CI=true; apply and unlock refuse a caller that has it, and set it for Alchemy later.
   const forcesCi = ["plan", "drift", "plan-engine", "drift-engine"].includes(command);

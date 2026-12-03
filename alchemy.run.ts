@@ -194,7 +194,7 @@ export const web = Cloudflare.Website.Vite(
       if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(subdomain)) {
         return yield* Effect.die(
           new Error(
-            "alchemy.run.ts: the account's workers.dev name is unknown; run it through `vp run infra:plan` or `vp run deploy`, which read it.",
+            "alchemy.run.ts: the account's workers.dev name is unknown; run it through `vp run infra:plan` or `vp run infra:apply <code>`, which read it.",
           ),
         );
       }
@@ -320,7 +320,7 @@ export type Env = Cloudflare.InferEnv<typeof web>;
 
 /**
  * The app's Alchemy stack: the Worker, its D1 database and, in production, the Access application
- * in front of it. Run it only through `vp run dev`, `vp run infra:plan` or `vp run deploy`
+ * in front of it. Run it only through `vp run dev`, `vp run infra:plan` or `vp run infra:apply <code>`
  * (tooling/kit), which build every Alchemy command line (tooling/kit/state-store.mjs).
  */
 export default Alchemy.Stack(

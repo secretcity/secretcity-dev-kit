@@ -285,7 +285,7 @@ const standardScripts: StaticRule = {
             "error",
             path,
             `A workflow runs "${match[1]}".`,
-            "Deploys are operator actions: remove the step; a person runs `vp run deploy`.",
+            "Deploys are operator actions: remove the step; a person runs `vp run infra:apply <code>`.",
             lineOfOffset(text, match.index),
           ),
         );

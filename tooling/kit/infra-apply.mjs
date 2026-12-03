@@ -187,11 +187,21 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
   ];
   for (const [name, handler] of handlers) ctx.signals.on(name, handler);
   // The message of anything thrown, without ever throwing itself (a getter can).
-  const describe = (error) => {
+  const describe = (error, { withName = false } = {}) => {
     try {
-      return error instanceof Error ? escapeForDisplay(String(error.message)) : "an error";
+      if (!(error instanceof Error)) return "an error";
+      const text = withName ? `${error.name}: ${error.message}` : String(error.message);
+      return escapeForDisplay(text);
     } catch {
       return "an error";
+    }
+  };
+  // `instanceof` can throw on a hostile object (a proxy, a getter on the prototype): never outside a guard.
+  const isStop = (candidate) => {
+    try {
+      return candidate instanceof Stop;
+    } catch {
+      return false;
     }
   };
   // A failure while cleaning up is said and never thrown (see the `finally` below). The prefix
@@ -442,13 +452,13 @@ export async function runApplyEngine({ code: given, allowDestroy, stage }, ctx) 
     return EXIT.done;
   } catch (error) {
     // Before the apply began an unexpected error is the caller's (main words it as a stop).
-    if (!(error instanceof Stop) && phase === "before") throw error;
+    if (!isStop(error) && phase === "before") throw error;
     // Once the apply began nothing may reject: any failure in the report itself (a stream that is
     // gone, a message that cannot be read) still ends as exit 5.
     try {
-      if (!(error instanceof Stop)) {
+      if (!isStop(error)) {
         ctx.err(
-          `INCOMPLETE: an unexpected error after the apply began (${describe(error)}). Check with vp run infra:drift before anything else`,
+          `INCOMPLETE: an unexpected error after the apply began (${describe(error, { withName: true })}). Check with vp run infra:drift before anything else`,
         );
         return EXIT.incomplete;
       }

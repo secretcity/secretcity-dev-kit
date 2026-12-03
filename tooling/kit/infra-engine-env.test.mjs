@@ -46,3 +46,34 @@ process.disconnect();
   expect(names.filter((name) => name.startsWith("BASELINE_CHECK_"))).toEqual([]);
   expect(names).toContain("KIT_ENGINE_ENV_CONTROL");
 });
+
+test("the engine's own environment preparation takes BASELINE_CHECK_* and ALCHEMY_* out before Alchemy is built", async () => {
+  const base = mkdtempSync(join(tmpdir(), "engine-prep-"));
+  roots.push(base);
+  const ctx = makeContext({
+    command: "plan-engine",
+    base: `${realpathSync(base)}/`,
+    env: {
+      PATH: "/usr/bin",
+      CLOUDFLARE_API_TOKEN: "t".repeat(40),
+      CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
+    },
+    overrides: { out: () => {}, err: () => {} },
+  });
+  const saved = { ...process.env };
+  process.env.BASELINE_CHECK_SECRETS = "value-never-kept";
+  process.env.ALCHEMY_PROFILE = "someone-else";
+  try {
+    // The real engine then fails (there is no stack file here); what matters is what it left behind.
+    await ctx.engine.plan({ stage: "prod" }).catch(() => {});
+    expect(Object.keys(process.env).filter((name) => name.startsWith("BASELINE_CHECK_"))).toEqual(
+      [],
+    );
+    expect(process.env.ALCHEMY_PROFILE).toBeUndefined();
+    expect(process.env.CI).toBe("true");
+    expect(process.env.CLOUDFLARE_ACCOUNT_ID).toBe("a".repeat(32));
+  } finally {
+    for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
+    Object.assign(process.env, saved);
+  }
+});

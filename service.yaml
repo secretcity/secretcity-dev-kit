@@ -13,7 +13,7 @@ brand:
   tile: d
   family: secretcity.dev
 # Sign-in (docs/baseline.md, Sign-in). Cloudflare Access signs people in; the Worker checks the
-# Access token and then these lists. `vp run deploy` declares the Access application from the same
+# Access token and then these lists. `vp run infra:apply <code>` declares the Access application from the same
 # lists, so the Access gate and the app's own check agree.
 access:
   # Your Zero Trust team domain: https://<team>.cloudflareaccess.com (Zero Trust, Settings, Custom
@@ -33,7 +33,7 @@ access:
   memberGroups: []
   # Optional: the name of an existing login method on the account (Zero Trust, Settings,
   # Authentication, Login methods), such as your company's identity provider. Empty: sign-in by a
-  # one-time PIN emailed to a listed address; `vp run deploy` finds that method or offers to turn
+  # one-time PIN emailed to a listed address; `vp run infra:apply <code>` finds that method or offers to turn
   # it on. Set: the Access application allows only the named method, which the deploy looks up and
   # never creates or changes.
   loginMethod: ""
@@ -53,7 +53,7 @@ cloudflare:
   # The Alchemy stack that owns the Worker, its database and the Access application.
   configPath: alchemy.run.ts
   deploymentOwner: alchemy
-  # Optional: the app's own hostname, in one of the account's zones. `vp run deploy` adds it to the
+  # Optional: the app's own hostname, in one of the account's zones. `vp run infra:apply <code>` adds it to the
   # Access application first, then attaches it to the Worker as a custom domain. The workers.dev
   # address stays on, behind the same Access application; Previews use it.
   # domain: app.example.com

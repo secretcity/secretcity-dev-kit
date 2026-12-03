@@ -1,6 +1,6 @@
 name: CI
 
-# Verification only. The Alchemy stack owns the Worker, and a person deploys it with `vp run deploy`;
+# Verification only. The Alchemy stack owns the Worker, and a person plans and applies it with the guarded production commands (docs/delivery.md);
 # this workflow holds no Cloudflare credentials and never deploys.
 
 # Pushes to main, and pull requests into any branch, so a pull request stacked on another one is
