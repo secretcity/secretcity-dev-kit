@@ -1,6 +1,6 @@
 # Agent instructions: secretcity-dev-kit
 
-A baseline for web apps on Cloudflare Workers: React with Cloudflare's Kumo components, the secretcity.dev design system, Cloudflare Access sign-in checked by the Worker, a D1 user directory, and Alchemy, which owns the Worker and its bindings (`alchemy.run.ts`; yours go in `infra/app.ts`). The [baseline](docs/baseline.md) is the contract every app keeps; the template app implements it.
+A baseline for web apps on Cloudflare Workers: React with Cloudflare's Kumo components, the secretcity.dev design system, Cloudflare Access sign-in, a D1 user directory, and Alchemy, which owns the Worker and its bindings (`alchemy.run.ts`; yours go in `infra/app.ts`). The [baseline](docs/baseline.md) is the contract every app keeps; the template app implements it.
 
 <!-- kit-rule:stay-upgradable:begin -->
 
@@ -30,11 +30,11 @@ Write `secretcity` in lowercase, one word, wherever people read it (UI text, doc
 
 ## A copy with its own overlay
 
-If `AGENTS.overlay.md` exists, this copy is an overlay ([`docs/overlay.md`](docs/overlay.md)) that changes only the files `kit-overlay.json` lists; read it next. If `AGENTS.app.md` exists, read it too. Both add to these rules, never weaken them.
+If `AGENTS.overlay.md` exists, this copy is an overlay ([`docs/overlay.md`](docs/overlay.md)) that changes only the files `kit-overlay.json` lists; read it next, then `AGENTS.app.md` if it exists. Both add to these rules, never weaken them.
 
 ## Start here
 
-Load `new-app` to start from the kit. Run `vp run ready` before you hand back; say which checks ran. Copy screens from [`docs/ui-patterns.md`](docs/ui-patterns.md) (see `use-pattern-pages`; https://kit.secretcity.dev). Read [`docs/design-system.md`](docs/design-system.md) before UI changes.
+Load `new-app` to start from the kit. Run `vp run ready` before you hand back. Copy screens from [`docs/ui-patterns.md`](docs/ui-patterns.md) (see `use-pattern-pages`; https://kit.secretcity.dev). Read [`docs/design-system.md`](docs/design-system.md) before UI changes.
 
 <!-- agents-index:begin (written by `vp run agents:generate`; do not edit by hand) -->
 
@@ -70,6 +70,7 @@ Load the matching skill first; each has a done-check.
 - [Kumo integration](docs/kumo.md): How the kit wraps Kumo components
 - [Taking 2.0 from a 1.x app](docs/migrating-to-2.md): What the 1.x migration does
 - [A copy of the kit with its own overlay](docs/overlay.md): A team's own kit that only adds files
+- [Pull request Previews](docs/previews.md): How Previews are built and removed
 - [The reference site](docs/reference-site.md): Public site and how it ships
 - [State](docs/state.md): Where Alchemy keeps state, and backups
 - [Troubleshooting, costs and upgrades](docs/troubleshooting.md): Symptoms, costs and upgrades
@@ -83,12 +84,12 @@ Load the matching skill first; each has a done-check.
 
 Regenerate these; `vp run ready` fails if they drift.
 
-| Change                        | Edit                                             | Then run                                  |
-| ----------------------------- | ------------------------------------------------ | ----------------------------------------- |
-| Colours, type, spacing        | `packages/ui/themes/<brand.theme>/tokens.json`   | `vp run tokens:generate`                  |
-| App name, tile letter, family | `service.yaml` `brand`                           | `vp run brand:generate`                   |
-| Worker bindings or vars       | `alchemy.run.ts` (kit) or `infra/app.ts` (yours) | nothing: `Env` is inferred from the stack |
-| Docs and skills index         | `docs/*.md`, `skills/*/SKILL.md`                 | `vp run agents:generate`                  |
+| Change                        | Edit                                             | Then run                 |
+| ----------------------------- | ------------------------------------------------ | ------------------------ |
+| Colours, type, spacing        | `packages/ui/themes/<brand.theme>/tokens.json`   | `vp run tokens:generate` |
+| App name, tile letter, family | `service.yaml` `brand`                           | `vp run brand:generate`  |
+| Worker bindings or vars       | `alchemy.run.ts` (kit) or `infra/app.ts` (yours) | nothing (inferred)       |
+| Docs and skills index         | `docs/*.md`, `skills/*/SKILL.md`                 | `vp run agents:generate` |
 
 ## Toolchain
 

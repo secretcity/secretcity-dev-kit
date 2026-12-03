@@ -1,5 +1,7 @@
 # Pull request Previews
 
+<!-- summary: How Previews are built and removed -->
+
 Every pull request from a branch of this repository gets its own Preview: a whole Alchemy stage named `pr-<number>`, deployed by CI into a **separate preview Cloudflare account**, checked with `preview-verify`, linked on the pull request, and destroyed when the pull request closes. The design is [`design/pr-previews.md`](design/pr-previews.md); the decision behind it is [record 0003](../decisions/0003-alchemy-owns-the-app.md), sections 5 and 6.
 
 Until a person has done the one-time setup below, the workflow does nothing: with `PREVIEW_CLOUDFLARE_ACCOUNT_ID` unset, its jobs are skipped and the pull request stays green. Prove pages locally with `vp run dev` and `preview-verify` until then.
