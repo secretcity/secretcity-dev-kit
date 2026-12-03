@@ -72,7 +72,7 @@ In local development (`vp run dev`, which runs `alchemy dev` on the Vite dev ser
 
 - D1 holds users, app settings (title, logo path, theme) and each user's colour-mode preference.
 - Production keeps an unused, retained `<id>-users-preview` only so 1.x apps keep their data (docs/state.md); it takes one database slot, and each Preview has its own database.
-- Every row carries a deployment key. Production uses one key; each Preview uses its hostname, so Previews sharing the Preview database do not see each other's rows. This is logical separation in one database, not physical isolation.
+- Every row carries a deployment key. Production uses one key; each Preview uses its hostname. Every Preview has its own database, so a Preview never sees production's rows or another Preview's; the key is a second guard inside each database.
 - Schema changes are new numbered files in `migrations/`. Alchemy's D1 resource applies them: to the local database under `vp run dev`, and to the account's database on a person's `vp run deploy`. There is one migration applier, so no separate local migration command exists.
 - The baseline migrations (`0001`–`0004` and `9003` onward) live in `packages/app-worker/migrations/` and are copied byte for byte into the app's `migrations/`, because Alchemy's D1 resource reads one folder. After taking a kit update run `vp run baseline:sync-migrations`; baseline-check rule BL-201 fails when a copy drifts. App migrations are numbered below 9000 (BL-202).
 
