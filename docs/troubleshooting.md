@@ -4,15 +4,15 @@ Start with the symptom. Each entry says what it means and the one thing to do. T
 
 ## The app answers 503
 
-The Worker fails closed. Until `access.teamDomain` in `service.yaml` and the Access audience are both set, every API request is refused with 503 rather than trusted. In production the stack declares the Access application and gives the Worker its audience, so run `vp run deploy`: it asks for your team domain and creates both in one plan. Then commit `service.yaml`. On a Preview, the same 503 means `PREVIEW_ACCESS_AUD` or `PREVIEW_ACCESS_TEAM_DOMAIN` was empty when it was deployed; that is deliberate, and deploying it again with both set fixes it.
+The Worker fails closed. Until `access.teamDomain` in `service.yaml` and the Access audience are both set, every API request is refused with 503 rather than trusted. In production the stack declares the Access application and gives the Worker its audience, so run `vp run infra:apply <code>`: it asks for your team domain and creates both in one plan. Then commit `service.yaml`. On a Preview, the same 503 means `PREVIEW_ACCESS_AUD` or `PREVIEW_ACCESS_TEAM_DOMAIN` was empty when it was deployed; that is deliberate, and deploying it again with both set fixes it.
 
 ## "Not on the list"
 
-You signed in through Access, but your address is not in the lists the app checks. Add it to `adminEmails` or `memberEmails` under `access` in `service.yaml`, then run `vp run deploy` again so Access and the app both learn of it. Addresses are compared in lower case. [Sign-in and roles](baseline.md#sign-in-and-roles) has the rules.
+You signed in through Access, but your address is not in the lists the app checks. Add it to `adminEmails` or `memberEmails` under `access` in `service.yaml`, then run `vp run infra:apply <code>` again so Access and the app both learn of it. Addresses are compared in lower case. [Sign-in and roles](baseline.md#sign-in-and-roles) has the rules.
 
 ## `vp run infra:plan` says the state store is missing or outdated
 
-`infra:plan` never creates or upgrades anything, so on an account without a current Alchemy state store it stops. Run `vp run state:check` to see which (exit code 10 is missing, 11 is outdated, 20 is "cannot tell"; [state](state.md#check-and-bootstrap) lists them), then run `vp run state:bootstrap` yourself and type `yes`. `vp run deploy` never creates the store either.
+`infra:plan` never creates or upgrades anything, so on an account without a current Alchemy state store it stops. Run `vp run state:check` to see which (exit code 10 is missing, 11 is outdated, 20 is "cannot tell"; [state](state.md#check-and-bootstrap) lists them), then run `vp run state:bootstrap` yourself and type `yes`. `vp run infra:apply <code>` never creates the store either.
 
 ## A second machine, or a CI job
 
@@ -20,7 +20,7 @@ Nothing to copy. With the same `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID
 
 ## The deploy stops without a terminal
 
-By design. `vp run deploy` asks you to type `yes` before every change, and there is no flag that answers for you, so it refuses to run from a script, a CI job or an agent that has no terminal. Run it yourself in a terminal. `vp run infra:plan` shows what it would change and needs no confirmation.
+By design. `vp run infra:apply <code>` asks you to type the stage name before every change, and there is no flag that answers for you, so it refuses to run with `CI` or `ALCHEMY_DEV` set, from a script, a CI job or an agent, or without a terminal. Run it yourself in a terminal. `vp run infra:plan` shows what it would change and needs no confirmation.
 
 ## Costs and limits
 

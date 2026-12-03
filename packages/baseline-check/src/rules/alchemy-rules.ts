@@ -58,41 +58,27 @@ const alchemyStack: StaticRule = {
         ),
       );
     }
+    // The guarded commands fix the stage themselves: `infra:plan` and `infra:apply` take no stage,
+    // and production is the only stage they run (a Preview stage is `pr-<n>`, owned by CI). A script
+    // that passes `--stage` must pass `prod`, because a stage that is anything but `pr-<n>` is
+    // production for every rule here.
     const scripts = readPackageScripts(project);
-    const stages = ["infra:plan", "infra:deploy"].map(
-      (name) => /--stage\s+(\S+)/.exec(scripts[name] ?? "")?.[1],
-    );
     const scriptsFile = project.relativePath(`${project.configRoot}/package.json`);
-    if (stages.some((stage) => stage === undefined)) {
-      found.push(
-        finding(
-          "BL-601",
-          "error",
-          scriptsFile,
-          "infra:plan and infra:deploy do not both fix a --stage.",
-          "Run Alchemy as `alchemy plan --stage prod` and `alchemy deploy --stage prod`.",
-        ),
-      );
-    } else if (stages[0] !== stages[1]) {
-      found.push(
-        finding(
-          "BL-601",
-          "error",
-          scriptsFile,
-          `infra:plan uses stage ${stages[0]} but infra:deploy uses ${stages[1]}.`,
-          "Use one fixed stage in both scripts.",
-        ),
-      );
-    } else if (stages[0] !== "prod") {
-      found.push(
-        finding(
-          "BL-601",
-          "warn",
-          scriptsFile,
-          `The fixed stage is "${stages[0]}", not "prod".`,
-          "Changing the stage of a deployed stack is a planned state migration; plan it, do not rename in place.",
-        ),
-      );
+    for (const name of ["infra:plan", "infra:apply"]) {
+      const script = scripts[name];
+      if (script === undefined) continue;
+      const stage = /--stage[=\s]+(\S+)/.exec(script)?.[1];
+      if (stage !== undefined && stage !== "prod") {
+        found.push(
+          finding(
+            "BL-601",
+            "error",
+            scriptsFile,
+            `${name} fixes the stage "${stage}", not "prod".`,
+            "Drop `--stage`: the guarded infra commands run the production stage only. Changing the stage of a deployed stack is a planned state migration; plan it, do not rename in place.",
+          ),
+        );
+      }
     }
     return found;
   },

@@ -4,6 +4,7 @@ import {
   CHECK_EXIT,
   STATE_STORE_VERSION_BINDING,
   alchemyInvocation,
+  assertStoreChecked,
   bootstrapPlan,
   checkExitCode,
   checkReport,
@@ -443,11 +444,11 @@ describe("how Alchemy is started", () => {
     expect(
       deployWith(token, { args: ["--yes"] }).args.filter((arg) => arg === "--yes"),
     ).toHaveLength(1);
-    // dev mode is refused even with a real token: the kit's dev is `cf dev` with local state.
+    // dev mode is refused even with a real token: local dev has its own invocation (local-dev.mjs).
     expect(() =>
       alchemyInvocation("dev", { env: base, stateStore: STORE, storeChecked: token }),
-    ).toThrow(/Alchemy dev mode is not supported; `vp run dev` uses `cf dev` with local state/);
-    expect(() => alchemyInvocation("dev", { env: base })).toThrow(/dev mode is not supported/);
+    ).toThrow(/Alchemy dev mode is not built here; `vp run dev` builds its own command/);
+    expect(() => alchemyInvocation("dev", { env: base })).toThrow(/dev mode is not built here/);
     expect(
       alchemyInvocation("plan", {
         env: base,
@@ -462,7 +463,7 @@ describe("how Alchemy is started", () => {
     // The clock is the test runner's, not an option of alchemyInvocation.
     vi.useFakeTimers();
     vi.setSystemTime(1_000_000);
-    const token = await issue({ now: 1_000_000 });
+    const token = await issue();
     vi.setSystemTime(1_000_000 + 60_000);
     const ok = (extra = {}) => deployWith(token, extra);
     expect(() => ok()).not.toThrow();
@@ -481,10 +482,39 @@ describe("how Alchemy is started", () => {
     expect(() => deployWith(token)).toThrow(/ten minutes/);
   });
 
-  test("alchemyInvocation has no clock option: a caller cannot keep an expired token alive", async () => {
-    const issuedAt = Date.now() - 60 * 60 * 1000;
-    const old = await issue({ now: issuedAt });
-    expect(() => deployWith(old, { now: issuedAt })).toThrow(/ten minutes/);
+  test("confirmStoreCurrent has no clock option: its issue time is the real clock, whatever a caller passes", async () => {
+    // A caller that tries to back-date or post-date a token gets a token issued now.
+    vi.useFakeTimers();
+    vi.setSystemTime(5_000_000);
+    const backdated = await issue({ now: 5_000_000 - 60 * 60 * 1000 });
+    const postdated = await issue({ now: 5_000_000 + 60 * 60 * 1000 });
+    expect(() => deployWith(backdated)).not.toThrow();
+    expect(() => deployWith(postdated)).not.toThrow();
+    // Ten minutes and a millisecond later, both are expired, so neither option extended anything.
+    vi.setSystemTime(5_000_000 + 10 * 60_000 + 1);
+    expect(() => deployWith(backdated)).toThrow(/ten minutes/);
+    expect(() => deployWith(postdated)).toThrow(/ten minutes/);
+    vi.useRealTimers();
+  });
+
+  test("assertStoreChecked takes the same token, bound the same way, and refuses an old or a made-up one", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(7_000_000);
+    const token = await issue();
+    const where = { env: base, stateStore: STORE };
+    expect(() => assertStoreChecked(token, where)).not.toThrow();
+    expect(() => assertStoreChecked({}, where)).toThrow(/refusing/);
+    expect(() => assertStoreChecked(undefined, where)).toThrow(/refusing/);
+    expect(() => assertStoreChecked(token, { ...where, stage: "pr-3" })).toThrow(/stage/);
+    expect(() =>
+      assertStoreChecked(token, {
+        ...where,
+        env: { ...base, CLOUDFLARE_ACCOUNT_ID: OTHER_ACCOUNT },
+      }),
+    ).toThrow(/account/);
+    vi.setSystemTime(7_000_000 + 10 * 60_000 + 1);
+    expect(() => assertStoreChecked(token, where)).toThrow(/ten minutes/);
+    vi.useRealTimers();
   });
 
   test("a token for the default store does not open a store of its own, nor the reverse", async () => {
@@ -563,19 +593,20 @@ describe("no path other than state:bootstrap can create the store", () => {
     expect(read("dev.mjs")).not.toContain("alchemyInvocation");
   });
 
-  test("plan and deploy reach Alchemy only through alchemyInvocation, never the bootstrap kind", () => {
+  test("the old deploy script starts no Alchemy and no apply: it prints the two-step path", () => {
     const deploy = read("deploy.mjs");
     expect(deploy).not.toMatch(/state-bootstrap/);
     expect(deploy).not.toMatch(/["']bootstrap["']/);
-    // No hand-written Alchemy command line: every start goes through alchemyInvocation.
     expect(deploy).not.toMatch(/["']exec["']\s*,\s*["']alchemy["']/);
-    const kinds = [...deploy.matchAll(/\balchemy\(\s*"([a-z]+)"/g)].map((match) => match[1]);
-    expect(kinds.length).toBeGreaterThan(0);
-    for (const kind of kinds) expect(["plan", "read", "deploy"]).toContain(kind);
-    expect(deploy.match(/alchemyInvocation\("([a-z]+)"/g)).toEqual(['alchemyInvocation("read"']);
-    // `infra:plan` runs the plan path and the packaged deploy path is guarded by the same check.
-    expect(scripts["infra:plan"]).toMatch(/deploy\.mjs plan/);
-    expect(deploy).toMatch(/storeCheck\.store !== "current"/);
+    expect(deploy).not.toMatch(/child_process|spawn/);
+    expect(deploy).not.toMatch(/\balchemy\(\s*"/);
+    // The guarded commands are the only scripts that plan or apply the stack.
+    expect(scripts["infra:plan"]).toMatch(/infra\.mjs plan/);
+    expect(scripts["infra:apply"]).toMatch(/infra\.mjs apply/);
+    expect(scripts["infra:drift"]).toMatch(/infra\.mjs drift/);
+    expect(scripts["infra:unlock"]).toMatch(/infra\.mjs unlock/);
+    expect(scripts["infra:deploy"]).toMatch(/deploy\.mjs/);
+    expect(scripts.deploy).toBe("vp run infra:deploy");
   });
 
   test("check starts no process at all, and cannot reach the bootstrap module", () => {
@@ -584,5 +615,39 @@ describe("no path other than state:bootstrap can create the store", () => {
     expect(source).not.toMatch(/state-bootstrap/);
     expect(source).toMatch(/process\.env\.CI = "true"/);
     expect(source).not.toMatch(/method:\s*["'](?:POST|PUT|PATCH|DELETE)/i);
+  });
+});
+
+describe("the environment an Alchemy child gets", () => {
+  const shell = {
+    PATH: "/usr/bin",
+    ALCHEMY_DEV: "true",
+    ALCHEMY_STAGE: "local",
+    ALCHEMY_PROFILE: "work",
+    ALCHEMY_STATE_STORE_URL: "https://example.invalid",
+    ALCHEMY_TELEMETRY_DISABLED: "1",
+    ALCHEMY_NO_TUI: "1",
+    ALCHEMY_PLAIN: "1",
+    CLOUDFLARE_ACCOUNT_ID: ACCOUNT,
+  };
+
+  test("plan and state read keep only the output and telemetry ALCHEMY_ variables", () => {
+    const plan = alchemyInvocation("plan", { env: shell });
+    const read = alchemyInvocation("read", { env: shell, statePath: "my-app/prod" });
+    for (const { env } of [plan, read]) {
+      expect(Object.keys(env).filter((name) => name.startsWith("ALCHEMY_"))).toEqual([
+        "ALCHEMY_TELEMETRY_DISABLED",
+        "ALCHEMY_NO_TUI",
+        "ALCHEMY_PLAIN",
+      ]);
+      expect(env.CLOUDFLARE_ACCOUNT_ID).toBe(ACCOUNT);
+    }
+  });
+
+  test("bootstrap gets the same environment", () => {
+    const { env } = alchemyInvocation("bootstrap", { env: shell });
+    expect(env.ALCHEMY_DEV).toBeUndefined();
+    expect(env.ALCHEMY_PROFILE).toBeUndefined();
+    expect(env.ALCHEMY_PLAIN).toBe("1");
   });
 });

@@ -48,6 +48,22 @@ describe("sign-in stays closed in every kind of stage", () => {
   });
 });
 
+describe("the mode and stage are read before the app's code runs", () => {
+  test("stack-mode is imported before infra/app.ts, so its snapshot is taken first", () => {
+    const modeAt = stack.indexOf('from "@secretcity/app-worker/stack-mode"');
+    const appAt = stack.indexOf('from "./infra/app.ts"');
+    expect(modeAt).toBeGreaterThan(-1);
+    expect(appAt).toBeGreaterThan(modeAt);
+  });
+
+  test("both programs refuse a changed mode, and a Preview refuses backend: local", () => {
+    expect(stack.match(/yield\* requireSameMode/g)).toHaveLength(2);
+    expect(stack).toMatch(/preview && !isLocalDev && stateStore\.backend === "local"/);
+    expect(stack).toMatch(/isLocalDev = loadedMode\.isLocalDev/);
+    expect(stack).not.toMatch(/process\.env\.ALCHEMY_DEV/);
+  });
+});
+
 describe("the stack and the kit's scripts never take over or force", () => {
   test("nothing adopts resources", () => {
     for (const path of ["alchemy.run.ts", "infra/app.ts", "apps/reference/alchemy.run.ts"]) {

@@ -25,9 +25,10 @@ describe("stage kinds", () => {
     }
   });
 
-  test("under alchemy dev every stage is local, never production", () => {
-    for (const stage of ["local", "prod", "dev_me", "pr-3"]) {
-      expect(stageKind(stage, { isLocalDev: true })).toBe("local");
+  test("alchemy dev takes the stage local and refuses every other, so dev mode never gives prod a local stack", () => {
+    expect(stageKind("local", { isLocalDev: true })).toBe("local");
+    for (const stage of ["prod", "dev_me", "pr-3", "", undefined]) {
+      expect(() => stageKind(stage, { isLocalDev: true })).toThrow(/dev mode/);
     }
   });
 });

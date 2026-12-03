@@ -9,12 +9,16 @@
 // - `.env` is replaced by an empty file (`--env-file /dev/null`), so none comes in through it;
 // - the stage is `local`, and the stack (alchemy.run.ts) keeps Alchemy's state under `.alchemy/`
 //   whenever Alchemy sets ALCHEMY_DEV (docs/state.md), so dev never reads or writes the store;
-// - it takes no caller arguments.
+// - it takes no caller arguments, and refuses any given rather than dropping it;
+// - telemetry stays off: DO_NOT_TRACK=1 is always set, and a person's ALCHEMY_TELEMETRY_DISABLED
+//   passes through, the one Alchemy variable that does.
 //
 // D1 migrations in `migrations/` are applied to the local database by Alchemy itself.
 export const LOCAL_STAGE = "local";
 
 const CREDENTIAL_NAMES = /^(?:CLOUDFLARE_|ALCHEMY_|KIT_)/;
+/** The one variable of those that survives: a person's telemetry opt-out. */
+const KEPT = ["ALCHEMY_TELEMETRY_DISABLED"];
 
 /** Returns `{ command, args, env }` for `spawnSync`. The base environment is never mutated. */
 export function localDevInvocation({ env = {}, args = [] } = {}) {
@@ -22,11 +26,11 @@ export function localDevInvocation({ env = {}, args = [] } = {}) {
     throw new Error("refusing: local dev takes no arguments.");
   }
   const child = Object.fromEntries(
-    Object.entries(env).filter(([name]) => !CREDENTIAL_NAMES.test(name)),
+    Object.entries(env).filter(([name]) => KEPT.includes(name) || !CREDENTIAL_NAMES.test(name)),
   );
   return {
     command: "vp",
     args: ["exec", "alchemy", "dev", "--stage", LOCAL_STAGE, "--env-file", "/dev/null"],
-    env: { ...child, CI: "true" },
+    env: { ...child, CI: "true", DO_NOT_TRACK: "1" },
   };
 }

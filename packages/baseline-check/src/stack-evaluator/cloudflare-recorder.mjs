@@ -16,19 +16,30 @@ const lazy = (make) => ({
 
 const STAND_IN = Symbol.for("baseline-check.stand-in");
 
-function declare(kind) {
+/**
+ * The physical name a resource asks for: `name`, or `title` (a KV namespace has a title, not a
+ * name). Rules compare these names, so a prop that names the resource must be read here.
+ */
+function physicalName(props) {
+  if (typeof props.name === "string") return props.name;
+  if (typeof props.title === "string") return props.title;
+  return undefined;
+}
+
+function declare(family, kind) {
   return (id, props = {}) => {
     const standIn = {
       [STAND_IN]: true,
+      family,
       kind,
       id,
-      name: typeof props.name === "string" ? props.name : undefined,
+      name: physicalName(props),
       aud: "a".repeat(64),
     };
     return {
       ...lazy(() =>
         Effect.sync(() => {
-          recorded.resources.push({ kind, id, name: standIn.name, stage: current.stage });
+          recorded.resources.push({ family, kind, id, name: standIn.name, stage: current.stage });
           return standIn;
         }),
       ),
@@ -37,11 +48,12 @@ function declare(kind) {
   };
 }
 
-const family = () =>
+const family = (familyName) =>
   new Proxy(
     {},
     {
-      get: (_target, member) => (typeof member === "string" ? declare(member) : undefined),
+      get: (_target, member) =>
+        typeof member === "string" ? declare(familyName, member) : undefined,
     },
   );
 
@@ -92,13 +104,13 @@ export const Website = {
 };
 
 export const Worker = (id, props) => Website.Vite(id, props);
-export const D1 = family();
-export const R2 = family();
-export const KV = family();
-export const Queue = family();
-export const Queues = family();
-export const Access = family();
-export const Hyperdrive = family();
-export const Vectorize = family();
+export const D1 = family("D1");
+export const R2 = family("R2");
+export const KV = family("KV");
+export const Queue = family("Queue");
+export const Queues = family("Queues");
+export const Access = family("Access");
+export const Hyperdrive = family("Hyperdrive");
+export const Vectorize = family("Vectorize");
 export const providers = () => ({});
 export const state = () => ({});

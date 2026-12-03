@@ -38,7 +38,7 @@ Cloudflare serves the built app as static assets with `notFoundHandling: "single
 
 | Part                                                                    | Owner                                                      | How it changes                                                                     |
 | ----------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| The Worker, its D1 database, other resources and the Access application | The app's Alchemy stack (`alchemy.run.ts`, `infra/app.ts`) | `vp run infra:plan`, then a person runs `vp run deploy`                            |
+| The Worker, its D1 database, other resources and the Access application | The app's Alchemy stack (`alchemy.run.ts`, `infra/app.ts`) | `vp run infra:plan`, then a person runs `vp run infra:apply <code>`                |
 | Local development                                                       | `alchemy dev`                                              | `vp run dev`: local state, local emulation, no account                             |
 | The state store and its export bucket                                   | Alchemy, once per account ([state](state.md))              | A person runs `vp run state:bootstrap` and confirms; `vp run state:check` reads it |
 | Checks                                                                  | GitHub Actions                                             | `vp run ready` and a gitleaks scan on every push; holds no Cloudflare credentials  |
@@ -72,7 +72,7 @@ In local development (`vp run dev`, which runs `alchemy dev` on the Vite dev ser
 
 - D1 holds users, app settings (title, logo path, theme) and each user's colour-mode preference.
 - Every row carries a deployment key. Production uses one key; each Preview uses its hostname, so Previews sharing the Preview database do not see each other's rows. This is logical separation in one database, not physical isolation.
-- Schema changes are new numbered files in `migrations/`. Alchemy's D1 resource applies them: to the local database under `vp run dev`, and to the account's database on a person's `vp run deploy`. There is one migration applier, so no separate local migration command exists.
+- Schema changes are new numbered files in `migrations/`. Alchemy's D1 resource applies them: to the local database under `vp run dev`, and to the account's database on a person's `vp run infra:apply <code>`. There is one migration applier, so no separate local migration command exists.
 - The baseline migrations (`0001`–`0004` and `9003` onward) live in `packages/app-worker/migrations/` and are copied byte for byte into the app's `migrations/`, because Alchemy's D1 resource reads one folder. After taking a kit update run `vp run baseline:sync-migrations`; baseline-check rule BL-201 fails when a copy drifts. App migrations are numbered below 9000 (BL-202).
 
 ## Browser security

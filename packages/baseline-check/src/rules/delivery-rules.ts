@@ -1,6 +1,7 @@
 import { parse as parseYaml } from "yaml";
 import type { BaselineProject, StaticRule } from "../baseline-check-types.ts";
 import { lineOfMatch } from "../jsonc-text.ts";
+import { EVALUATED_PREVIEW_STAGE } from "../worker-config.ts";
 import { blankComments, finding } from "./rule-helpers.ts";
 import { readPackageScripts } from "./worker-rules.ts";
 
@@ -241,7 +242,7 @@ const deliveryScripts: StaticRule = {
       ["build", /\bvite\s+build\b|\bbuild\b/, "the Vite build"],
       [
         "deploy",
-        /\balchemy\s+deploy\b|\binfra:deploy\b|\bdeploy\.mjs\b/,
+        /\balchemy\s+deploy\b|\binfra:(?:deploy|apply)\b|\bdeploy\.mjs\b|\binfra\.mjs\b/,
         "alchemy deploy (tooling/kit/deploy.mjs)",
       ],
       ...(project.kind === "web"
@@ -299,11 +300,17 @@ function resourceIdentities(scope: Record<string, unknown> | undefined): Identif
   return identities;
 }
 
+/** True when `stage` is a whole segment of `name`, between "-" delimiters or at either end. */
+function carriesStage(name: string, stage: string): boolean {
+  const escaped = stage.replace(/[.*+?^${}()|[\]\\]/g, (character) => `\\${character}`);
+  return new RegExp(`(?:^|-)${escaped}(?:-|$)`).test(name);
+}
+
 /** BL-704: a Preview stage binds only resources named for it and sets APP_ENV=preview. */
 const previewIsolated: StaticRule = {
   id: "BL-704",
   title:
-    "A Preview stage binds only resources named for the stage (no production database, bucket or namespace) and sets APP_ENV=preview",
+    "Every physical name in a Preview stage carries the stage as a whole segment, a Preview binds no production resource, and it sets APP_ENV=preview",
   check(project) {
     const config = project.workerConfig;
     const production = config.data;
@@ -342,18 +349,50 @@ const previewIsolated: StaticRule = {
         );
       }
     }
-    const agentClient = recordOf(production.vars)?.PREVIEW_AGENT_CLIENT_ID;
-    if (typeof agentClient === "string" && agentClient !== "") {
-      found.push(
-        finding(
-          "BL-704",
-          "error",
-          config.path,
-          "The production stage binds a PREVIEW_AGENT_CLIENT_ID.",
-          "Bind PREVIEW_AGENT_CLIENT_ID and PREVIEW_AGENT_ROLE only for a pr-<n> stage; production binds it empty.",
-          lineOfMatch(text, /PREVIEW_AGENT_CLIENT_ID/),
-        ),
-      );
+    // Every physical name the stage creates, bound or not, carries the stage as a whole segment
+    // between "-" delimiters, so a Preview's destroy can only touch what is named for it and
+    // `pr-1` never matches a name of `pr-12`. A resource with no name of its own takes Alchemy's
+    // default, which carries the stage.
+    const stage = EVALUATED_PREVIEW_STAGE;
+    const bound = (list: unknown, what: string, key: string) =>
+      listOf(list)
+        .filter((entry) => entry.external !== true && typeof entry[key] === "string")
+        .map((entry) => ({ what, name: String(entry[key]) }));
+    const named = [
+      ...(typeof preview.name === "string" ? [{ what: "Worker", name: preview.name }] : []),
+      // A resource the Worker binds is created when the Worker is, though the stack never yields it.
+      ...bound(preview.d1_databases, "D1.Database", "database_name"),
+      ...bound(preview.r2_buckets, "R2.Bucket", "bucket_name"),
+      ...bound(preview.kv_namespaces, "KV.Namespace", "title"),
+      ...bound(recordOf(preview.queues)?.producers, "Queue", "queue"),
+      ...listOf(preview.declared).flatMap((item) =>
+        typeof item.name === "string"
+          ? [
+              {
+                what: `${String(item.family ?? "")}.${String(item.kind)}`.replace(/^\./, ""),
+                name: item.name,
+              },
+            ]
+          : [],
+      ),
+    ];
+    const reported = new Set<string>();
+    for (const { what, name } of named) {
+      // The same resource can appear once declared and once bound.
+      if (reported.has(name)) continue;
+      if (!carriesStage(name, stage)) {
+        reported.add(name);
+        found.push(
+          finding(
+            "BL-704",
+            "error",
+            config.path,
+            `A Preview stage creates ${what} "${name}", whose name does not carry the stage "${stage}" as a whole segment.`,
+            "Name every resource for the stage outside production with resourceNameFor from @secretcity/app-worker/stack-stage (it adds -<stage>), so a Preview's destroy touches only what is named for it.",
+            lineOfMatch(text, /name:|title:|resourceName/),
+          ),
+        );
+      }
     }
     return found;
   },
@@ -405,18 +444,32 @@ const stateGitignored: StaticRule = {
 const accessApplication: StaticRule = {
   id: "BL-706",
   title:
-    "The Access application is declared in the stack for production and never for a Preview; a Preview with no sign-in values binds an empty audience (fail closed)",
+    "Production declares exactly one Access application and a Preview declares no Access resource; a Preview with no sign-in values binds an empty audience (fail closed)",
   check(project) {
     const config = project.workerConfig;
     const production = config.data;
     const preview = recordOf(production?.previews);
     if (production === undefined || preview === undefined || project.kind !== "web") return [];
     const found = [];
-    const kinds = (scope: Record<string, unknown>) =>
-      listOf(scope.declared).map((item) => item.kind);
+    const accessResources = (scope: Record<string, unknown>) =>
+      listOf(scope.declared).filter((item) => item.family === "Access");
+    const applications = (scope: Record<string, unknown>) =>
+      accessResources(scope).filter((item) => item.kind === "Application");
     const text = config.text ?? "";
     const productionAudience = recordOf(production.vars)?.ACCESS_AUD;
-    if (!kinds(production).includes("Application")) {
+    if (applications(production).length > 1) {
+      found.push(
+        finding(
+          "BL-706",
+          "error",
+          config.path,
+          `The production stage declares ${applications(production).length} Access applications; the kit declares exactly one, from service.yaml access.`,
+          "Remove the extra Access.Application (infra/app.ts may not add one); sign-in comes only from service.yaml access.",
+          lineOfMatch(text, /Access\.Application/),
+        ),
+      );
+    }
+    if (applications(production).length === 0) {
       found.push(
         finding(
           "BL-706",
@@ -439,15 +492,17 @@ const accessApplication: StaticRule = {
         ),
       );
     }
-    if (kinds(preview).includes("Application")) {
+    for (const resource of accessResources(preview)) {
       found.push(
         finding(
           "BL-706",
           "error",
           config.path,
-          "A Preview stage declares an Access application.",
-          "Declare it for production only; a Preview takes its sign-in values from the environment and fails closed while they are empty.",
-          lineOfMatch(text, /Access\.Application/),
+          resource.kind === "Application"
+            ? "A Preview stage declares an Access application."
+            : `A Preview stage declares an Access resource (Access.${String(resource.kind)}).`,
+          "Declare Access for production only; a Preview takes its sign-in values from the environment and fails closed while they are empty.",
+          lineOfMatch(text, /Access\./),
         ),
       );
     }
@@ -463,6 +518,116 @@ const accessApplication: StaticRule = {
           lineOfMatch(text, /ACCESS_AUD/),
         ),
       );
+    }
+    return found;
+  },
+};
+
+/**
+ * BL-708: production never looks like a Preview (decision 0003, section 6). A Worker that binds
+ * `APP_ENV=preview` or any `PREVIEW_*` value in production could map an Access service token to a
+ * seeded Preview user there.
+ */
+const productionIsNotAPreview: StaticRule = {
+  id: "BL-708",
+  title: "The production stage binds no APP_ENV=preview and no PREVIEW_* value",
+  check(project) {
+    const config = project.workerConfig;
+    const vars = recordOf(config.data?.vars);
+    if (vars === undefined) return [];
+    const text = config.text ?? "";
+    const found = [];
+    if (vars.APP_ENV === "preview") {
+      found.push(
+        finding(
+          "BL-708",
+          "error",
+          config.path,
+          'The production stage binds APP_ENV to "preview".',
+          "Bind APP_ENV with appEnvironmentFor(kind) from @secretcity/app-worker/stack-stage: production for prod, preview only for a pr-<n> stage.",
+          lineOfMatch(text, /APP_ENV/),
+        ),
+      );
+    }
+    for (const name of Object.keys(vars).filter((key) => key.startsWith("PREVIEW_"))) {
+      found.push(
+        finding(
+          "BL-708",
+          "error",
+          config.path,
+          `The production stage binds ${name}.`,
+          "Bind every PREVIEW_* value for a pr-<n> stage only (spread it in under `preview`); production and local runs bind none.",
+          lineOfMatch(text, new RegExp(name)),
+        ),
+      );
+    }
+    return found;
+  },
+};
+
+/** The state store Worker's name when service.yaml does not set one (alchemy.stateStore.workerName). */
+const DEFAULT_STATE_STORE_WORKER = "alchemy-state-store";
+
+/**
+ * BL-709: no resource of the stack takes a name reserved for the account's state store, or its
+ * retained export bucket (decision 0003, section 3). Alchemy adopts a resource of the same name it
+ * finds, so a later destroy of the stack would delete it. Judged on the names the evaluated stack
+ * builds, in both stages.
+ */
+const reservedStateNames: StaticRule = {
+  id: "BL-709",
+  title:
+    "No resource of the stack is named like the state store's Worker or its retained export bucket",
+  check(project) {
+    const config = project.workerConfig;
+    const production = config.data;
+    const preview = recordOf(production?.previews);
+    if (production === undefined || preview === undefined) return [];
+    const setting = recordOf(recordOf(project.serviceYaml.data?.alchemy)?.stateStore)?.workerName;
+    const workers = new Set([
+      DEFAULT_STATE_STORE_WORKER,
+      ...(typeof setting === "string" && setting !== "" ? [setting] : []),
+    ]);
+    const reserved = new Set<string>();
+    for (const worker of workers) {
+      reserved.add(worker);
+      reserved.add(`${worker.replaceAll("_", "-")}-exports`);
+    }
+    const text = config.text ?? "";
+    const found = [];
+    const seen = new Set<string>();
+    for (const scope of [production, preview]) {
+      const names: { what: string; name: unknown }[] = [
+        { what: "Worker", name: scope.name },
+        ...listOf(scope.declared).map((item) => ({
+          what: `${String(item.family ?? "")}.${String(item.kind)}`,
+          name: item.name,
+        })),
+        ...listOf(scope.r2_buckets).map((bucket) => ({
+          what: "an R2 bucket binding",
+          name: bucket.bucket_name,
+        })),
+        ...listOf(scope.d1_databases).map((database) => ({
+          what: "a D1 binding",
+          name: database.database_name,
+        })),
+      ];
+      for (const { what, name } of names) {
+        if (typeof name !== "string" || !reserved.has(name) || seen.has(`${what}:${name}`)) {
+          continue;
+        }
+        seen.add(`${what}:${name}`);
+        found.push(
+          finding(
+            "BL-709",
+            "error",
+            config.path,
+            `The stack names ${what} "${name}", which is reserved for the account's state store.`,
+            "Choose another name: the state store's Worker and its export bucket belong to the account, and a stack destroy must never reach them.",
+            lineOfMatch(text, /name:|title:/),
+          ),
+        );
+      }
     }
     return found;
   },
@@ -508,7 +673,7 @@ const previewOwnsDurableObjects: StaticRule = {
   },
 };
 
-/** The delivery rules, BL-701 to BL-707. */
+/** The delivery rules, BL-701 to BL-709. */
 export const deliveryRules: readonly StaticRule[] = [
   stackDeclaresWorker,
   providerFromCatalog,
@@ -517,4 +682,6 @@ export const deliveryRules: readonly StaticRule[] = [
   stateGitignored,
   accessApplication,
   previewOwnsDurableObjects,
+  productionIsNotAPreview,
+  reservedStateNames,
 ];

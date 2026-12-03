@@ -1,9 +1,13 @@
 import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { parseJsonc } from "./jsonc-text.ts";
 
 /** The stages the rules check: production (`prod`) and a pull request Preview (`pr-1`). */
 const STAGES = { production: "prod", preview: "pr-1" } as const;
+
+/** The Preview stage the rules evaluate: every physical name in it must carry this stage. */
+export const EVALUATED_PREVIEW_STAGE = STAGES.preview;
 
 /**
  * Values the stack reads from the environment before Alchemy exists. They are placeholders that
@@ -25,6 +29,24 @@ function recordOf(value: unknown): JsonRecord | undefined {
     : undefined;
 }
 
+/**
+ * What the child gets from the caller's environment: `PATH`, `HOME` and `TMPDIR` (the one this run
+ * uses), nothing else. A stack runs app code (infra/app.ts) with recorders for Alchemy; it needs no
+ * credential, and a `CLOUDFLARE_API_TOKEN` or `ALCHEMY_*` variable in the caller's shell must not
+ * reach it.
+ */
+export function evaluationBaseEnvironment(
+  environment: Record<string, string | undefined> = process.env,
+): Record<string, string> {
+  const base: Record<string, string> = {};
+  for (const name of ["PATH", "HOME"]) {
+    const value = environment[name];
+    if (value !== undefined) base[name] = value;
+  }
+  base.TMPDIR = environment.TMPDIR ?? tmpdir();
+  return base;
+}
+
 /** The outcome of evaluating `alchemy.run.ts` for production and a Preview. */
 export type StackEvaluation =
   | { readonly ok: true; readonly production: JsonRecord; readonly preview: JsonRecord }
@@ -43,12 +65,8 @@ export function evaluateStack(stackFile: string): StackEvaluation {
     encoding: "utf8",
     timeout: 60_000,
     env: {
-      ...process.env,
+      ...evaluationBaseEnvironment(),
       ...EVALUATION_ENVIRONMENT,
-      // The stack takes the stage from Alchemy, never from these.
-      ALCHEMY_DEV: "",
-      PREVIEW_ACCESS_AUD: "",
-      PREVIEW_ACCESS_TEAM_DOMAIN: "",
       BASELINE_CHECK_STACK_FILE: stackFile,
       BASELINE_CHECK_STAGES: JSON.stringify(STAGES),
     },
@@ -174,7 +192,9 @@ export function normaliseStackWorker(
         buckets.push({ binding, bucket_name: name });
         break;
       case "Namespace":
-        namespaces.push({ binding, id: `namespace:${String(entry.id)}` });
+        // Named by title, so a namespace titled for each stage differs between stages and a fixed
+        // title is the same namespace in both.
+        namespaces.push({ binding, id: `namespace:${name ?? String(entry.id)}`, title: name });
         break;
       case "Queue":
         producers.push({ binding, queue: name });
@@ -209,6 +229,7 @@ export function normaliseStackWorker(
     services: [],
     durable_objects: durableObjects,
     declared: declared.map((resource) => ({
+      family: resource.family,
       kind: resource.kind,
       id: resource.id,
       name: resource.name,

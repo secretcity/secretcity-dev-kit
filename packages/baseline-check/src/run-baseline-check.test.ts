@@ -111,6 +111,8 @@ describe("the passing fixture", () => {
         "705",
         "706",
         "707",
+        "708",
+        "709",
       ].map((number) => `BL-${number}`),
     );
   });
@@ -1090,21 +1092,34 @@ describe("Configuration (BL-601 to BL-604)", () => {
       "alchemy.run.ts",
       'import * as Alchemy from "alchemy";\nexport default Alchemy.Stack("hard-coded", {}, []);\n',
     );
-    project.replaceInFile("package.json", "deploy.mjs plan --stage prod", "deploy.mjs plan");
     const messages = check(project)
       .findings.filter((f) => f.ruleId === "BL-601")
       .map((f) => f.message);
-    expect(messages).toEqual([
-      "The stack name is not derived from service.yaml id.",
-      "infra:plan and infra:deploy do not both fix a --stage.",
+    expect(messages).toEqual(["The stack name is not derived from service.yaml id."]);
+  });
+
+  test("BL-601 refuses an infra script that fixes a stage other than prod", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "package.json",
+      '"node tooling/kit/infra.mjs plan"',
+      '"alchemy plan --stage resources"',
+    );
+    const found = check(project).findings.filter((f) => f.ruleId === "BL-601");
+    expect(found.map((f) => [f.severity, f.message])).toEqual([
+      ["error", 'infra:plan fixes the stage "resources", not "prod".'],
     ]);
   });
 
-  test("BL-601 warns, not fails, about a stage other than prod", () => {
+  test("BL-601 accepts infra scripts that fix no stage (the guarded commands run prod) or fix prod", () => {
     const project = freshFixture();
-    project.replaceInFile("package.json", /--stage prod/g, "--stage resources");
-    const found = check(project).findings.filter((f) => f.ruleId === "BL-601");
-    expect(found.map((f) => f.severity)).toEqual(["warn"]);
+    expect(findingsFor(project, "BL-601")).toEqual([]);
+    project.replaceInFile(
+      "package.json",
+      '"node tooling/kit/infra.mjs plan"',
+      '"alchemy plan --stage prod"',
+    );
+    expect(findingsFor(project, "BL-601")).toEqual([]);
   });
 
   test("BL-602 requires bound resources to be declared in the stack", () => {
@@ -1239,7 +1254,7 @@ describe("a Worker with no fetch handler (BL-501)", () => {
 const LAKE_EXTERNAL_ENTRY = /    - binding: LAKE\n      owner: Pond \(infra\/pond\)\n/;
 const LAKE_BY_HAND = 'LAKE: { type: "r2", name: preview ? "pond-lake-preview" : "pond-lake" },';
 const LAKE_FROM_STACK =
-  'LAKE: Cloudflare.R2.Bucket("Lake", { name: preview ? "pond-lake-preview" : "pond-lake" }),';
+  'LAKE: Cloudflare.R2.Bucket("Lake", { name: preview ? `pond-lake-${stack.stage}` : "pond-lake" }),';
 
 describe("externally owned resources (BL-602)", () => {
   test("a hand-written binding is accepted when listed in alchemy.external, rejected otherwise", () => {
@@ -1308,12 +1323,12 @@ describe("every app has a stack (BL-601, BL-504)", () => {
   test("a headless service without the infra scripts fails BL-504", () => {
     const project = freshServiceFixture();
     project.replaceInFile("package.json", /"infra:plan": "[^"]*",\n/, "");
-    project.replaceInFile("package.json", /,\n\s*"infra:deploy": "[^"]*"/, "");
-    expect(errorIds(project)).toEqual(["BL-504", "BL-601"]);
+    project.replaceInFile("package.json", /,\n\s*"infra:apply": "[^"]*"/, "");
+    expect(errorIds(project)).toEqual(["BL-504"]);
   });
 });
 
-describe("delivery (BL-701 to BL-707)", () => {
+describe("delivery (BL-701 to BL-709)", () => {
   test("BL-701 fails an app that still has wrangler.jsonc and says to move the Worker into the stack", () => {
     const project = freshFixture();
     project.removeFile("alchemy.run.ts");
@@ -1384,7 +1399,7 @@ describe("delivery (BL-701 to BL-707)", () => {
     const project = freshFixture();
     project.replaceInFile(
       "package.json",
-      '"deploy": "vp run infra:deploy"',
+      '"deploy": "vp run infra:apply"',
       '"deploy": "wrangler deploy"',
     );
     project.replaceInFile("apps/web/package.json", '"dev"', '"cf": "catalog:", "dev"');
@@ -1442,16 +1457,65 @@ describe("delivery (BL-701 to BL-707)", () => {
     );
   });
 
-  test("BL-704 rejects a production stage that binds the preview agent client id", () => {
+  test("BL-704 reports a Preview name that has the stage only as part of another stage", () => {
     const project = freshFixture();
     project.replaceInFile(
       "alchemy.run.ts",
-      "ACCESS_AUD: accessAudience,",
-      'ACCESS_AUD: accessAudience,\n        PREVIEW_AGENT_CLIENT_ID: "abc.access",',
+      "`${stackName}-users-${stack.stage}`",
+      "`${stackName}-users-pr-12`",
     );
     expect(findingsFor(project, "BL-704").map((f) => f.message)).toEqual([
-      "The production stage binds a PREVIEW_AGENT_CLIENT_ID.",
+      'A Preview stage creates D1.Database "demo-app-users-pr-12", whose name does not carry the stage "pr-1" as a whole segment.',
     ]);
+  });
+
+  describe("BL-708 production never looks like a Preview", () => {
+    test("passes the fixture, which binds no PREVIEW_* value in production", () => {
+      expect(findingsFor(freshFixture(), "BL-708")).toEqual([]);
+    });
+
+    test("fails a production stage that binds a PREVIEW_AGENT_CLIENT_ID, even an empty one", () => {
+      const project = freshFixture();
+      project.replaceInFile(
+        "alchemy.run.ts",
+        "ACCESS_AUD: accessAudience,",
+        'ACCESS_AUD: accessAudience,\n        PREVIEW_AGENT_CLIENT_ID: "abc.access",',
+      );
+      expect(findingsFor(project, "BL-708").map((f) => f.message)).toEqual([
+        "The production stage binds PREVIEW_AGENT_CLIENT_ID.",
+      ]);
+    });
+  });
+
+  describe("BL-709 the state store's names are reserved", () => {
+    test("fails a bucket, Worker or database named like the store or its export bucket", () => {
+      for (const name of ["alchemy-state-store", "alchemy-state-store-exports"]) {
+        const project = freshFixture();
+        project.replaceInFile(
+          "alchemy.run.ts",
+          ": `${stackName}-users-production`,",
+          `: "${name}",`,
+        );
+        expect(findingsFor(project, "BL-709").length, name).toBeGreaterThan(0);
+      }
+    });
+
+    test("reserves the export bucket of a state store with its own Worker name", () => {
+      const project = freshFixture();
+      project.replaceInFile(
+        "service.yaml",
+        "brand:\n",
+        "alchemy:\n  stateStore:\n    workerName: team_store\nbrand:\n",
+      );
+      project.replaceInFile(
+        "alchemy.run.ts",
+        '    let accessAudience = "";\n',
+        '    let accessAudience = "";\n    yield* Cloudflare.R2.Bucket("Backups", { name: "team-store-exports" });\n',
+      );
+      expect(findingsFor(project, "BL-709").map((f) => f.message)).toContain(
+        'The stack names R2.Bucket "team-store-exports", which is reserved for the account\'s state store.',
+      );
+    });
   });
 
   test("BL-705 requires state and secret files to be gitignored", () => {

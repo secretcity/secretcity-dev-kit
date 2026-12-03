@@ -1,10 +1,15 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "vite-plus/test";
+import { makeFakeBucket } from "./fake-bucket.mjs";
 import { main } from "./state-bootstrap.mjs";
 import { STATE_STORE_VERSION_BINDING } from "./state-store.mjs";
 
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const TOKEN = "t".repeat(40);
-const SERVICE = "id: demo-app\n";
+const SERVICE = "id: demo-app\nrepository: acme/demo-app\n";
+const ORIGIN = "git@github.com:acme/demo-app.git";
 const env = { CLOUDFLARE_API_TOKEN: TOKEN, CLOUDFLARE_ACCOUNT_ID: ACCOUNT, PATH: "/usr/bin" };
 
 const json = (status, body) => new Response(JSON.stringify(body), { status });
@@ -51,7 +56,9 @@ function stubAccount({ store, bucket }) {
     state.store = 8;
     return 0;
   };
-  return { state, requests, alchemyRuns, fetchImpl, runAlchemy };
+  // The retained bucket's own objects (the repository record), through the S3 client's interface.
+  const records = makeFakeBucket();
+  return { state, requests, alchemyRuns, fetchImpl, runAlchemy, records };
 }
 
 async function run(account, overrides = {}) {
@@ -69,6 +76,8 @@ async function run(account, overrides = {}) {
       return "yes";
     },
     runAlchemy: account.runAlchemy,
+    bucketFor: async () => account.records,
+    readOrigin: () => ORIGIN,
     out: (line) => out.push(line),
     err: (line) => err.push(line),
     base: "/repo/",
@@ -218,14 +227,60 @@ describe("vp run state:bootstrap, after a typed yes", () => {
     expect(writes(account)).toHaveLength(1);
   });
 
-  test("everything in place: says so, asks nothing, changes nothing", async () => {
+  const recorded = (repository = "acme/demo-app", remote = "https://github.com/acme/demo-app") =>
+    JSON.stringify({ v: 1, stack: "demo-app", repository, remote });
+
+  test("everything in place, repository recorded: says so, asks nothing, changes nothing", async () => {
     const account = stubAccount({ store: 8, bucket: true });
+    await account.records.put("meta/repository/demo-app.json", recorded());
+    const before = account.records.calls.length;
     const { code, questions, out } = await run(account);
     expect(code).toBe(0);
     expect(questions).toEqual([]);
     expect(account.alchemyRuns).toEqual([]);
     expect(writes(account)).toEqual([]);
+    expect(account.records.calls.slice(before).filter((call) => call.op === "put")).toEqual([]);
     expect(out.join("\n")).toMatch(/nothing to do/);
+  });
+
+  test("store and bucket in place but no record: says what it will record, asks, records once", async () => {
+    const account = stubAccount({ store: 8, bucket: true });
+    const { code, questions, out } = await run(account);
+    expect(code).toBe(0);
+    expect(questions).toHaveLength(1);
+    expect(out.join("\n")).toMatch(/record acme\/demo-app as the repository of demo-app/);
+    expect(JSON.parse(account.records.objects.get("meta/repository/demo-app.json").body)).toEqual({
+      v: 1,
+      stack: "demo-app",
+      repository: "acme/demo-app",
+      // The https form of the origin, whichever form the clone uses.
+      remote: "https://github.com/acme/demo-app",
+    });
+    expect(account.alchemyRuns).toEqual([]);
+  });
+
+  test("a record that names another repository stops before anything changes, and is never overwritten", async () => {
+    const account = stubAccount({ store: undefined, bucket: true });
+    await account.records.put(
+      "meta/repository/demo-app.json",
+      recorded("someone/else", "https://github.com/someone/else"),
+    );
+    const { code, err, questions } = await run(account);
+    expect(code).toBe(1);
+    expect(questions).toEqual([]);
+    expect(err.join("\n")).toMatch(/never overwritten|already records/);
+    expect(account.alchemyRuns).toEqual([]);
+    expect(
+      JSON.parse(account.records.objects.get("meta/repository/demo-app.json").body).repository,
+    ).toBe("someone/else");
+  });
+
+  test("with no origin remote it stops: the repository cannot be recorded", async () => {
+    const account = stubAccount({ store: 8, bucket: true });
+    const { code, err } = await run(account, { readOrigin: () => undefined });
+    expect(code).toBe(1);
+    expect(err.join("\n")).toMatch(/no origin remote/);
+    expect(account.records.objects.size).toBe(0);
   });
 
   test("a failed Alchemy bootstrap stops before the bucket is created", async () => {
@@ -244,5 +299,74 @@ describe("vp run state:bootstrap, after a typed yes", () => {
     const { code, err } = await run(account, { fetchImpl: failing });
     expect(code).toBe(1);
     expect(err.join("\n")).toMatch(/Workers R2 Storage: Edit/);
+  });
+});
+
+describe("one repository record per stack", () => {
+  const withReference = () => {
+    const base = mkdtempSync(join(tmpdir(), "bootstrap-ref-"));
+    mkdirSync(join(base, "apps/reference"), { recursive: true });
+    writeFileSync(join(base, "apps/reference/alchemy.run.ts"), "export default {};\n");
+    return base;
+  };
+  const record = (stack) =>
+    JSON.stringify({
+      v: 1,
+      stack,
+      repository: "acme/demo-app",
+      remote: "https://github.com/acme/demo-app",
+    });
+
+  test("a clone with the reference site records both stacks, each under its own key", async () => {
+    const base = withReference();
+    const account = stubAccount({ store: 8, bucket: true });
+    const { code, out } = await run(account, { base: `${base}/` });
+    rmSync(base, { recursive: true, force: true });
+    expect(code).toBe(0);
+    expect(out.join("\n")).toMatch(/repository of demo-app and secretcity-dev-kit-reference/);
+    expect([...account.records.objects.keys()].sort()).toEqual([
+      "meta/repository/demo-app.json",
+      "meta/repository/secretcity-dev-kit-reference.json",
+    ]);
+    expect(
+      JSON.parse(
+        account.records.objects.get("meta/repository/secretcity-dev-kit-reference.json").body,
+      ).stack,
+    ).toBe("secretcity-dev-kit-reference");
+  });
+
+  test("with the app recorded and the reference not, only the reference is recorded", async () => {
+    const base = withReference();
+    const account = stubAccount({ store: 8, bucket: true });
+    await account.records.put("meta/repository/demo-app.json", record("demo-app"));
+    const { code } = await run(account, { base: `${base}/` });
+    rmSync(base, { recursive: true, force: true });
+    expect(code).toBe(0);
+    expect(account.records.objects.has("meta/repository/secretcity-dev-kit-reference.json")).toBe(
+      true,
+    );
+  });
+
+  test("a reference record for another repository stops it, and is not overwritten", async () => {
+    const base = withReference();
+    const account = stubAccount({ store: 8, bucket: true });
+    await account.records.put("meta/repository/demo-app.json", record("demo-app"));
+    await account.records.put(
+      "meta/repository/secretcity-dev-kit-reference.json",
+      JSON.stringify({
+        v: 1,
+        stack: "secretcity-dev-kit-reference",
+        repository: "x/y",
+        remote: "https://github.com/x/y",
+      }),
+    );
+    const { code } = await run(account, { base: `${base}/` });
+    rmSync(base, { recursive: true, force: true });
+    expect(code).toBe(1);
+    expect(
+      JSON.parse(
+        account.records.objects.get("meta/repository/secretcity-dev-kit-reference.json").body,
+      ).repository,
+    ).toBe("x/y");
   });
 });

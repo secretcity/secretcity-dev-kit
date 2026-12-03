@@ -21,6 +21,7 @@
     "./sqlite-d1-test-database": "./src/sqlite-d1-test-database.ts",
     "./migrations/*": "./migrations/*",
     "./package.json": "./package.json",
+    "./stack-mode": "./src/stack-mode.mjs",
     "./stack-stage": "./src/stack-stage.mjs"
   },
   "scripts": {

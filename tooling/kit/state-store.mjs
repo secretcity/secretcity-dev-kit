@@ -330,16 +330,23 @@ export function storeNameOf(stateStore) {
 
 /**
  * Runs the read-only check and, only when the store is present and current, returns the token
- * `alchemyInvocation` needs for every `--yes` (the deploy kind adds one) and for `dev`. A store that
- * is missing, outdated or cannot be told throws, so a token exists only in a process whose own
- * check just said `current`. The token is bound to the account id, the store's name and the stage
- * it was checked for, and `alchemyInvocation` refuses it for any other, or after
- * {@link STORE_TOKEN_MAX_AGE_MS}. `checkOptions` are those of {@link checkStateStore}, plus an
- * optional `stage` (default `prod`) and `now` (for tests).
+ * `alchemyInvocation` needs for every `--yes` (the deploy kind adds one), and the guarded apply's engine
+ * needs to apply (`assertStoreChecked`). A store that is missing, outdated or cannot be told throws, so a
+ * token exists only in a process whose own check just said `current`. The token is bound to the account id,
+ * the store's name and the stage it was checked for, and is refused for any other, or after
+ * {@link STORE_TOKEN_MAX_AGE_MS}. `checkOptions` are those of {@link checkStateStore}, plus an optional
+ * `stage` (default `prod`). The issue time is `Date.now()` taken here: there is no option a caller can set
+ * to make a token look newer, so an expired one cannot be kept alive.
  */
-export async function confirmStoreCurrent({ stage = STAGE, now = Date.now(), ...checkOptions }) {
+export async function confirmStoreCurrent({
+  stage = STAGE,
+  reader,
+  accountId,
+  stateStore,
+  expectedVersion,
+}) {
   if (!STAGE_PATTERN.test(stage)) throw new Error(`not a stage the kit deploys: ${stage}`);
-  const result = await checkStateStore(checkOptions);
+  const result = await checkStateStore({ reader, accountId, stateStore, expectedVersion });
   if (result.store !== "current") {
     throw new Error(
       `the state store is ${result.store}${result.reason ? ` (${result.reason})` : ""}; only \`vp run state:bootstrap\` changes that.`,
@@ -347,12 +354,24 @@ export async function confirmStoreCurrent({ stage = STAGE, now = Date.now(), ...
   }
   const token = Object.freeze({});
   issuedTokens.set(token, {
-    accountId: checkOptions.accountId,
-    storeName: storeNameOf(checkOptions.stateStore),
+    accountId,
+    storeName: storeNameOf(stateStore),
     stage,
-    issuedAt: now,
+    issuedAt: Date.now(),
   });
   return token;
+}
+
+/**
+ * Throws unless `token` came from {@link confirmStoreCurrent} for exactly this account, store and stage,
+ * less than ten minutes ago by the real clock. The guarded apply's engine calls it before it applies.
+ */
+export function assertStoreChecked(token, { env, stateStore, stage = STAGE }) {
+  requireToken(
+    token,
+    { env, stateStore, stage, now: Date.now() },
+    "an apply needs a fresh store check",
+  );
 }
 
 /** The stages the kit deploys: `prod`, and `pr-<n>` for a pull request's Preview. */
@@ -360,6 +379,13 @@ const STAGE_PATTERN = /^(prod|pr-[1-9][0-9]*)$/;
 /** A state path: `<stack>/<stage>` or `<stack>/<stage>/output`. */
 const STATE_PATH_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*\/(prod|pr-[1-9][0-9]*)(?:\/output)?$/;
 const LOG_LEVELS = ["error", "warn", "info", "debug"];
+
+/** The only ALCHEMY_* variables a person's shell may hand to an Alchemy child: output and telemetry. */
+export const ALCHEMY_PASSED_THROUGH = Object.freeze([
+  "ALCHEMY_TELEMETRY_DISABLED",
+  "ALCHEMY_NO_TUI",
+  "ALCHEMY_PLAIN",
+]);
 
 const refuse = (message) => new Error(`refusing: ${message}`);
 
@@ -430,7 +456,7 @@ function requireToken(token, { env, stateStore, stage, now }, why) {
  * - `deploy`: `alchemy deploy --yes`. `--yes` makes Alchemy create or upgrade a store even in CI, so
  *   this needs `storeChecked`, `stateStore` and the account id in `env`.
  * - `dev`: always refused. `alchemy dev` upgrades an outdated store and creates a missing one, CI or
- *   not (alchemy/src/Cli/exec.ts:78), and the kit's local dev is `cf dev` with local state.
+ *   not (alchemy/src/Cli/exec.ts:78), and local dev goes through `localDevInvocation` (local-dev.mjs), which cannot reach the store.
  * - `bootstrap`: `alchemy state bootstrap`, the one command that creates or upgrades the store. It
  *   takes no arguments and refuses when the caller's environment sets `CI`; the child's has none.
  *
@@ -444,9 +470,16 @@ export function alchemyInvocation(
   kind,
   { env = {}, args = [], storeChecked, stateStore, statePath, recursive = false, logLevel } = {},
 ) {
-  const base = { ...env };
-  // ALCHEMY_STAGE is removed from the child's environment: the stage is always passed as --stage.
-  delete base.ALCHEMY_STAGE;
+  // Every ALCHEMY_* variable is removed from the child's environment except the few that only
+  // change how it prints or reports. ALCHEMY_STAGE: the stage is always passed as --stage.
+  // ALCHEMY_DEV: dev mode would give a prod run local state and a local-looking stack
+  // (alchemy.run.ts). ALCHEMY_PROFILE, ALCHEMY_STATE_STORE* and the rest: other credentials, stores
+  // and entrypoints than the ones this invocation names.
+  const base = Object.fromEntries(
+    Object.entries(env).filter(
+      ([name]) => !name.startsWith("ALCHEMY_") || ALCHEMY_PASSED_THROUGH.includes(name),
+    ),
+  );
   const alchemy = (...rest) => ["exec", "alchemy", ...rest];
 
   if (kind === "bootstrap") {
@@ -459,7 +492,7 @@ export function alchemyInvocation(
   }
   if (kind === "dev") {
     throw refuse(
-      "Alchemy dev mode is not supported; `vp run dev` uses `cf dev` with local state. `alchemy dev` would create or upgrade the state store even with CI set.",
+      "Alchemy dev mode is not built here; `vp run dev` builds its own command with `localDevInvocation` (local-dev.mjs). `alchemy dev` through this function would create or upgrade the state store even with CI set.",
     );
   }
   if (!["plan", "read", "deploy"].includes(kind)) {
@@ -532,5 +565,7 @@ export function loadStateSettings({ root, env, readText }) {
     accountId: credentials.values.CLOUDFLARE_ACCOUNT_ID,
     stateStore: manifest?.stateStore,
     stack: manifest?.id,
+    repository: manifest?.repository,
+    pinnedAccount: manifest?.pinnedAccount,
   };
 }

@@ -122,15 +122,22 @@ export function serviceYaml(identity: AppIdentity, kitServiceYaml: string): stri
   return header + document.toString().replace(/^(?:#[^\n]*\n)+/, "");
 }
 
+/**
+ * An app inside a monorepo is applied by the monorepo's owner through the guarded commands
+ * (docs/delivery.md), never by a script in the app's folder, so this one applies nothing.
+ */
+const INFRA_APPLY_REFUSAL =
+  "node -e \"console.error('STOP: this app is applied by a person through the repository guarded commands (docs/delivery.md); this script applies nothing.'); process.exit(3)\"";
+
 const SCRIPTS_WEB = {
   dev: "node dev.mjs",
   test: "vp test run",
   typecheck: "tsc --noEmit -p tsconfig.json && tsc --noEmit -p worker/tsconfig.json",
   build: "vite build",
   "preview:verify": 'preview-verify --app-dir . --url "$PREVIEW_URL"',
-  deploy: "vp run infra:deploy",
+  deploy: "vp run infra:apply",
   "infra:plan": "vp exec alchemy plan --stage prod",
-  "infra:deploy": "vp exec alchemy deploy --stage prod",
+  "infra:apply": INFRA_APPLY_REFUSAL,
 } as const;
 
 const SCRIPTS_SERVICE = {
@@ -138,9 +145,9 @@ const SCRIPTS_SERVICE = {
   test: "vp test run",
   typecheck: "tsc --noEmit -p worker/tsconfig.json",
   build: 'echo "Alchemy builds the Worker when it plans or deploys: nothing to build here."',
-  deploy: "vp run infra:deploy",
+  deploy: "vp run infra:apply",
   "infra:plan": "vp exec alchemy plan --stage prod",
-  "infra:deploy": "vp exec alchemy deploy --stage prod",
+  "infra:apply": INFRA_APPLY_REFUSAL,
 } as const;
 
 /** The Alchemy and YAML tooling a web app's stack needs, beside what the template app declares. */
@@ -241,9 +248,9 @@ ${
 ${
   web
     ? `1. Fill in \`service.yaml\` \`access\` (the Zero Trust team domain and who may sign in). In production the stack declares the Access application from it, so the Worker never exists without one.
-2. Run \`vp -C apps/${identity.name} run infra:plan\` and read it. A person runs \`infra:deploy\`.`
+2. Run \`vp -C apps/${identity.name} run infra:plan\` and read it. A person applies it with the guarded \`infra:apply\` of the repository (docs/delivery.md).`
     : `1. Declare the Access application for the service's hostname, then bind its AUD as \`ACCESS_AUD\` in the Worker's \`env\` in \`alchemy.run.ts\`.
-2. Run \`vp -C apps/${identity.name} run infra:plan\` and read it. A person runs \`infra:deploy\`.`
+2. Run \`vp -C apps/${identity.name} run infra:plan\` and read it. A person applies it with the guarded \`infra:apply\` of the repository (docs/delivery.md).`
 }
 
 Done: \`vp run ready\` passes from the repo root.

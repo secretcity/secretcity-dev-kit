@@ -1,0 +1,410 @@
+// `vp run infra:apply <code>`: the guarded production apply, as a function of a context so every
+// refusal path runs in a test (infra-apply.test.mjs). docs/design/guarded-apply.md is the contract:
+// the steps below are its table, in order, with these changes the reviews asked for:
+//
+//   - the repository the checkout must match is the one `state:bootstrap` recorded in the retained
+//     bucket, not a file the branch could change, so the bucket is read before the checkout is judged;
+//   - the person types the stage name before anything changes;
+//   - `confirmStoreCurrent` runs right before the apply, and the engine refuses to apply without
+//     its token;
+//   - Ctrl-C and a termination signal release the lock (only this run's own: the holder is read
+//     first), and a second one leaves it.
+//
+// Exit codes: 2 usage, 3 stopped before the account changed, 5 the apply began and did not finish
+// cleanly. The ports are described in infra-plan.mjs; this file adds `env`, `stdinIsTTY`,
+// `stdoutIsTTY`, `recordedRepository`, `checkoutForApply`, `installFrozen`, `verifyAccount`,
+// `confirmStore`, `ask`, `signals`, `exitNow`, `clock`, `timers`, `host`, `user`, `pid`, `bucket`.
+import { acquireLock } from "./infra-lock.mjs";
+import { stackFlagFor, stackNameProblem } from "./infra-stacks.mjs";
+import { flaggedStatements } from "./migration-check.mjs";
+import {
+  EXIT,
+  Stop,
+  accountProblem,
+  environmentProblem,
+  escapeForDisplay,
+  globalKeyProblem,
+  namesProblem,
+  parseApplyArguments,
+  toolProblem,
+} from "./infra-guard.mjs";
+import { exportDocument, exportKeyFor, writeStateExport } from "./infra-export.mjs";
+import { NotHashable, planCode, planDocument } from "./plan-code.mjs";
+import {
+  countDestroys,
+  destroyLines,
+  planBody,
+  rowLines,
+  stateStoreHash,
+  summarizeDocument,
+} from "./infra-plan.mjs";
+import { exportBucketName } from "./state-store.mjs";
+
+const STAGE = "prod";
+
+const changes = (summary) =>
+  summary.create +
+  summary.update +
+  summary.adopted +
+  summary.replace +
+  summary.delete +
+  summary.orphaned +
+  summary.run;
+
+/** Runs the apply. Resolves the exit code; a Stop or Usage thrown before the lock is the caller's to print. */
+export async function runApply(argv, ctx) {
+  const { code: given, allowDestroy } = parseApplyArguments(argv);
+
+  const environment = environmentProblem({
+    env: ctx.env,
+    stdinIsTTY: ctx.stdinIsTTY,
+    stdoutIsTTY: ctx.stdoutIsTTY,
+  });
+  if (environment) throw new Stop(environment);
+  const globalKey = globalKeyProblem(ctx.env);
+  if (globalKey) throw new Stop(globalKey);
+
+  const settings = ctx.settings();
+  const names = namesProblem({ stack: settings.stack, stateStore: settings.stateStore });
+  if (names) throw new Stop(names);
+  const pin = accountProblem({
+    pinned: settings.pinnedAccount,
+    fromEnvironment: settings.accountId,
+  });
+  if (pin) throw new Stop(pin);
+  const tools = toolProblem(settings.tools);
+  if (tools) throw new Stop(tools);
+  const access = await ctx.verifyAccount();
+  if (access) throw new Stop(access);
+
+  const store = await ctx.storeCheck();
+  if (store.store !== "current") {
+    throw new Stop(
+      `the state store is ${store.store}${store.reason ? ` (${store.reason})` : ""}. Run vp run state:bootstrap (a person's step); an apply never creates or upgrades it`,
+    );
+  }
+  if (store.bucket === "public")
+    throw new Stop(
+      `the export bucket ${store.bucketName} is reachable from the internet and holds decrypted state; turn public access off first (docs/state.md)`,
+    );
+  if (store.bucket !== "present")
+    throw new Stop(
+      `the retained export bucket ${store.bucketName} is ${store.bucket}. Run vp run state:bootstrap`,
+    );
+  if (store.bucketName !== exportBucketName(settings.stateStore.workerName)) {
+    throw new Stop("the retained bucket the check read is not the one this store names");
+  }
+
+  const record = await ctx.recordedRepository();
+  if (record?.problem || !record?.remote) {
+    throw new Stop(
+      record?.problem ??
+        "the retained bucket has no record of which repository this stack belongs to. Run vp run state:bootstrap, which records it",
+    );
+  }
+  if (record.repository !== settings.repository) {
+    throw new Stop(
+      `service.yaml repository (${escapeForDisplay(String(settings.repository))}) is not the repository the retained bucket recorded for this stack (${escapeForDisplay(record.repository)}). Nothing in the branch can change that record`,
+    );
+  }
+  const { commit } = ctx.checkoutForApply(record.remote, settings.branch);
+
+  if (!(await ctx.installFrozen())) {
+    throw new Stop(
+      "vp install --frozen-lockfile failed, so node_modules cannot be made to match the lockfile at this commit",
+    );
+  }
+  const afterInstall = ctx.settings();
+  const toolsAfter = toolProblem(afterInstall.tools);
+  if (toolsAfter) throw new Stop(toolsAfter);
+  const inputs = await ctx.inputs();
+  if (inputs.reasons.length > 0)
+    throw new Stop(`the stack cannot be planned yet: ${inputs.reasons.join("; ")}`);
+
+  ctx.out(`infra:apply stack ${escapeForDisplay(settings.stack)}  stage ${STAGE}`);
+  ctx.out(`commit      ${commit}  (origin/${settings.branch})`);
+  ctx.out(`account     ${settings.accountId}`);
+
+  // Signals: the first releases the lock and stops; the second leaves at once.
+  const controller = new AbortController();
+  let signals = 0;
+  const onSignal = (name) => () => {
+    signals += 1;
+    if (signals > 1) ctx.exitNow(name === "SIGINT" ? 130 : 143);
+    else controller.abort();
+  };
+  const handlers = [
+    ["SIGINT", onSignal("SIGINT")],
+    ["SIGTERM", onSignal("SIGTERM")],
+  ];
+  for (const [name, handler] of handlers) ctx.signals.on(name, handler);
+
+  let lockLost = false;
+  let lock;
+  let phase = "before";
+  let exit = EXIT.done;
+  let handle;
+  let replanHandle;
+  try {
+    const taken = await acquireLock({
+      bucket: ctx.bucket,
+      stack: settings.stack,
+      stage: STAGE,
+      commit,
+      code: given,
+      host: ctx.host,
+      user: ctx.user,
+      pid: ctx.pid,
+      clock: ctx.clock,
+      timers: ctx.timers,
+      onLost: () => {
+        lockLost = true;
+        controller.abort();
+      },
+    });
+    if (!taken.held) {
+      const stale = taken.other?.stale === true && typeof taken.other.holder?.lockId === "string";
+      throw new Stop(
+        stale
+          ? `${taken.reason}. A person decides: after checking that holder has stopped, run vp run infra:unlock -- ${escapeForDisplay(taken.other.holder.lockId)}${stackFlagFor(settings)}`
+          : taken.reason,
+      );
+    }
+    lock = taken.lock;
+    ctx.out(`lock        taken ${lock.lockId}`);
+    const checkpoint = () => {
+      if (lockLost || lock.isLost()) throw new Stop("the lock was lost, so nothing more is done");
+      if (controller.signal.aborted) throw new Stop("interrupted; the lock is being released");
+    };
+    checkpoint();
+
+    handle = await ctx.engine.plan({ stage: STAGE }).catch((error) => {
+      throw new Stop(`could not plan: ${error instanceof Error ? error.message : "an error"}`);
+    });
+    checkpoint();
+    const wrongName = stackNameProblem(handle.stackPlan, settings.stack, settings.folder);
+    if (wrongName) throw new Stop(wrongName);
+    let document;
+    try {
+      document = planDocument(handle.stackPlan);
+    } catch (error) {
+      if (error instanceof NotHashable)
+        throw new Stop(`the plan cannot be hashed (${error.message}), so no code can match it`);
+      throw error;
+    }
+    const fresh = planCode({
+      stack: settings.stack,
+      stage: STAGE,
+      folder: settings.folder,
+      commit,
+      account: settings.accountId,
+      stateStore: stateStoreHash(settings.stateStore),
+      tools: {
+        alchemy: afterInstall.tools.installed.alchemy,
+        cloudflare: afterInstall.tools.installed.cloudflare,
+      },
+      plan: document,
+    });
+    if (fresh !== given) {
+      for (const line of planBody(document)) ctx.out(line);
+      ctx.out(`fresh plan code ${fresh}`);
+      throw new Stop(
+        `the plan changed since you reviewed it (it is ${fresh} now, you gave ${given}). Run vp run infra:plan again and read the new plan`,
+      );
+    }
+    ctx.out(`plan code   ${given} matches`);
+
+    const destroys = countDestroys(document) + (document.destroy === true ? 1 : 0);
+    if (destroys > 0 && !allowDestroy) {
+      for (const line of destroyLines(document)) ctx.out(line);
+      throw new Stop(
+        `this plan destroys ${destroys} thing${destroys === 1 ? "" : "s"} (listed above). Run it again with --allow-destroy only if that is what you mean`,
+      );
+    }
+    if (destroys === 0 && allowDestroy)
+      throw new Stop(
+        "--allow-destroy was given but the plan destroys nothing; run it without the flag",
+      );
+
+    const summary = summarizeDocument(document);
+    if (changes(summary) === 0) {
+      const released = await lock.release();
+      lock = undefined;
+      if (!released.released) {
+        ctx.err(`INCOMPLETE: nothing to apply, but the lock was not released: ${released.reason}`);
+        return EXIT.incomplete;
+      }
+      ctx.out("lock        released");
+      ctx.out("DONE: nothing to apply");
+      return EXIT.done;
+    }
+
+    for (const line of planBody(document)) ctx.out(line);
+    await reviewMigrations({ ctx, document, controller, checkpoint });
+    const answer = await ctx
+      .ask(`\nType the stage name (${STAGE}) to apply this plan, anything else to stop: `, {
+        signal: controller.signal,
+      })
+      .catch(() => undefined);
+    checkpoint();
+    if (answer !== STAGE) throw new Stop("the stage name was not typed, so nothing was applied");
+
+    // The export, then the token the engine needs (issued now, so it cannot be old).
+    const takenAt = new Date(ctx.clock());
+    const state = await ctx.engine.readState(handle).catch(() => {
+      throw new Stop(
+        "the current state could not be read, so it could not be exported; nothing was applied",
+      );
+    });
+    const exported = await writeStateExport({
+      bucket: ctx.bucket,
+      bucketName: store.bucketName,
+      document: exportDocument({
+        stack: settings.stack,
+        stage: STAGE,
+        commit,
+        code: given,
+        takenAt,
+        rows: state.rows,
+        output: state.output,
+      }),
+      key: exportKeyFor({ stack: settings.stack, stage: STAGE, code: given, commit, takenAt }),
+    });
+    ctx.out(`export      ${exported.key}`);
+    checkpoint();
+    const storeChecked = await ctx.confirmStore().catch((error) => {
+      throw new Stop(
+        error instanceof Error ? error.message : "the state store could not be confirmed current",
+      );
+    });
+    checkpoint();
+
+    phase = "apply";
+    try {
+      await ctx.engine.apply(handle, { signal: controller.signal, storeChecked });
+    } catch (error) {
+      if (lockLost) {
+        ctx.err(
+          "INCOMPLETE: the lock was lost; the apply was interrupted. Wait for any other holder to finish, then run vp run infra:drift and plan again",
+        );
+        lock = undefined;
+        return EXIT.incomplete;
+      }
+      ctx.err(
+        `INCOMPLETE: the apply ${controller.signal.aborted ? "was interrupted" : "failed"} after the export ${exported.key}${error instanceof Error && !controller.signal.aborted ? ` (${escapeForDisplay(error.message)})` : ""}. Next: vp run infra:drift, then vp run infra:plan for a new code`,
+      );
+      exit = EXIT.incomplete;
+      return exit;
+    } finally {
+      await handle.close?.();
+      handle = undefined;
+    }
+    if (lockLost) {
+      ctx.err(
+        "INCOMPLETE: the lock was lost; the apply finished but cannot be confirmed. Run vp run infra:drift and plan again",
+      );
+      lock = undefined;
+      return EXIT.incomplete;
+    }
+    ctx.out("apply       done");
+
+    phase = "replan";
+    try {
+      replanHandle = await ctx.engine.plan({ stage: STAGE });
+      const after = planDocument(replanHandle.stackPlan);
+      const left = summarizeDocument(after);
+      if (changes(left) > 0) {
+        for (const line of rowLines(
+          after,
+          new Set(["create", "update", "adopted", "replace", "delete", "orphaned", "run"]),
+        ))
+          ctx.out(line);
+        ctx.err(
+          "INCOMPLETE: applied, but the re-plan is not empty (listed above). Nothing is retried; run vp run infra:drift and read it",
+        );
+        return EXIT.incomplete;
+      }
+    } catch (error) {
+      ctx.err(
+        `INCOMPLETE: applied, could not confirm (${error instanceof Error ? escapeForDisplay(error.message) : "an error"}). Run vp run infra:drift`,
+      );
+      return EXIT.incomplete;
+    } finally {
+      await replanHandle?.close?.();
+      replanHandle = undefined;
+    }
+    ctx.out("re-plan     empty");
+
+    const released = await lock.release();
+    if (!released.released) {
+      lock = undefined;
+      ctx.err(
+        `INCOMPLETE: applied and confirmed, but the lock was not released (${released.reason}). After checking no apply is running: vp run infra:unlock -- ${taken.lock.lockId}${stackFlagFor(settings)}`,
+      );
+      return EXIT.incomplete;
+    }
+    lock = undefined;
+    ctx.out("lock        released");
+    ctx.out(`DONE: applied ${given} at ${commit}`);
+    return EXIT.done;
+  } catch (error) {
+    if (!(error instanceof Stop)) throw error;
+    ctx.err(`STOP: ${error.message}`);
+    return phase === "before" ? error.exit : EXIT.incomplete;
+  } finally {
+    for (const [name, handler] of handlers) ctx.signals.off(name, handler);
+    await handle?.close?.();
+    await replanHandle?.close?.();
+    if (lock !== undefined) {
+      lock.stop();
+      if (!lockLost) {
+        const released = await lock.release().catch((error) => ({
+          released: false,
+          reason: error instanceof Error ? error.message : "an error",
+        }));
+        if (!released.released) {
+          ctx.err(
+            `NOTE: the lock ${lock.lockId} was not released (${released.reason}). After checking no apply is running: vp run infra:unlock -- ${lock.lockId}${stackFlagFor(settings)}`,
+          );
+        } else {
+          ctx.out("lock        released");
+        }
+      }
+    }
+  }
+}
+
+/**
+ * A migration that drops, renames or mass-changes data is shown and needs its own typed "yes", but
+ * only when this plan changes a D1 database (the migrations are applied as part of the database).
+ * Every file in the stack folder's migrations/ is read: a file applied long ago still shows, and
+ * the question is asked each time a plan touches a database while such a statement is in the folder.
+ */
+async function reviewMigrations({ ctx, document, controller, checkpoint }) {
+  const touchesDatabase = document.resources.some(
+    (row) => /(^|\.)D1\./.test(row.type) && !["noop", "delete", "orphaned"].includes(row.action),
+  );
+  if (!touchesDatabase) return;
+  const flagged = [];
+  for (const file of await ctx.migrations()) {
+    for (const found of flaggedStatements(file.sql)) flagged.push({ file: file.name, ...found });
+  }
+  if (flagged.length === 0) return;
+  ctx.out("");
+  ctx.out(
+    `migrations  ${flagged.length} statement${flagged.length === 1 ? "" : "s"} drop, rename or change data:`,
+  );
+  for (const item of flagged) {
+    ctx.out(
+      `  ${escapeForDisplay(item.file)}: ${item.reason}: ${escapeForDisplay(item.statement)}`,
+    );
+  }
+  const answer = await ctx
+    .ask("\nType yes to apply these migrations with the plan, anything else to stop: ", {
+      signal: controller.signal,
+    })
+    .catch(() => undefined);
+  checkpoint();
+  if (answer !== "yes")
+    throw new Stop("the destructive migrations were not confirmed, so nothing was applied");
+}
