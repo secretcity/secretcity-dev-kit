@@ -3,11 +3,17 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { parseJsonc } from "./jsonc-text.ts";
 
-/** The stages the rules check: production (`prod`) and a pull request Preview (`pr-1`). */
-const STAGES = { production: "prod", preview: "pr-1" } as const;
+/**
+ * The stages the rules check: production (`prod`) and two pull request Previews. Two, so a name
+ * that is fixed but happens to contain one Preview's stage is caught in the other.
+ */
+const STAGES = { production: "prod", preview: "pr-1", previewSecond: "pr-2" } as const;
 
-/** The Preview stage the rules evaluate: every physical name in it must carry this stage. */
-export const EVALUATED_PREVIEW_STAGE = STAGES.preview;
+/** The Preview stages the rules evaluate: every physical name in each must carry its own stage. */
+export const EVALUATED_PREVIEW_STAGES = [STAGES.preview, STAGES.previewSecond] as const;
+
+/** The ids the kit gives its Worker (alchemy.run.ts of an app, and of a headless service). */
+const KIT_WORKER_IDS = ["Web", "Service"] as const;
 
 /**
  * Values the stack reads from the environment before Alchemy exists. They are placeholders that
@@ -49,7 +55,12 @@ export function evaluationBaseEnvironment(
 
 /** The outcome of evaluating `alchemy.run.ts` for production and a Preview. */
 export type StackEvaluation =
-  | { readonly ok: true; readonly production: JsonRecord; readonly preview: JsonRecord }
+  | {
+      readonly ok: true;
+      readonly production: JsonRecord;
+      readonly preview: JsonRecord;
+      readonly previewSecond: JsonRecord;
+    }
   | { readonly ok: false; readonly error: string };
 
 /**
@@ -91,26 +102,39 @@ export function evaluateStack(stackFile: string): StackEvaluation {
       const reason = typeof stage?.error === "string" ? stage.error : "no result";
       return { ok: false, error: `the ${label} stage does not evaluate: ${reason}` };
     }
-    const workers = Array.isArray(stage.workers) ? stage.workers.map(recordOf) : [];
-    const worker = workers[0];
+    const workers = (Array.isArray(stage.workers) ? stage.workers : [])
+      .map(recordOf)
+      .filter((item): item is JsonRecord => item !== undefined);
+    // The kit's own Worker, by id. An extra Worker from infra/app.ts is recorded before it (that
+    // file runs inside the Worker's program), so the first one recorded is not the kit's.
+    const worker =
+      KIT_WORKER_IDS.map((id) => workers.find((candidate) => candidate.id === id)).find(Boolean) ??
+      (workers.length === 1 ? workers[0] : undefined);
     if (worker === undefined) {
       return {
         ok: false,
-        error: `the ${label} stage declares no Worker (Cloudflare.Website.Vite)`,
+        error: `the ${label} stage declares no Worker with id Web (Cloudflare.Website.Vite)`,
       };
     }
-    normalised[label] = normaliseStackWorker(
-      worker,
-      dirname(stackFile),
-      Array.isArray(stage.resources)
+    // Every other Worker is judged by its name like any resource the stack declares.
+    const otherWorkers = workers
+      .filter((candidate) => candidate !== worker)
+      .map((candidate) => ({
+        family: "Worker",
+        kind: "Worker",
+        id: candidate.id,
+        name: candidate.name,
+      }));
+    normalised[label] = normaliseStackWorker(worker, dirname(stackFile), [
+      ...(Array.isArray(stage.resources)
         ? stage.resources.filter((item): item is JsonRecord => recordOf(item) !== undefined)
-        : [],
-    );
+        : []),
+      ...otherWorkers,
+    ]);
   }
-  const production = normalised.production;
-  const preview = normalised.preview;
-  return production && preview
-    ? { ok: true, production, preview }
+  const { production, preview, previewSecond } = normalised;
+  return production && preview && previewSecond
+    ? { ok: true, production, preview, previewSecond }
     : { ok: false, error: "the stack declares no Worker" };
 }
 

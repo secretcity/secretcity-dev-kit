@@ -113,6 +113,7 @@ describe("the passing fixture", () => {
         "707",
         "708",
         "709",
+        "710",
       ].map((number) => `BL-${number}`),
     );
   });
@@ -1315,7 +1316,7 @@ describe("every app has a stack (BL-601, BL-504)", () => {
   });
 });
 
-describe("delivery (BL-701 to BL-709)", () => {
+describe("delivery (BL-701 to BL-710)", () => {
   test("BL-701 fails an app that still has wrangler.jsonc and says to move the Worker into the stack", () => {
     const project = freshFixture();
     project.removeFile("alchemy.run.ts");
@@ -1451,9 +1452,31 @@ describe("delivery (BL-701 to BL-709)", () => {
       "`${stackName}-users-${stack.stage}`",
       "`${stackName}-users-pr-12`",
     );
+    // pr-12 holds the stage pr-1 only as a prefix, and does not hold pr-2 at all.
     expect(findingsFor(project, "BL-704").map((f) => f.message)).toEqual([
       'A Preview stage creates D1.Database "demo-app-users-pr-12", whose name does not carry the stage "pr-1" as a whole segment.',
+      'A Preview stage creates D1.Database "demo-app-users-pr-12", whose name does not carry the stage "pr-2" as a whole segment.',
     ]);
+  });
+
+  describe("BL-710 no env file sets NODE_ENV", () => {
+    test("passes the fixture, and an env file without NODE_ENV", () => {
+      const project = freshFixture();
+      expect(findingsFor(project, "BL-710")).toEqual([]);
+      project.writeFile("apps/web/.env.production", "VITE_TITLE=demo\n");
+      expect(findingsFor(project, "BL-710")).toEqual([]);
+    });
+
+    test("fails NODE_ENV in .env, .env.production or an exported line", () => {
+      const project = freshFixture();
+      project.writeFile("apps/web/.env", "NODE_ENV=development\n");
+      project.writeFile("apps/web/.env.production", "# note\nexport NODE_ENV = development\n");
+      project.writeFile("apps/web/.env.example", "NODE_ENV_NOTE=ok\n");
+      expect(findingsFor(project, "BL-710").map((f) => f.file)).toEqual([
+        "apps/web/.env",
+        "apps/web/.env.production",
+      ]);
+    });
   });
 
   describe("BL-708 production never looks like a Preview", () => {
