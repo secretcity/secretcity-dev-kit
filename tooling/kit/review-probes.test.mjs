@@ -58,12 +58,12 @@ describe.skipIf(!inKit)("review probes", () => {
       const record = "docs/app/decisions/0001-remove-upgrade-rule.md";
       const app = fresh({ manifest: { ruleRemoved: { on: "2026-12-03", record } } });
       app.write("AGENTS.md", withoutBlock(app.read("AGENTS.md")));
-      app.write(record, RECORD("Greg Example"));
+      app.write(record, RECORD("Sam Example"));
       const result = await check(app);
       expect(result.exitCode).toBe(0);
       expect(result.out).toContain(record);
       expect(result.out).toContain("2026-12-03");
-      expect(result.out).toContain("Greg Example");
+      expect(result.out).toContain("Sam Example");
     });
 
     test("a detached app: the name, the date and the record's path", async () => {
@@ -71,12 +71,12 @@ describe.skipIf(!inKit)("review probes", () => {
       const app = fresh({
         manifest: { upstream: "standalone", detached: { on: "2026-12-03", record } },
       });
-      app.write(record, DETACH_RECORD("Greg Example"));
+      app.write(record, DETACH_RECORD("Sam Example"));
       const result = await check(app);
       expect(result.exitCode).toBe(0);
       expect(result.out).toContain(record);
       expect(result.out).toContain("2026-12-03");
-      expect(result.out).toContain("Greg Example");
+      expect(result.out).toContain("Sam Example");
     });
   });
 

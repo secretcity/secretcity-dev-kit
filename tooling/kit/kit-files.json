@@ -476,7 +476,7 @@
     "tooling/kit/report-ready.mjs": {"sha256":"d5995ab6e065aa80ce2b719f18be0f9578be57081e58498c0d9042952a6bd1af"},
     "tooling/kit/report-ready.test.mjs": {"sha256":"6c27620eb051c4bf197c9da684a650cf87c72e2301f39a1af794044c22b62a83"},
     "tooling/kit/review-25-probes.test.mjs": {"sha256":"27617af360d3f96cf83d72131d45074a4b58b9c7daee320d9682f8cd0b43b8aa"},
-    "tooling/kit/review-probes.test.mjs": {"sha256":"1e5d76bfedbfeee9a887e3e05fb213c2813afce965a81ccdfeb0520a727f7429"},
+    "tooling/kit/review-probes.test.mjs": {"sha256":"1b4001fc70671fcd5509d2bc3850070314701229cdb498619b64c29ca6cf8e30"},
     "tooling/kit/skills.test.mjs": {"sha256":"e99d731d54ebdae1e3575ca5e236e25040d4f767844823506207e0d7cd4f5e2f"},
     "tooling/kit/sync-baseline-migrations.mjs": {"sha256":"49afb2382b70f4b742dab14ba2485a89523adbcdf3de6ec79f5d213542059e1e"},
     "tooling/kit/sync-create-app-template.mjs": {"sha256":"203187c74cacb7df6643351469f2ceb603ad15b0124c1a4b50b7fbb193c5f649"},
