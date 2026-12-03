@@ -447,6 +447,23 @@ function requireToken(token, { env, stateStore, stage, now }, why) {
  * Every `--yes`, whether the kind adds it or the caller passes it, needs the token, checked against
  * the real clock. Returns `{ command, args, env }` for `spawnSync`. The base environment is never mutated.
  */
+/** The names in `env` that belong to the baseline checker's own evaluation (BASELINE_CHECK_*). */
+export function baselineCheckVariables(env) {
+  return Object.keys(env).filter((name) => name.startsWith("BASELINE_CHECK_"));
+}
+
+/**
+ * A sentence for a command that runs a real plan, deploy or destroy when the shell carries
+ * BASELINE_CHECK_* variables (names only), or an empty string. They are leftovers of a checker run;
+ * the commands refuse so that nothing is planned or deployed in a shell that looks like one.
+ */
+export function baselineCheckRefusal(env) {
+  const names = baselineCheckVariables(env);
+  if (names.length === 0) return "";
+  const one = names.length === 1;
+  return `${names.join(", ")} ${one ? "is" : "are"} set in this shell. ${one ? "It belongs" : "They belong"} to the baseline checker, never to a plan or deploy, and could make this run bind a placeholder instead of your secrets. Unset ${one ? "it" : "them"} (in fish: set -e ${names.join("; set -e ")}) and run this again.`;
+}
+
 export function alchemyInvocation(
   kind,
   { env = {}, args = [], storeChecked, stateStore, statePath, recursive = false, logLevel } = {},
@@ -458,7 +475,9 @@ export function alchemyInvocation(
   // and entrypoints than the ones this invocation names.
   const base = Object.fromEntries(
     Object.entries(env).filter(
-      ([name]) => !name.startsWith("ALCHEMY_") || ALCHEMY_PASSED_THROUGH.includes(name),
+      ([name]) =>
+        !name.startsWith("BASELINE_CHECK_") &&
+        (!name.startsWith("ALCHEMY_") || ALCHEMY_PASSED_THROUGH.includes(name)),
     ),
   );
   const alchemy = (...rest) => ["exec", "alchemy", ...rest];

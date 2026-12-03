@@ -25,6 +25,7 @@ import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import {
   alchemyInvocation,
+  baselineCheckRefusal,
   checkReport,
   checkStateStore,
   confirmStoreCurrent,
@@ -66,6 +67,11 @@ if (!["deploy", "plan", "state-export"].includes(mode) || !stageFlag) {
 function stop(message) {
   console.error(`\nSTOP: ${message}`);
   process.exit(1);
+}
+
+{
+  const leftover = baselineCheckRefusal(process.env);
+  if (leftover !== "") stop(leftover);
 }
 
 function step(text) {

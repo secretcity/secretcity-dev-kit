@@ -612,7 +612,7 @@ const productionIsNotAPreview: StaticRule = {
     const previewNames = [...Object.keys(vars), ...secretNames].filter((key) =>
       key.startsWith("PREVIEW_"),
     );
-    for (const name of [...new Set(previewNames)]) {
+    for (const name of new Set(previewNames)) {
       found.push(
         finding(
           "BL-708",

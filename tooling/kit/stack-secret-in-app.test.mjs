@@ -48,9 +48,10 @@ describe("a secret declared in infra/app.ts the way docs/first-deploy.md says", 
     // The snippet is a whole `export default function appInfra(context)`: use it as written.
     const result = evaluateWithApp("", "", snippet);
     expect(result.ok, JSON.stringify(result).slice(0, 400)).toBe(true);
-    const env = JSON.stringify(result);
-    expect(env).toContain("API_KEY");
-    expect(env).not.toContain("baseline-check-evaluation");
+    expect(JSON.stringify(result)).not.toContain("baseline-check-evaluation");
+    // API_KEY is a secret of production, and not one of its plain variables.
+    expect(result.production.secrets).toContain("API_KEY");
+    expect(Object.keys(result.production.vars ?? {})).not.toContain("API_KEY");
   });
 
   test('control: a plain Config.String(...).withDefault("") read keeps its behaviour', () => {

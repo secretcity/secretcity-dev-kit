@@ -2,6 +2,9 @@
 // it binds. This is the one place that treats secrets specially; the README of baseline-check
 // describes it. No value is ever read, printed or put in a message here: only names.
 
+/** Names that belong to the deployer or the tooling and are never an app's secret. */
+const REFUSED_NAMES = /^(?:CLOUDFLARE_|ALCHEMY_|BASELINE_CHECK_)/;
+
 /** The text bound while `baseline-check` evaluates the stack: the value is never read then. */
 export const EVALUATION_PLACEHOLDER = "baseline-check-evaluation";
 
@@ -20,6 +23,11 @@ export const LOCAL_DEV_PLACEHOLDER = "local-dev-unset";
  * `read` returns the environment's value, or undefined. It is not called during an evaluation.
  */
 export function resolveAppSecret(name, { isEvaluation, isLocalDev, read }) {
+  if (REFUSED_NAMES.test(name)) {
+    throw new Error(
+      `${name} cannot be an app secret: the deploy credential and the tooling's own variables (CLOUDFLARE_*, ALCHEMY_*, BASELINE_CHECK_*) must never be bound into the Worker. Choose another name, such as APP_API_KEY.`,
+    );
+  }
   if (isEvaluation) return EVALUATION_PLACEHOLDER;
   const value = read(name);
   if (typeof value === "string" && value.trim() !== "") return value;
