@@ -76,21 +76,43 @@ Every `vp run deploy` first writes the stack's whole state, as one JSON document
 A 1.x app has its own bucket, `<id>-infra-state`, declared in its stack. 2.0 no longer declares it, so the next `vp run infra:plan` lists it for deletion, and `vp run deploy` prints a warning naming it while nothing has changed. The first 2.0 apply then stops part-way with `BucketNotEmpty`: R2 refuses to delete a bucket that holds objects, and the 1.x declaration had no force-destroy. No export is lost, but the apply does not finish until the old bucket is empty. So, before that apply:
 
 1. Run `vp run state:bootstrap` (it makes the new bucket).
-2. Copy every export across. This fish loop takes one file at a time through a temporary file, because an export is decrypted state; it deletes the file after each copy. Check the shape of the `list` output on your `cf` version first and adjust the `jq` path if it differs:
+2. Copy every export across. An export is decrypted state, so this fish script keeps one file at a time in a temporary file, deletes it right after each copy, and deletes it again when the shell exits (including an interrupted run). It follows the listing's pages and compares the old and new lists, key and size, at the end. The `jq` paths come from Cloudflare's List Objects reference (https://developers.cloudflare.com/api/resources/r2/subresources/buckets/subresources/objects/methods/list/, read on 3 Dec 2026): the objects are `.result[]` with a `.key` and a `.size`, and paging is `.result_info.is_truncated` with `.result_info.cursor`, passed back as `--cursor`. `cf schema r2 objects list` confirms the `--prefix` and `--cursor` flags in the `cf` this kit pins.
 
    ```fish
    set old <id>-infra-state
    set new alchemy-state-store-exports
+
+   function list_exports --argument-names bucket
+     set cursor ""
+     while true
+       if test -z "$cursor"
+         set page (cf r2 objects list --bucket-name $bucket --prefix state/ | string collect)
+       else
+         set page (cf r2 objects list --bucket-name $bucket --prefix state/ --cursor $cursor | string collect)
+       end
+       echo $page | jq -r '.result[] | "\(.key) \(.size)"'
+       test (echo $page | jq -r '.result_info.is_truncated') = true; or break
+       set cursor (echo $page | jq -r '.result_info.cursor')
+     end
+   end
+
    set tmp (mktemp)
-   for key in (cf r2 objects list --bucket-name $old --prefix state/ | jq -r '.result[].key')
+   function remove_tmp --on-event fish_exit
+     rm -f $tmp
+   end
+
+   for key in (list_exports $old | string replace -r ' [0-9]+$' '')
      cf r2 objects get $key --bucket-name $old > $tmp
      and cf r2 objects put $key --bucket-name $new --file $tmp
-     or echo "copy failed: $key"
+     set copied $status
+     rm -f $tmp
+     test $copied -eq 0; or echo "copy failed: $key"
    end
-   rm $tmp
+
+   diff (list_exports $old | sort | psub) (list_exports $new | sort | psub); and echo "the new bucket holds every export"
    ```
 
-3. Check the new bucket holds every key (`cf r2 objects list --bucket-name $new --prefix state/`), then empty the old bucket yourself (`cf r2 objects bulk-delete`, a deletion only you run) and apply.
+3. Only when `diff` printed nothing and the last line said the new bucket holds every export, empty the old bucket yourself (`cf r2 objects bulk-delete`, a deletion only you run) and apply.
 
 The kit's migration for 2.0 is meant to do this for you.
 

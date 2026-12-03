@@ -17,7 +17,6 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { isPreviewStage } from "./preview-stage.mjs";
 import {
   STAGE,
   STATE_STORE_WORKER,
@@ -321,142 +320,215 @@ export function bootstrapPlan(result, stateStore) {
   return steps;
 }
 
-/** Issued by {@link confirmStoreCurrent}; `alchemyInvocation` accepts no other. */
-const issuedTokens = new WeakSet();
+/** token -> what it was issued for. Only {@link confirmStoreCurrent} writes here. */
+const issuedTokens = new WeakMap();
+
+/** How long a token is good for. A deploy asks for a fresh one right before each apply. */
+export const STORE_TOKEN_MAX_AGE_MS = 10 * 60 * 1000;
+
+/** The name a stack's store goes by in a token: its Worker, or `local` for `backend: local`. */
+export function storeNameOf(stateStore) {
+  return stateStore?.backend === "local" ? "local" : (stateStore?.workerName ?? STATE_STORE_WORKER);
+}
 
 /**
  * Runs the read-only check and, only when the store is present and current, returns the token
- * `alchemyInvocation` needs before it passes `--yes` or `-y` through in a caller's `args`. A store
- * that is missing, outdated or cannot be told throws, so the token exists only in a process whose
- * own check just said `current`. `checkOptions` are those of {@link checkStateStore}.
+ * `alchemyInvocation` needs for every `--yes` (the deploy kind adds one) and for `dev`. A store that
+ * is missing, outdated or cannot be told throws, so a token exists only in a process whose own
+ * check just said `current`. The token is bound to the account id, the store's name and the stage
+ * it was checked for, and `alchemyInvocation` refuses it for any other, or after
+ * {@link STORE_TOKEN_MAX_AGE_MS}. `checkOptions` are those of {@link checkStateStore}, plus an
+ * optional `stage` (default `prod`) and `now` (for tests).
  */
-export async function confirmStoreCurrent(checkOptions) {
+export async function confirmStoreCurrent({ stage = STAGE, now = Date.now(), ...checkOptions }) {
+  if (!STAGE_PATTERN.test(stage)) throw new Error(`not a stage the kit deploys: ${stage}`);
   const result = await checkStateStore(checkOptions);
   if (result.store !== "current") {
     throw new Error(
       `the state store is ${result.store}${result.reason ? ` (${result.reason})` : ""}; only \`vp run state:bootstrap\` changes that.`,
     );
   }
-  const token = Object.freeze({ checkedCurrent: true });
-  issuedTokens.add(token);
+  const token = Object.freeze({});
+  issuedTokens.set(token, {
+    accountId: checkOptions.accountId,
+    storeName: storeNameOf(checkOptions.stateStore),
+    stage,
+    issuedAt: now,
+  });
   return token;
 }
 
-// Options that change what Alchemy reads or where it acts. `--env-file` is read before the process
-// environment, so a file with CI=false undoes the CI=true set here (alchemy/src/Util/ConfigProvider.ts:
-// 142-144, used at Alchemist/Operations.ts:50-59); `--profile`, `--config`/`-c` point Alchemy at other
-// credentials or another entrypoint, and so another store than the one the check read; `--adopt`
-// takes over existing resources. They are refused for every kind. `--yes`/`-y` sets
-// `updateStateStore`, so it is refused unless the caller holds a token from confirmStoreCurrent.
-const REFUSED_OPTIONS = ["--env-file", "--profile", "--config", "--adopt"];
-const YES_OPTIONS = ["--yes", "-y"];
+/** The stages the kit deploys: `prod`, and `pr-<n>` for a pull request's Preview. */
+const STAGE_PATTERN = /^(prod|pr-[1-9][0-9]*)$/;
+/** A state path: `<stack>/<stage>` or `<stack>/<stage>/output`. */
+const STATE_PATH_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*\/(prod|pr-[1-9][0-9]*)(?:\/output)?$/;
+const LOG_LEVELS = ["error", "warn", "info", "debug"];
 
-function refuseRiskyArguments(args, storeChecked) {
-  for (const arg of args) {
-    const text = String(arg);
-    const name = text.split("=")[0];
-    if (REFUSED_OPTIONS.includes(name) || name === "-c") {
-      throw new Error(
-        `refusing the Alchemy option ${name}: it can change which credentials, entrypoint, environment file or resources Alchemy uses, and so undo the store guard.`,
+const refuse = (message) => new Error(`refusing: ${message}`);
+
+/**
+ * Caller arguments are an allowlist, not a blocklist: `--stage <value>` or `--stage=<value>` with a
+ * value that is wholly `prod` or `pr-<n>`, and `--yes`. Anything else is refused: a positional (it
+ * would name another entrypoint, and so another state store), a clustered short option such as `-yc`,
+ * any other `=` form, any other flag (`--env-file` beats the process environment, so a file with
+ * CI=false undoes the CI=true set here (alchemy/src/Util/ConfigProvider.ts:142-144); `--profile`,
+ * `--config`, `-c` and `--adopt` move Alchemy to other credentials, another entrypoint or resources
+ * it does not own). The kit picks the entrypoint itself. Returns `{ stage, yes }`.
+ */
+function parseCallerArguments(args) {
+  let stage;
+  let yes = false;
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = String(args[index]);
+    if (arg === "--yes") {
+      yes = true;
+    } else if (arg === "--stage" || arg.startsWith("--stage=")) {
+      const value = arg === "--stage" ? args[(index += 1)] : arg.slice("--stage=".length);
+      if (stage !== undefined) throw refuse("--stage given twice.");
+      if (typeof value !== "string" || !STAGE_PATTERN.test(value)) {
+        throw refuse("--stage takes `prod` or `pr-<number>` and nothing else.");
+      }
+      stage = value;
+    } else {
+      throw refuse(
+        `the argument ${JSON.stringify(arg)} is not allowed. Only --stage <prod|pr-N> and --yes are; the kit picks the entrypoint, credentials and environment itself.`,
       );
     }
-    if (YES_OPTIONS.includes(name) && !issuedTokens.has(storeChecked ?? {})) {
-      throw new Error(
-        `refusing ${name}: it lets Alchemy create or upgrade the state store. Pass the \`storeChecked\` token that confirmStoreCurrent returns after \`state:check\` reads the store current in this process.`,
-      );
-    }
+  }
+  return { stage, yes };
+}
+
+/** Throws unless `token` was issued for exactly this account, store and stage and is fresh. */
+function requireToken(token, { env, stateStore, stage, now }, why) {
+  const issued = typeof token === "object" && token !== null ? issuedTokens.get(token) : undefined;
+  if (issued === undefined) {
+    throw refuse(
+      `${why}. Pass the \`storeChecked\` token that confirmStoreCurrent returns after \`state:check\` reads the store current in this process.`,
+    );
+  }
+  if (stateStore === undefined) {
+    throw refuse("a token is checked against `stateStore`, which was not given.");
+  }
+  if (issued.accountId !== env.CLOUDFLARE_ACCOUNT_ID) {
+    throw refuse("the token was issued for another Cloudflare account than this invocation names.");
+  }
+  if (issued.storeName !== storeNameOf(stateStore)) {
+    throw refuse("the token was issued for another state store than this invocation uses.");
+  }
+  if (issued.stage !== stage) {
+    throw refuse(`the token was issued for stage ${issued.stage}, not ${stage}.`);
+  }
+  if (now - issued.issuedAt > STORE_TOKEN_MAX_AGE_MS || now < issued.issuedAt) {
+    throw refuse("the token is older than ten minutes; check the store again.");
   }
 }
 
 /**
  * The one place the kit builds an Alchemy command line. `kind` is one of:
  *
- * - `plan`, `read`: read-only commands. Environment carries `CI=true`, so a missing or outdated
- *   store is refused, never created or upgraded.
- * - `deploy`: `alchemy deploy --yes`. `--yes` makes Alchemy create or upgrade a store even in CI,
- *   so this refuses unless the caller passes `storeState: "current"` from a check it just ran.
+ * - `plan`: `alchemy plan`. Read-only. Environment carries `CI=true`, so a missing or outdated store
+ *   is refused, never created or upgraded.
+ * - `read`: `alchemy state read`. Takes `statePath` (`<stack>/<stage>` or `.../output`), and
+ *   `recursive` and `logLevel` options, not positional arguments.
+ * - `deploy`: `alchemy deploy --yes`. `--yes` makes Alchemy create or upgrade a store even in CI, so
+ *   this needs `storeChecked`, `stateStore` and the account id in `env`.
  * - `dev`: `alchemy dev` always upgrades an outdated store and creates a missing one, CI or not
  *   (alchemy/src/Cli/exec.ts:78). So the kit starts it with local state only: the stack keeps state
  *   under `.alchemy/` when ALCHEMY_DEV is set, the child gets no Cloudflare or Alchemy
  *   credentials, no `.env` and the `local` stage. Dev needs no account and no store.
  * - `bootstrap`: `alchemy state bootstrap`, the one command that creates or upgrades the store. It
- *   refuses when the caller's environment sets `CI`, and removes `CI` from the child's.
+ *   takes no arguments and refuses when the caller's environment sets `CI`; the child's has none.
  *
- * Returns `{ command, args, env }` for `spawnSync`. The base environment is never mutated.
+ * Options: `env`, `args` (see the allowlist above), `storeChecked` (a token from
+ * {@link confirmStoreCurrent}, bound to account, store and stage, ten minutes), `stateStore` (the
+ * `service.yaml` setting the token is compared with), `statePath`, `recursive`, `logLevel`, and
+ * `now` (for tests). Every `--yes`, whether the kind adds it or the caller passes it, needs the
+ * token. Returns `{ command, args, env }` for `spawnSync`. The base environment is never mutated.
  */
 export function alchemyInvocation(
   kind,
-  { env = {}, args = [], storeState, storeChecked, stage = STAGE } = {},
+  {
+    env = {},
+    args = [],
+    storeChecked,
+    stateStore,
+    statePath,
+    recursive = false,
+    logLevel,
+    now = Date.now(),
+  } = {},
 ) {
-  refuseRiskyArguments(args, storeChecked);
   const base = { ...env };
-  // The stage is checked here, in JavaScript, and always passed as --stage: it is never left to
-  // ALCHEMY_STAGE or to Alchemy's default (`live_$USER`), and ALCHEMY_STAGE is removed from the
-  // child's environment. Flags that would change what an apply may do are never passed through.
-  if (stage !== STAGE && !isPreviewStage(stage)) {
-    throw new Error(
-      `refusing to run Alchemy for the stage ${JSON.stringify(stage)}: only ${STAGE} and pr-<n> are allowed.`,
-    );
-  }
-  const forbidden = args.find((arg) => /^--(?:stage|force)\b/.test(String(arg)));
-  if (forbidden !== undefined) {
-    throw new Error(
-      `refusing to pass ${forbidden} to Alchemy: the kit sets the stage itself and never forces.`,
-    );
-  }
+  // ALCHEMY_STAGE is removed from the child's environment: the stage is always passed as --stage.
   delete base.ALCHEMY_STAGE;
   const alchemy = (...rest) => ["exec", "alchemy", ...rest];
-  switch (kind) {
-    case "plan":
-      return {
-        command: "vp",
-        args: alchemy("plan", "--stage", stage, ...args),
-        env: { ...base, CI: "true" },
-      };
-    case "read":
-      return {
-        command: "vp",
-        args: alchemy("state", "read", ...args),
-        env: { ...base, CI: "true" },
-      };
-    case "deploy":
-      if (storeState !== "current") {
-        throw new Error(
-          "refusing to run `alchemy deploy --yes` unless the state store was just checked and is current: --yes lets Alchemy create or upgrade the store.",
-        );
-      }
-      return {
-        command: "vp",
-        args: alchemy("deploy", "--stage", stage, "--yes", ...args),
-        env: { ...base, CI: "true" },
-      };
-    case "dev": {
-      // Local development never touches an account or the state store. The stack (alchemy.run.ts)
-      // keeps state under .alchemy/ whenever ALCHEMY_DEV is set, which `alchemy dev` sets itself.
-      // Every Cloudflare and Alchemy credential is removed from the child's environment, `.env`
-      // is replaced by an empty file, and the stage is the local one, so a dev run cannot reach an
-      // account even if the stack were changed to try.
-      const child = Object.fromEntries(
-        Object.entries(base).filter(([name]) => !/^(?:CLOUDFLARE_|ALCHEMY_|KIT_)/.test(name)),
-      );
-      return {
-        command: "vp",
-        args: alchemy("dev", "--stage", LOCAL_STAGE, "--env-file", "/dev/null", ...args),
-        env: { ...child, CI: "true" },
-      };
+
+  if (kind === "bootstrap") {
+    if (args.length > 0) throw refuse("bootstrap takes no arguments.");
+    if (base.CI !== undefined && base.CI !== "") {
+      throw refuse("bootstrapping the state store with CI set: a person runs it at a terminal.");
     }
-    case "bootstrap": {
-      if (base.CI !== undefined && base.CI !== "") {
-        throw new Error(
-          "refusing to bootstrap the state store with CI set: a person runs it at a terminal.",
-        );
-      }
-      delete base.CI;
-      return { command: "vp", args: alchemy("state", "bootstrap", ...args), env: base };
-    }
-    default:
-      throw new Error(`unknown Alchemy command kind: ${kind}`);
+    delete base.CI;
+    return { command: "vp", args: alchemy("state", "bootstrap"), env: base };
   }
+  if (!["plan", "read", "deploy", "dev"].includes(kind)) {
+    throw new Error(`unknown Alchemy command kind: ${kind}`);
+  }
+
+  if (kind === "dev") {
+    // Local development never touches an account or the state store. The stack (alchemy.run.ts)
+    // keeps state under .alchemy/ whenever ALCHEMY_DEV is set, which `alchemy dev` sets itself.
+    // Every Cloudflare and Alchemy credential is removed from the child's environment, `.env`
+    // is replaced by an empty file, and the stage is the local one, so a dev run cannot reach an
+    // account even if the stack were changed to try. It takes no arguments and no token.
+    if (args.length > 0) throw refuse("dev takes no arguments.");
+    const child = Object.fromEntries(
+      Object.entries(base).filter(([name]) => !/^(?:CLOUDFLARE_|ALCHEMY_|KIT_)/.test(name)),
+    );
+    return {
+      command: "vp",
+      args: alchemy("dev", "--stage", LOCAL_STAGE, "--env-file", "/dev/null"),
+      env: { ...child, CI: "true" },
+    };
+  }
+
+  let { stage = STAGE, yes } = parseCallerArguments(args);
+  const ciEnv = { ...base, CI: "true" };
+
+  if (kind === "read") {
+    if (yes) throw refuse("`state read` takes no --yes.");
+    if (typeof statePath !== "string" || !STATE_PATH_PATTERN.test(statePath)) {
+      throw refuse("`state read` needs `statePath` as <stack>/<prod|pr-N>[/output].");
+    }
+    if (logLevel !== undefined && !LOG_LEVELS.includes(logLevel)) {
+      throw refuse(`the log level ${String(logLevel)} is not one of ${LOG_LEVELS.join(", ")}.`);
+    }
+    return {
+      command: "vp",
+      args: alchemy(
+        "state",
+        "read",
+        statePath,
+        ...(recursive ? ["--recursive"] : []),
+        ...(logLevel ? ["--log-level", logLevel] : []),
+      ),
+      env: ciEnv,
+    };
+  }
+
+  if (kind === "deploy") yes = true;
+  if (yes) {
+    requireToken(
+      storeChecked,
+      { env: base, stateStore, stage, now },
+      "--yes lets Alchemy create or upgrade the state store",
+    );
+  }
+  return {
+    command: "vp",
+    args: alchemy(kind, "--stage", stage, ...(yes ? ["--yes"] : [])),
+    env: ciEnv,
+  };
 }
 
 /**

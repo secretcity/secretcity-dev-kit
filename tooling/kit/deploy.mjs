@@ -27,6 +27,7 @@ import {
   alchemyInvocation,
   checkReport,
   checkStateStore,
+  confirmStoreCurrent,
   exportBucketName,
   makeReader,
   readExpectedStoreVersion,
@@ -127,8 +128,18 @@ function run(command, args, options = {}) {
   }
   return result.stdout;
 }
-/** The state store's verdict from this run's read-only check; `deploy` needs it to be `current`. */
-let storeState = "unchecked";
+/**
+ * A token that this process just read the state store as current, for the stage it deploys. Every
+ * `alchemy deploy --yes` needs one (it lasts ten minutes, so each apply asks for its own, after
+ * the person's yes).
+ */
+const freshStoreToken = () =>
+  confirmStoreCurrent({
+    reader: makeReader({ token: credentials.values.CLOUDFLARE_API_TOKEN }),
+    accountId,
+    stateStore,
+    expectedVersion: readExpectedStoreVersion(),
+  });
 /**
  * Runs one Alchemy command, built by `alchemyInvocation` so its environment carries CI=true. The
  * `bootstrap` kind is not reachable from here: state-bootstrap.mjs owns it.
@@ -137,7 +148,11 @@ const alchemy = (kind, options = {}) => {
   const invocation = alchemyInvocation(kind, {
     env: { ...childEnvironment, ...options.env },
     args: options.args,
-    storeState,
+    stateStore,
+    storeChecked: options.storeChecked,
+    statePath: options.statePath,
+    recursive: options.recursive,
+    logLevel: options.logLevel,
   });
   return run(invocation.command, invocation.args, { ...options, env: invocation.env });
 };
@@ -157,7 +172,10 @@ async function readSubdomain() {
 async function exportState(stack) {
   const invocation = alchemyInvocation("read", {
     env: childEnvironment,
-    args: [`${stack}/${STAGE}`, "--recursive", "--log-level", "error"],
+    stateStore,
+    statePath: `${stack}/${STAGE}`,
+    recursive: true,
+    logLevel: "error",
   });
   const read = spawnSync(invocation.command, invocation.args, {
     cwd: root,
@@ -347,7 +365,8 @@ function plan(subdomain, label) {
 
 function readOutputs(stack) {
   const raw = alchemy("read", {
-    args: [`${stack}/${STAGE}/output`, "--log-level", "error"],
+    statePath: `${stack}/${STAGE}/output`,
+    logLevel: "error",
     capture: true,
   });
   const outputs = parseCapturedJson(raw);
@@ -394,7 +413,6 @@ if (mode !== "plan" && storeCheck.bucket !== "present") {
     `the export bucket ${storeCheck.bucketName} is ${storeCheck.bucket}. Run \`vp run state:bootstrap\` first: every deploy exports the state to it before changing anything.`,
   );
 }
-storeState = storeCheck.store;
 // An app deployed with a 1.x kit has its own `<id>-infra-state` bucket in the stack's state. The
 // stack no longer declares it, so the next apply tries to delete it and stops with BucketNotEmpty
 // while it holds exports. Say so now, while nothing has changed.
@@ -429,7 +447,7 @@ await exportState(stack);
 
 const env = plan(subdomain, "the Worker, its database and the Access application");
 if (!(await confirm("Apply this plan to your Cloudflare account?"))) stop("nothing changed.");
-alchemy("deploy", { env });
+alchemy("deploy", { env, storeChecked: await freshStoreToken() });
 const outputs = readOutputs(stack);
 
 const url =

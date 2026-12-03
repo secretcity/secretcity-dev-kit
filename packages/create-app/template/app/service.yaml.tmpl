@@ -46,8 +46,9 @@ access:
 #   stateStore:
 #     backend: local
 cloudflare:
-  configPath: apps/web/cloudflare.config.ts
-  deploymentOwner: workers-builds
+  # The Alchemy stack that owns the Worker, its database and the Access application.
+  configPath: alchemy.run.ts
+  deploymentOwner: alchemy
   # Optional: the app's own hostname, in one of the account's zones. `vp run deploy` adds it to the
   # Access application first, then attaches it to the Worker as a custom domain. The workers.dev
   # address stays on, behind the same Access application; Previews use it.
