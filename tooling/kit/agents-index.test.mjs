@@ -33,7 +33,12 @@ function copyTree() {
   const folder = mkdtempSync(join(tmpdir(), "agents-index-"));
   folders.push(folder);
   for (const path of ["AGENTS.md", "docs", "skills"]) {
-    cpSync(join(root, path), join(folder, path), { recursive: true, dereference: true });
+    cpSync(join(root, path), join(folder, path), {
+      recursive: true,
+      dereference: true,
+      // An app's own docs would collide by name (on a case-insensitive disk) with the files these tests add.
+      filter: (source) => !source.endsWith(join("docs", "app")),
+    });
   }
   writeFileSync(join(folder, "copier.yml"), "");
   writeFileSync(join(folder, "service.yaml"), 'repository: o/kit\nbrand:\n  name: "Kit"\n');
