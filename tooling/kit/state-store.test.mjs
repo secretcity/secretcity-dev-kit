@@ -330,12 +330,25 @@ describe("what bootstrap would do", () => {
 
 describe("how Alchemy is started", () => {
   const base = { CLOUDFLARE_ACCOUNT_ID: ACCOUNT, PATH: "/usr/bin" };
+  const OTHER_ACCOUNT = "fedcba9876543210fedcba9876543210";
+  const currentReader = () => stubReader({ [settingsPath()]: settingsWith(8), ...privateBucket() });
+  const issue = (extra = {}) =>
+    confirmStoreCurrent({
+      reader: currentReader(),
+      accountId: ACCOUNT,
+      stateStore: STORE,
+      expectedVersion: 8,
+      ...extra,
+    });
+  const deployWith = (storeChecked, extra = {}) =>
+    alchemyInvocation("deploy", { env: base, stateStore: STORE, storeChecked, ...extra });
 
-  test("plan and read carry CI=true, whatever the caller had, and never name bootstrap", () => {
+  test("plan and read carry CI=true, whatever the caller had, and never name bootstrap or --yes", () => {
     for (const ci of [undefined, "", "false", "0", "true"]) {
       const env = ci === undefined ? base : { ...base, CI: ci };
-      for (const kind of ["plan", "read"]) {
-        const invocation = alchemyInvocation(kind, { env, args: ["x/prod"] });
+      const plan = alchemyInvocation("plan", { env });
+      const read = alchemyInvocation("read", { env, statePath: "app/prod", recursive: true });
+      for (const invocation of [plan, read]) {
         expect(invocation.env.CI).toBe("true");
         expect(invocation.args).not.toContain("bootstrap");
         expect(invocation.args).not.toContain("--yes");
@@ -343,106 +356,155 @@ describe("how Alchemy is started", () => {
     }
   });
 
-  test("deploy and dev carry CI=true and refuse unless the store was just checked as current", () => {
-    for (const kind of ["deploy", "dev"]) {
-      for (const state of [undefined, "unchecked", "missing", "outdated", "unknown"]) {
-        expect(() => alchemyInvocation(kind, { env: base, storeState: state })).toThrow(/refusing/);
+  test("read takes a state path, a log level and --recursive, never positional arguments", () => {
+    const invocation = alchemyInvocation("read", {
+      env: base,
+      statePath: "my-app/prod/output",
+      logLevel: "error",
+    });
+    expect(invocation.args).toEqual([
+      "exec",
+      "alchemy",
+      "state",
+      "read",
+      "my-app/prod/output",
+      "--log-level",
+      "error",
+    ]);
+    for (const statePath of [undefined, "", "../x/prod", "app/dev", "app/prod/extra", "-x/prod"]) {
+      expect(() => alchemyInvocation("read", { env: base, statePath })).toThrow(/refusing/);
+    }
+    expect(() =>
+      alchemyInvocation("read", { env: base, statePath: "a/prod", logLevel: "x" }),
+    ).toThrow(/refusing/);
+    expect(() =>
+      alchemyInvocation("read", { env: base, statePath: "a/prod", args: ["x/prod"] }),
+    ).toThrow(/refusing/);
+  });
+
+  test("caller arguments are an allowlist: only --stage prod|pr-N and --yes", async () => {
+    const token = await issue();
+    const allowed = alchemyInvocation("plan", { env: base, args: ["--stage", "prod"] });
+    expect(allowed.args).toEqual(["exec", "alchemy", "plan", "--stage", "prod"]);
+    expect(alchemyInvocation("plan", { env: base, args: ["--stage=prod"] }).args).toContain("prod");
+    const refused = [
+      ["other.run.ts"],
+      ["x/prod"],
+      ["-yc", "other.run.ts"],
+      ["-y"],
+      ["-c", "other.run.ts"],
+      ["--config=other.ts"],
+      ["--env-file", "f"],
+      ["--env-file=f"],
+      ["--profile", "p"],
+      ["--adopt"],
+      ["--force"],
+      ["--yes=true"],
+      ["--stage"],
+      ["--stage", "dev"],
+      ["--stage", "prod-x"],
+      ["--stage", "pr-0"],
+      ["--stage", "pr-01"],
+      ["--stage", "pr-1\n"],
+      ["--stage", "prod\nother"],
+      ["--stage=--env-file"],
+      ["--stage", "prod", "--stage", "pr-1"],
+    ];
+    for (const kind of ["plan", "deploy", "dev"]) {
+      for (const args of refused) {
+        expect(
+          () =>
+            alchemyInvocation(kind, { env: base, stateStore: STORE, storeChecked: token, args }),
+          `${kind} ${args.join(" ")}`,
+        ).toThrow(/refusing/);
       }
-      const invocation = alchemyInvocation(kind, { env: base, storeState: "current" });
-      expect(invocation.env.CI).toBe("true");
-      expect(invocation.args).not.toContain("bootstrap");
     }
   });
 
-  test("--yes appears only on deploy", () => {
-    const withYes = ["plan", "read", "deploy", "dev"].filter((kind) =>
-      alchemyInvocation(kind, { env: base, storeState: "current" }).args.includes("--yes"),
-    );
-    expect(withYes).toEqual(["deploy"]);
+  test("a stage of pr-<n> is allowed and goes into the command line once", async () => {
+    const token = await issue({ stage: "pr-12" });
+    const invocation = deployWith(token, { args: ["--stage", "pr-12"] });
+    expect(invocation.args).toEqual(["exec", "alchemy", "deploy", "--stage", "pr-12", "--yes"]);
   });
 
-  test("bootstrap is the only kind that names it, and it refuses when CI is set", () => {
-    const named = ["plan", "read", "deploy", "dev", "bootstrap"].filter((kind) =>
-      alchemyInvocation(kind, { env: base, storeState: "current" }).args.includes("bootstrap"),
+  test("every --yes needs a token, the one the deploy kind adds included", async () => {
+    for (const storeChecked of [undefined, null, true, "current", { checkedCurrent: true }, {}]) {
+      expect(() => deployWith(storeChecked)).toThrow(/refusing/);
+      expect(() =>
+        alchemyInvocation("plan", { env: base, stateStore: STORE, args: ["--yes"], storeChecked }),
+      ).toThrow(/refusing/);
+      expect(() =>
+        alchemyInvocation("dev", { env: base, stateStore: STORE, storeChecked }),
+      ).toThrow(/refusing/);
+    }
+    expect(() => alchemyInvocation("deploy", { env: base, storeState: "current" })).toThrow(
+      /refusing/,
+    );
+    const token = await issue();
+    const deploy = deployWith(token);
+    expect(deploy.args).toEqual(["exec", "alchemy", "deploy", "--stage", "prod", "--yes"]);
+    expect(deploy.env.CI).toBe("true");
+    // The caller's own --yes is the same --yes, not a second one.
+    expect(
+      deployWith(token, { args: ["--yes"] }).args.filter((arg) => arg === "--yes"),
+    ).toHaveLength(1);
+    const dev = alchemyInvocation("dev", { env: base, stateStore: STORE, storeChecked: token });
+    expect(dev.args).toEqual(["exec", "alchemy", "dev", "--stage", "prod"]);
+    expect(
+      alchemyInvocation("plan", {
+        env: base,
+        stateStore: STORE,
+        storeChecked: token,
+        args: ["--yes"],
+      }).args,
+    ).toContain("--yes");
+  });
+
+  test("a token is bound to its account, its store and its stage, and lasts ten minutes", async () => {
+    const t0 = 1_000_000;
+    const token = await issue({ now: t0 });
+    const ok = (extra = {}) => deployWith(token, { now: t0 + 60_000, ...extra });
+    expect(() => ok()).not.toThrow();
+    expect(() => ok({ env: { ...base, CLOUDFLARE_ACCOUNT_ID: OTHER_ACCOUNT } })).toThrow(/account/);
+    expect(() => ok({ stateStore: { backend: "cloudflare", workerName: "acme-state" } })).toThrow(
+      /store/,
+    );
+    expect(() => ok({ stateStore: { backend: "local" } })).toThrow(/store/);
+    expect(() => ok({ stateStore: undefined })).toThrow(/stateStore/);
+    expect(() => ok({ args: ["--stage", "pr-3"] })).toThrow(/stage/);
+    expect(() => deployWith(token, { now: t0 + 10 * 60_000 })).not.toThrow();
+    expect(() => deployWith(token, { now: t0 + 10 * 60_000 + 1 })).toThrow(/ten minutes/);
+    expect(() => deployWith(token, { now: t0 - 1 })).toThrow(/ten minutes/);
+  });
+
+  test("a token for the default store does not open a store of its own, nor the reverse", async () => {
+    const own = { backend: "cloudflare", workerName: "acme-state" };
+    const token = await confirmStoreCurrent({
+      reader: stubReader({
+        [settingsPath("acme-state")]: settingsWith(8),
+        ...privateBucket("acme-state-exports"),
+      }),
+      accountId: ACCOUNT,
+      stateStore: own,
+      expectedVersion: 8,
+    });
+    expect(() => deployWith(token, { stateStore: own })).not.toThrow();
+    expect(() => deployWith(token)).toThrow(/store/);
+  });
+
+  test("bootstrap is the only kind that names it, takes no arguments, and refuses when CI is set", () => {
+    const named = ["plan", "read", "bootstrap"].filter((kind) =>
+      alchemyInvocation(kind, { env: base, statePath: "a/prod" }).args.includes("bootstrap"),
     );
     expect(named).toEqual(["bootstrap"]);
     for (const ci of ["true", "1", "false", "yes"]) {
       expect(() => alchemyInvocation("bootstrap", { env: { ...base, CI: ci } })).toThrow(/CI set/);
     }
-    const run = alchemyInvocation("bootstrap", { env: { ...base, CI: "" } });
-    expect("CI" in run.env).toBe(false);
-  });
-
-  test("options that move Alchemy off the checked store or environment are refused for every kind", () => {
-    const refused = [
-      ["--env-file", "ci-off.env"],
-      ["--env-file=ci-off.env"],
-      ["--profile", "other"],
-      ["--profile=other"],
-      ["--config", "other.ts"],
-      ["--config=other.ts"],
-      ["-c", "other.ts"],
-      ["--adopt"],
-    ];
-    for (const kind of ["plan", "read", "deploy", "dev"]) {
-      for (const extra of refused) {
-        expect(() =>
-          alchemyInvocation(kind, { env: base, args: ["x/prod", ...extra], storeState: "current" }),
-        ).toThrow(/refusing/);
-      }
-    }
-    expect(() => alchemyInvocation("bootstrap", { env: base, args: ["--env-file", "f"] })).toThrow(
+    expect(() => alchemyInvocation("bootstrap", { env: base, args: ["--stage", "prod"] })).toThrow(
       /refusing/,
     );
-  });
-
-  test("--yes and -y in a caller's arguments are refused without a token from confirmStoreCurrent", async () => {
-    for (const kind of ["plan", "read", "deploy", "dev"]) {
-      for (const yes of ["--yes", "-y", "--yes=true"]) {
-        for (const storeChecked of [undefined, true, { checkedCurrent: true }, "yes", null]) {
-          expect(() =>
-            alchemyInvocation(kind, {
-              env: base,
-              args: [yes],
-              storeState: "current",
-              storeChecked,
-            }),
-          ).toThrow(/refusing/);
-        }
-      }
-    }
-  });
-
-  test("a token issued after a current check lets --yes through; no other check issues one", async () => {
-    const current = {
-      reader: stubReader({ [settingsPath()]: settingsWith(8), ...privateBucket() }),
-      accountId: ACCOUNT,
-      stateStore: STORE,
-      expectedVersion: 8,
-    };
-    const storeChecked = await confirmStoreCurrent(current);
-    const invocation = alchemyInvocation("plan", { env: base, args: ["-y"], storeChecked });
-    expect(invocation.args).toContain("-y");
-    expect(invocation.env.CI).toBe("true");
-
-    const outdated = {
-      ...current,
-      reader: stubReader({ [settingsPath()]: settingsWith(7), ...privateBucket() }),
-    };
-    await expect(confirmStoreCurrent(outdated)).rejects.toThrow(/outdated/);
-    const missing = {
-      ...current,
-      reader: stubReader({ [settingsPath()]: notFound(10007), ...privateBucket() }),
-    };
-    await expect(confirmStoreCurrent(missing)).rejects.toThrow(/missing/);
-    const refused = {
-      ...current,
-      reader: stubReader({
-        [settingsPath()]: { status: 403, ok: false, body: {} },
-        ...privateBucket(),
-      }),
-    };
-    await expect(confirmStoreCurrent(refused)).rejects.toThrow(/unknown/);
+    const run = alchemyInvocation("bootstrap", { env: { ...base, CI: "" } });
+    expect("CI" in run.env).toBe(false);
   });
 
   test("the caller's environment is never changed, and an unknown kind is refused", () => {
@@ -450,6 +512,16 @@ describe("how Alchemy is started", () => {
     alchemyInvocation("plan", { env });
     expect(env).toEqual(base);
     expect(() => alchemyInvocation("destroy", { env })).toThrow(/unknown/);
+  });
+
+  test("a missing, outdated or unreadable store issues no token", async () => {
+    const answers = [notFound(10007), settingsWith(7), { status: 403, ok: false, body: {} }];
+    for (const answer of answers) {
+      await expect(
+        issue({ reader: stubReader({ [settingsPath()]: answer, ...privateBucket() }) }),
+      ).rejects.toThrow();
+    }
+    await expect(issue({ stage: "dev" })).rejects.toThrow(/stage/);
   });
 });
 
