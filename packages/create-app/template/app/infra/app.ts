@@ -20,6 +20,10 @@ import type { AppInfraContext } from "./context.ts";
  * }
  * ```
  *
+ * Declare each resource with `yield*` before you put it in `env`, as above. A resource that goes into `env`
+ * without it is registered later and inherits the Worker's adopt setting; during a 1.x upgrade
+ * (`alchemy.adoptWorker`, docs/state.md) it could then be taken over, and the plan stops.
+ *
  * A secret (an API key) is bound with `context.secret`, never written in this file:
  *
  * ```ts

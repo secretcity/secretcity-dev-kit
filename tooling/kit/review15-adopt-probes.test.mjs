@@ -112,7 +112,7 @@ describe("round 15: an adoption the apply performs must be visible to the plan g
     expect(actions.Web).toBe("create");
     expect(adoptionNote({ document, adoptWorker: ID })).toBe("");
     expect(adoptionProblem({ document, stack: ID, adoptWorker: ID })).toMatch(
-      /Apply that change first without alchemy\.adoptWorker/,
+      /plan and apply WITHOUT alchemy\.adoptWorker/,
     );
   });
 
@@ -173,17 +173,8 @@ describe("round 15: an adoption the apply performs must be visible to the plan g
     });
   });
 
-  test("P4 the kit's own D1 declarations inside the wrapped effect must keep adopt false (DESIGN: 'every other resource keeps adopt: false')", async () => {
-    const program = Effect.gen(function* () {
-      yield* Database("UsersPreview", {
-        name: "app-users-preview",
-        migrations: "./migrations",
-      }).pipe(RemovalPolicy.retain(), adopt(false));
-      yield* Worker("Web", { name: ID }).pipe(adopt(true));
-    });
-    const { native } = await run(program);
-    expect(native.resources.UsersPreview.resource.Adopt).not.toBe(true);
-  });
+  // P4 (the kit's own D1 declarations keep adopt false) is covered where it belongs: the stack through the
+  // evaluator in stack-adopt-worker.test.mjs, and Alchemy's planner in adopt-worker-plan.test.mjs.
 });
 
 describe("round 15 controls (pass today): the fake providers refuse like the real engine", () => {
@@ -232,7 +223,7 @@ describe("round 15: an adoption hidden in a replace row", () => {
     const unfenced = await run(declared((resource) => resource).pipe(adopt(true)));
     expect(unfenced.actions.Extra).toBe("replace");
     expect(adoptionProblem({ document: unfenced.document, stack: ID, adoptWorker: ID })).toMatch(
-      /Cloudflare\.D1Database Extra \(replace\)/,
+      /Cloudflare\.D1Database Extra \(replace, may be adopted when applied\)/,
     );
     // The stack's fenced shape: adopt false, so the planner itself refuses the foreign object and
     // nothing is deleted.

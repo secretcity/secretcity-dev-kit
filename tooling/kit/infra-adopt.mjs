@@ -26,17 +26,24 @@ export const deferredRows = (document) =>
 
 const describeRow = (row) => `${escapeForDisplay(row.type)} ${escapeForDisplay(row.fqn)}`;
 
-const deferredProblem = (rows, stack) => {
-  const listed = rows.map((row) => `${describeRow(row)} (${row.action})`).join(", ");
-  const worker = rows.find((row) => row.type === WORKER_TYPE && row.props?.name === stack);
-  const others = rows.filter((row) => row !== worker);
+/**
+ * One refusal that lists every row at fault: the rows the apply may adopt behind a create or replace
+ * (`deferred`) and every adopted row that is not the Worker (`strays`), so the person sees them all.
+ */
+const deferredProblem = (deferred, strays, stack) => {
+  const listed = [
+    ...deferred.map((row) => `${describeRow(row)} (${row.action}, may be adopted when applied)`),
+    ...strays.map((row) => `${describeRow(row)} (adopted)`),
+  ].join(", ");
+  const worker = deferred.find((row) => row.type === WORKER_TYPE && row.props?.name === stack);
+  const others = deferred.length + strays.length - (worker === undefined ? 0 : 1);
   return (
-    `the plan may adopt something when it is applied: ${listed}. Alchemy decides that at apply time, so this plan cannot show it` +
+    `the plan may adopt something it must not: ${listed}. Alchemy decides a create or replace takeover only when it applies, so the plan cannot show it` +
     (worker !== undefined
-      ? `. For the Worker: its inputs depend on something this plan creates or replaces. Apply that change first without alchemy.adoptWorker, then plan again with it`
+      ? `. For the Worker: its inputs depend on something this plan creates or replaces. To follow exactly: plan and apply WITHOUT alchemy.adoptWorker; that apply makes the other changes and then stops at the Worker with OwnedBySomeoneElse, which is expected; then plan again with the field, and the plan shows ADOPTS Worker ${escapeForDisplay(stack)}. Or split the change that the Worker's inputs wait on into its own pull request, apply it first, and plan afterwards`
       : "") +
-    (others.length > 0
-      ? `. Only the one Worker named ${escapeForDisplay(stack)} may be adopted, and only as a plain "adopted" row`
+    (others > 0
+      ? `. Only the one Worker named ${escapeForDisplay(stack)} may be adopted, as a plain "adopted" row. A resource in infra/app.ts must be declared with yield* before it goes into env, or it inherits the Worker's adopt setting`
       : "")
   );
 };
@@ -47,8 +54,14 @@ const deferredProblem = (rows, stack) => {
  */
 export function adoptionProblem({ document, stack, adoptWorker }) {
   const deferred = deferredRows(document);
-  if (deferred.length > 0) return deferredProblem(deferred, stack);
   const rows = adoptedRows(document);
+  if (deferred.length > 0) {
+    return deferredProblem(
+      deferred,
+      rows.filter((row) => row.type !== WORKER_TYPE),
+      stack,
+    );
+  }
   if (rows.length === 0) return "";
   const notWorkers = rows.filter((row) => row.type !== WORKER_TYPE);
   if (notWorkers.length > 0) {

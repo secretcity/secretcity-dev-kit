@@ -80,9 +80,9 @@ describe("a takeover the plan cannot show (deferred adoption)", () => {
       stack: STACK,
       adoptWorker: STACK,
     });
-    expect(problem).toMatch(/may adopt something when it is applied/);
+    expect(problem).toMatch(/may adopt something it must not/);
     expect(problem).toMatch(
-      /Apply that change first without alchemy\.adoptWorker, then plan again with it/,
+      /plan and apply WITHOUT alchemy\.adoptWorker.*OwnedBySomeoneElse, which is expected.*split the change/,
     );
   });
   test("a replace with a deferred adoption (an adopted-then-replaced row) is refused", () => {
@@ -91,7 +91,7 @@ describe("a takeover the plan cannot show (deferred adoption)", () => {
       stack: STACK,
       adoptWorker: STACK,
     });
-    expect(problem).toMatch(/Cloudflare\.Queue Queue \(replace\)/);
+    expect(problem).toMatch(/Cloudflare\.Queue Queue \(replace, may be adopted when applied\)/);
     expect(problem).toMatch(/Only the one Worker named demo-app/);
   });
   test("it is refused beside a clean adopted Worker, and with no field at all", () => {
@@ -101,7 +101,7 @@ describe("a takeover the plan cannot show (deferred adoption)", () => {
         stack: STACK,
         adoptWorker: STACK,
       }),
-    ).toMatch(/may adopt something/);
+    ).toMatch(/may adopt something it must not/);
     expect(
       adoptionProblem({ document: document([DEFERRED_WORKER]), stack: STACK, adoptWorker: "" }),
     ).toMatch(/may adopt something/);
