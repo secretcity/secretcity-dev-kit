@@ -70,32 +70,6 @@ export function appUrl(workerName, subdomain, domain) {
   return domain ? `https://${domain}` : workersDevUrl(workerName, subdomain);
 }
 
-/** The Worker's immutable id (`tag`) from a script listing, or `undefined`. */
-export function workerTagFrom(scripts, name) {
-  const script = (scripts ?? []).find((entry) => entry?.id === name);
-  return typeof script?.tag === "string" && /^[0-9a-f]{32}$/.test(script.tag)
-    ? script.tag
-    : undefined;
-}
-
-/** The deployment record (apps/web/deployment.json) from the stack's outputs; throws when incomplete. */
-export function deploymentRecordFrom(outputs) {
-  const text = (key) => (typeof outputs?.[key] === "string" ? outputs[key] : "");
-  const record = {
-    productionDatabaseId: text("productionDatabaseId"),
-    previewDatabaseId: text("previewDatabaseId"),
-    accessAudience: text("accessAudience"),
-  };
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-  if (!uuid.test(record.productionDatabaseId) || !uuid.test(record.previewDatabaseId)) {
-    throw new Error("The stack's outputs hold no database ids; the apply may not have finished.");
-  }
-  if (record.accessAudience !== "" && !/^[0-9a-f]{64}$/.test(record.accessAudience)) {
-    throw new Error("The stack's accessAudience output is not an Access AUD tag.");
-  }
-  return record;
-}
-
 /** `2026-11-28T09-30-00Z`: an object-key-safe UTC time for a state export. */
 export function exportKey(stack, now = new Date()) {
   const stamp = now

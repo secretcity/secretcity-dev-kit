@@ -1,8 +1,12 @@
 // The kit's one deploy path (docs/first-deploy.md, docs/state.md).
 //
-//   vp run deploy            plan, ask for a typed yes, apply, upload the Worker, print the URL
+//   vp run deploy            plan, ask for a typed yes, apply (the Worker included), print the URL
 //   vp run infra:plan        read-only: shows what a deploy would change
 //   vp run state:export      writes a dated JSON export of this stack's state to the retained bucket
+//
+// The Alchemy stack (alchemy.run.ts) owns the whole app: the Worker, its database and the Access
+// application in front of it. One `alchemy deploy` applies all of it; nothing else uploads the
+// Worker or applies a migration.
 //
 // The state store and the export bucket are made by `vp run state:bootstrap` (state-bootstrap.mjs),
 // never here. Every Alchemy command this file starts is built by `alchemyInvocation`
@@ -10,8 +14,8 @@
 // file stops first unless `state:check`'s read says the store is current.
 //
 // Credentials: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID from the environment, else from the
-// ignored `.env` at the repository root. Both Alchemy and `cf` read them; they are passed to child
-// processes in the environment only, never printed and never put on a command line.
+// ignored `.env` at the repository root. Alchemy reads them; they are passed to child processes in
+// the environment only, never printed and never put on a command line.
 //
 // It never runs unattended: every change waits for "yes" typed at a terminal, and there is no flag
 // that skips the question.
@@ -29,7 +33,6 @@ import {
 } from "./state-store.mjs";
 import {
   STAGE,
-  deploymentRecordFrom,
   ensureOneTimePin,
   findLoginMethod,
   listAllPages,
@@ -43,13 +46,11 @@ import {
   resolveCredentials,
   teamDomainFrom,
   withAccessSetting,
-  workerTagFrom,
   appUrl,
 } from "./deploy-steps.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const serviceYamlPath = `${root}service.yaml`;
-const recordPath = `${root}apps/web/deployment.json`;
 const API = "https://api.cloudflare.com/client/v4";
 
 const [mode = "deploy", ...rest] = process.argv.slice(2);
@@ -142,20 +143,14 @@ const alchemy = (kind, options = {}) => {
 };
 
 // --- what the account holds ------------------------------------------------------------------
-async function readAccount(workerName) {
-  const scripts = await cloudflare(`/accounts/${accountId}/workers/scripts`);
-  if (scripts.status === 401 || scripts.status === 403) {
+async function readSubdomain() {
+  const subdomain = await cloudflare(`/accounts/${accountId}/workers/subdomain`);
+  if (subdomain.status === 401 || subdomain.status === 403) {
     stop(
       "Cloudflare refused the token (401/403). Check it has the permissions in docs/first-deploy.md and belongs to this account.",
     );
   }
-  if (!scripts.ok) stop(`could not list Workers (HTTP ${scripts.status}).`);
-  const list = Array.isArray(scripts.body.result) ? scripts.body.result : [];
-  const subdomain = await cloudflare(`/accounts/${accountId}/workers/subdomain`);
-  return {
-    workerTag: workerTagFrom(list, workerName),
-    subdomain: subdomain.ok ? subdomain.body.result?.subdomain : undefined,
-  };
+  return subdomain.ok ? subdomain.body.result?.subdomain : undefined;
 }
 
 // --- export ----------------------------------------------------------------------------------
@@ -249,7 +244,7 @@ async function fillSignInSettings(manifest) {
   }
   if (changed) {
     writeFileSync(serviceYamlPath, text);
-    console.log("Updated service.yaml access. Commit it with deployment.json after the deploy.");
+    console.log("Updated service.yaml access. Commit it after the deploy.");
   }
   return readManifest(text);
 }
@@ -334,8 +329,17 @@ async function resolveNamedLoginMethod(name, { required }) {
   if (note) console.log(note);
 }
 
-function planAndApply(workerTag, label) {
-  const env = { KIT_WORKER_ID: workerTag ?? "none", KIT_LOGIN_METHOD_ID: loginMethodId };
+/**
+ * The environment the stack reads (alchemy.run.ts): the account's workers.dev name, which the
+ * Access application's hostname needs before the Worker exists (Alchemy reads the same variable),
+ * and the login method found above.
+ */
+function stackEnvironment(subdomain) {
+  return { CLOUDFLARE_WORKERS_SUBDOMAIN: subdomain, KIT_LOGIN_METHOD_ID: loginMethodId };
+}
+
+function plan(subdomain, label) {
+  const env = stackEnvironment(subdomain);
   step(`Plan: ${label}`);
   alchemy("plan", { env });
   return env;
@@ -353,11 +357,6 @@ function readOutputs(stack) {
   return outputs;
 }
 
-function writeRecord(record) {
-  writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`);
-  console.log("Wrote apps/web/deployment.json (database ids and the Access audience).");
-}
-
 // --- main ------------------------------------------------------------------------------------
 let manifest = readManifest(readFileSync(serviceYamlPath, "utf8"));
 const stack = manifest.id;
@@ -368,7 +367,7 @@ const workerName = stack;
 
 step("Checking the account");
 const stateStore = manifest.stateStore;
-const account = await readAccount(workerName);
+const subdomain = await readSubdomain();
 // The same read-only check as `vp run state:check`. This script never creates or upgrades the
 // store: it stops, and a person runs `vp run state:bootstrap`.
 const storeCheck = await checkStateStore({
@@ -378,7 +377,6 @@ const storeCheck = await checkStateStore({
   expectedVersion: readExpectedStoreVersion(),
 });
 for (const line of checkReport(storeCheck)) console.log(line);
-console.log(`This app's Worker: ${account.workerTag ? "deployed before" : "not deployed yet"}`);
 if (storeCheck.store !== "current") {
   stop(
     storeCheck.store === "unknown"
@@ -396,7 +394,7 @@ if (mode === "state-export") {
   await exportState(stack);
   process.exit(0);
 }
-if (!account.subdomain) {
+if (!subdomain) {
   stop(
     "this account has no workers.dev subdomain yet. Open Workers & Pages in the dashboard once to choose one, then run this again.",
   );
@@ -404,7 +402,7 @@ if (!account.subdomain) {
 
 if (mode === "plan") {
   await resolveLoginMethod(manifest.loginMethod, { required: false });
-  planAndApply(account.workerTag, "what a deploy would change (read-only)");
+  plan(subdomain, "what a deploy would change (read-only)");
   console.log("\nCHECK DONE: nothing changed.");
   process.exit(0);
 }
@@ -415,55 +413,16 @@ await resolveLoginMethod(manifest.loginMethod, { required: true });
 step("Exporting the current state before any change");
 await exportState(stack);
 
-const firstUpload = account.workerTag === undefined;
-const env = planAndApply(
-  account.workerTag,
-  firstUpload
-    ? "first pass: the databases (the Access application follows once the Worker exists)"
-    : "the databases and the Access application",
-);
+const env = plan(subdomain, "the Worker, its database and the Access application");
 if (!(await confirm("Apply this plan to your Cloudflare account?"))) stop("nothing changed.");
 alchemy("deploy", { env });
 const outputs = readOutputs(stack);
-writeRecord(deploymentRecordFrom(outputs));
 
-step(
-  manifest.domain
-    ? `Uploading the Worker (attaches ${manifest.domain} as a custom domain)`
-    : "Uploading the Worker",
-);
-run("vp", ["-C", "apps/web", "exec", "cf", "deploy"]);
-
-if (firstUpload) {
-  const after = await readAccount(workerName);
-  if (!after.workerTag)
-    stop(
-      "the Worker uploaded but its id is not listed yet; run `vp run deploy` again in a minute.",
-    );
-  const second = planAndApply(
-    after.workerTag,
-    "second pass: the Access application in front of the Worker",
-  );
-  if (
-    !(await confirm(
-      manifest.loginMethod === ""
-        ? "Create the Access application now (sign-in by a one-time PIN emailed to a listed address)? Until then the app refuses every request (503)."
-        : `Create the Access application now (sign-in through ${manifest.loginMethod} for the listed addresses)? Until then the app refuses every request (503).`,
-    ))
-  ) {
-    stop(
-      "the app is deployed but closed (no Access application). Run `vp run deploy` again to finish.",
-    );
-  }
-  alchemy("deploy", { env: second });
-  const secondOutputs = readOutputs(stack);
-  writeRecord(deploymentRecordFrom(secondOutputs));
-  step("Uploading the Worker with the Access audience");
-  run("vp", ["-C", "apps/web", "exec", "cf", "deploy"]);
-}
-
-const url = appUrl(workerName, account.subdomain, manifest.domain);
-console.log(`\nDONE: ${url}`);
+const url =
+  typeof outputs.url === "string" && outputs.url !== ""
+    ? outputs.url
+    : appUrl(workerName, subdomain, manifest.domain);
+console.log(`\nDONE: ${manifest.domain ? `https://${manifest.domain}` : url}`);
 console.log(
-  `Sign in with ${manifest.adminEmails.join(", ")}. Commit service.yaml and apps/web/deployment.json so the next deploy (and any CI build) uses the same resources.`,
+  `Sign in with ${manifest.adminEmails.join(", ")}. Commit service.yaml if this run changed it.`,
 );

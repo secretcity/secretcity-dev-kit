@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vite-plus/test";
 import {
   CHECK_EXIT,
+  LOCAL_STAGE,
   STATE_STORE_VERSION_BINDING,
   alchemyInvocation,
   bootstrapPlan,
@@ -291,14 +292,76 @@ describe("how Alchemy is started", () => {
     }
   });
 
-  test("deploy and dev carry CI=true and refuse unless the store was just checked as current", () => {
-    for (const kind of ["deploy", "dev"]) {
-      for (const state of [undefined, "unchecked", "missing", "outdated", "unknown"]) {
-        expect(() => alchemyInvocation(kind, { env: base, storeState: state })).toThrow(/refusing/);
+  test("deploy carries CI=true and refuses unless the store was just checked as current", () => {
+    for (const state of [undefined, "unchecked", "missing", "outdated", "unknown"]) {
+      expect(() => alchemyInvocation("deploy", { env: base, storeState: state })).toThrow(
+        /refusing/,
+      );
+    }
+    const invocation = alchemyInvocation("deploy", { env: base, storeState: "current" });
+    expect(invocation.env.CI).toBe("true");
+    expect(invocation.args).not.toContain("bootstrap");
+  });
+
+  test("dev uses local state and cannot reach an account", () => {
+    const secrets = {
+      ...base,
+      CLOUDFLARE_API_TOKEN: "t".repeat(40),
+      CLOUDFLARE_API_KEY: "k",
+      ALCHEMY_PROFILE: "work",
+      ALCHEMY_STAGE: "prod",
+      KIT_LOGIN_METHOD_ID: "x",
+      HOME: "/home/me",
+    };
+    // It needs no store check: it never reads the store.
+    const invocation = alchemyInvocation("dev", { env: secrets });
+    expect(invocation.args.slice(0, 3)).toEqual(["exec", "alchemy", "dev"]);
+    expect(invocation.args).toContain("--stage");
+    expect(invocation.args[invocation.args.indexOf("--stage") + 1]).toBe(LOCAL_STAGE);
+    // `.env` is replaced by an empty file, so no credential comes in through it either.
+    expect(invocation.args[invocation.args.indexOf("--env-file") + 1]).toBe("/dev/null");
+    expect(invocation.env.CI).toBe("true");
+    for (const name of Object.keys(invocation.env)) {
+      expect(name).not.toMatch(/^(?:CLOUDFLARE_|ALCHEMY_|KIT_)/);
+    }
+    expect(invocation.env.HOME).toBe("/home/me");
+    expect(invocation.args).not.toContain("--yes");
+    expect(invocation.args).not.toContain("bootstrap");
+  });
+
+  test("the stage is checked and always passed with --stage; ALCHEMY_STAGE never reaches Alchemy", () => {
+    for (const kind of ["plan", "deploy"]) {
+      const invocation = alchemyInvocation(kind, {
+        env: { ...base, ALCHEMY_STAGE: "something" },
+        storeState: "current",
+      });
+      expect(invocation.args[invocation.args.indexOf("--stage") + 1]).toBe("prod");
+      expect(invocation.env.ALCHEMY_STAGE).toBeUndefined();
+      const preview = alchemyInvocation(kind, { env: base, storeState: "current", stage: "pr-12" });
+      expect(preview.args[preview.args.indexOf("--stage") + 1]).toBe("pr-12");
+      for (const stage of [
+        "pr-01",
+        "pr-0",
+        "PR-1",
+        "pr-1\n",
+        "pr-1 ",
+        "live_me",
+        "",
+        "production",
+        "pr-1/x",
+      ]) {
+        expect(() => alchemyInvocation(kind, { env: base, storeState: "current", stage })).toThrow(
+          /refusing/,
+        );
       }
-      const invocation = alchemyInvocation(kind, { env: base, storeState: "current" });
-      expect(invocation.env.CI).toBe("true");
-      expect(invocation.args).not.toContain("bootstrap");
+    }
+  });
+
+  test("callers cannot add --yes, --adopt, --stage or --force through args", () => {
+    for (const arg of ["--yes", "-y", "--adopt", "--stage", "--stage=prod", "--force"]) {
+      expect(() =>
+        alchemyInvocation("deploy", { env: base, storeState: "current", args: [arg] }),
+      ).toThrow(/refusing/);
     }
   });
 
@@ -347,13 +410,16 @@ describe("no path other than state:bootstrap can create the store", () => {
     expect(reaching).toEqual(["state:bootstrap"]);
   });
 
-  test("dev: the local dev scripts never start Alchemy, so they cannot create or upgrade a store", () => {
-    // `alchemy dev` would: it upgrades or creates the store even with CI set (alchemy/src/Cli/exec.ts:78).
-    // When dev moves to Alchemy it must go through alchemyInvocation("dev"), which refuses unless the
-    // store was checked as current (tested above).
-    for (const name of ["dev", "dev:cloudflare", "infra:dev:migrate"]) {
+  test("dev: the dev scripts reach Alchemy only through the local-state invocation", () => {
+    // `alchemy dev` upgrades or creates the store even with CI set (alchemy/src/Cli/exec.ts:78), so
+    // it is started only with local state and no credentials (tested above).
+    for (const name of ["dev", "dev:cloudflare"]) {
       expect(scripts[name], name).not.toMatch(/alchemy|state-bootstrap|deploy\.mjs/);
     }
+    // The dev script is the one file that starts it, through alchemyInvocation("dev").
+    const dev = read("dev.mjs");
+    expect(dev.match(/alchemyInvocation\("([a-z]+)"/g)).toEqual(['alchemyInvocation("dev"']);
+    expect(dev).not.toMatch(/["']exec["']\s*,\s*["']alchemy["']/);
   });
 
   test("plan and deploy reach Alchemy only through alchemyInvocation, never the bootstrap kind", () => {

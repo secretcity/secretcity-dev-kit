@@ -5,7 +5,7 @@
 // The template app (apps/web) is the one source: `vp create app` writes a copy of it, so the
 // generator and the app a Copier copy starts from cannot disagree. Only the files an app in a
 // monorepo needs beside `apps/web` come from the kit root (the Alchemy stack, the identity record,
-// the baseline migrations and the local D1 script).
+// the baseline migrations and the app-owned stack extension).
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
@@ -64,31 +64,6 @@ export function withoutSignInSettings(source) {
   return document.toString({ lineWidth: 0 });
 }
 
-/**
- * The local D1 script reads the app folder from the kit's layout (`apps/web`, root migrations).
- * In a generated app it sits in the app folder beside its own `migrations`.
- */
-export function adaptLocalMigrateScript(source) {
-  const replacements = [
-    ['new URL("../../apps/web/", import.meta.url)', 'new URL("./", import.meta.url)'],
-    [
-      'const MIGRATIONS_FROM_APP = "../../migrations";',
-      'const MIGRATIONS_FROM_APP = "migrations";',
-    ],
-    ["//   vp run infra:dev:migrate", "//   vp run d1:migrate:local"],
-  ];
-  let adapted = source;
-  for (const [from, to] of replacements) {
-    if (!adapted.includes(from)) {
-      throw new Error(
-        `create-app sync: tooling/kit/migrate-local-d1.mjs no longer contains ${from}.`,
-      );
-    }
-    adapted = adapted.replace(from, to);
-  }
-  return adapted;
-}
-
 /** The template as { relative path: bytes }, computed from the kit's sources. */
 export function computeTemplate() {
   const files = new Map();
@@ -108,12 +83,8 @@ export function computeTemplate() {
   for (const file of listFiles(migrationsFolder)) {
     files.set(`migrations/${file}`, readFileSync(join(migrationsFolder, file)));
   }
-  files.set(
-    "migrate-local-d1.mjs",
-    Buffer.from(
-      adaptLocalMigrateScript(readFileSync(join(root, "tooling/kit/migrate-local-d1.mjs"), "utf8")),
-    ),
-  );
+  // The app-owned extension point of the stack.
+  files.set("infra/app.ts", readFileSync(join(root, "infra/app.ts")));
   return files;
 }
 

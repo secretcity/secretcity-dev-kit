@@ -1,9 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import {
-  adaptLocalMigrateScript,
-  computeTemplate,
-  describeDrift,
-} from "./sync-create-app-template.mjs";
+import { computeTemplate, describeDrift } from "./sync-create-app-template.mjs";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,15 +39,6 @@ test("describeDrift names missing, changed and extra files", () => {
     "missing  b.ts",
     "extra    c.ts",
   ]);
-});
-
-test("the local D1 script runs from the generated app's own folder", () => {
-  const adapted = adaptLocalMigrateScript(
-    readFileSync(fileURLToPath(new URL("./migrate-local-d1.mjs", import.meta.url)), "utf8"),
-  );
-  expect(adapted).toContain('new URL("./", import.meta.url)');
-  expect(adapted).toContain('const MIGRATIONS_FROM_APP = "migrations";');
-  expect(() => adaptLocalMigrateScript("nothing to adapt")).toThrow(/no longer contains/);
 });
 
 test("the template's service.yaml carries no app's sign-in settings", async () => {

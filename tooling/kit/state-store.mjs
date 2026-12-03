@@ -17,6 +17,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { isPreviewStage } from "./preview-stage.mjs";
 import {
   STAGE,
   STATE_STORE_WORKER,
@@ -35,6 +36,9 @@ export const CHECK_EXIT = Object.freeze({
   outdated: 11,
   unknown: 20,
 });
+
+/** The one stage `vp run dev` uses; its state is local and its resources are emulated. */
+export const LOCAL_STAGE = "local";
 
 /** The text binding Alchemy writes on the store Worker with the version it deployed (Deploy.ts:123, 211). */
 export const STATE_STORE_VERSION_BINDING = "ALCHEMY_STATE_STORE_VERSION";
@@ -305,20 +309,39 @@ export function bootstrapPlan(result, stateStore) {
  * - `deploy`: `alchemy deploy --yes`. `--yes` makes Alchemy create or upgrade a store even in CI,
  *   so this refuses unless the caller passes `storeState: "current"` from a check it just ran.
  * - `dev`: `alchemy dev` always upgrades an outdated store and creates a missing one, CI or not
- *   (alchemy/src/Cli/exec.ts:78), so it too refuses unless `storeState` is `current`.
+ *   (alchemy/src/Cli/exec.ts:78). So the kit starts it with local state only: the stack keeps state
+ *   under `.alchemy/` when ALCHEMY_DEV is set, the child gets no Cloudflare or Alchemy
+ *   credentials, no `.env` and the `local` stage. Dev needs no account and no store.
  * - `bootstrap`: `alchemy state bootstrap`, the one command that creates or upgrades the store. It
  *   refuses when the caller's environment sets `CI`, and removes `CI` from the child's.
  *
  * Returns `{ command, args, env }` for `spawnSync`. The base environment is never mutated.
  */
-export function alchemyInvocation(kind, { env = {}, args = [], storeState } = {}) {
+export function alchemyInvocation(kind, { env = {}, args = [], storeState, stage = STAGE } = {}) {
   const base = { ...env };
+  // The stage is checked here, in JavaScript, and always passed as --stage: it is never left to
+  // ALCHEMY_STAGE or to Alchemy's default (`live_$USER`), and ALCHEMY_STAGE is removed from the
+  // child's environment. Flags that would change what an apply may do are never passed through.
+  if (stage !== STAGE && !isPreviewStage(stage)) {
+    throw new Error(
+      `refusing to run Alchemy for the stage ${JSON.stringify(stage)}: only ${STAGE} and pr-<n> are allowed.`,
+    );
+  }
+  const forbidden = args.find(
+    (arg) => /^--(?:yes|adopt|stage|force)\b/.test(String(arg)) || /^-y$/.test(String(arg)),
+  );
+  if (forbidden !== undefined) {
+    throw new Error(
+      `refusing to pass ${forbidden} to Alchemy: the kit sets the stage and --yes itself, and never adopts.`,
+    );
+  }
+  delete base.ALCHEMY_STAGE;
   const alchemy = (...rest) => ["exec", "alchemy", ...rest];
   switch (kind) {
     case "plan":
       return {
         command: "vp",
-        args: alchemy("plan", "--stage", STAGE, ...args),
+        args: alchemy("plan", "--stage", stage, ...args),
         env: { ...base, CI: "true" },
       };
     case "read":
@@ -335,16 +358,24 @@ export function alchemyInvocation(kind, { env = {}, args = [], storeState } = {}
       }
       return {
         command: "vp",
-        args: alchemy("deploy", "--stage", STAGE, "--yes", ...args),
+        args: alchemy("deploy", "--stage", stage, "--yes", ...args),
         env: { ...base, CI: "true" },
       };
-    case "dev":
-      if (storeState !== "current") {
-        throw new Error(
-          "refusing to run `alchemy dev` unless the state store was just checked and is current: it creates or upgrades the store even when CI is set.",
-        );
-      }
-      return { command: "vp", args: alchemy("dev", ...args), env: { ...base, CI: "true" } };
+    case "dev": {
+      // Local development never touches an account or the state store. The stack (alchemy.run.ts)
+      // keeps state under .alchemy/ whenever ALCHEMY_DEV is set, which `alchemy dev` sets itself.
+      // Every Cloudflare and Alchemy credential is removed from the child's environment, `.env`
+      // is replaced by an empty file, and the stage is the local one, so a dev run cannot reach an
+      // account even if the stack were changed to try.
+      const child = Object.fromEntries(
+        Object.entries(base).filter(([name]) => !/^(?:CLOUDFLARE_|ALCHEMY_|KIT_)/.test(name)),
+      );
+      return {
+        command: "vp",
+        args: alchemy("dev", "--stage", LOCAL_STAGE, "--env-file", "/dev/null", ...args),
+        env: { ...child, CI: "true" },
+      };
+    }
     case "bootstrap": {
       if (base.CI !== undefined && base.CI !== "") {
         throw new Error(
