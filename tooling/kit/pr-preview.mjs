@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseCapturedJson, readManifest, stateReadOutcome } from "./deploy-steps.mjs";
+import { readManifest, stateReadOutcome } from "./deploy-steps.mjs";
 import {
   PREVIEW_STATE_STORE,
   PreviewGuardError,
@@ -39,6 +39,8 @@ import {
 } from "./state-store.mjs";
 
 export const EXIT = Object.freeze({ done: 0, failed: 1, usage: 2, refused: 3 });
+/** pr-preview-plan.mjs exits with this when the loaded stack chose a state store other than the default. */
+const PLAN_STORE_REFUSED = 4;
 
 /** The variables the guards put in the Alchemy child's environment; a dry run prints their names. */
 const CHILD_VARIABLES = [
@@ -413,9 +415,20 @@ function readOutputs(deps, childEnv, path) {
       ? { value: undefined }
       : { unreadable: true };
   }
-  const parsed = parseCapturedJson(result.stdout);
-  if (parsed === undefined || parsed === null) return { value: undefined };
-  if (typeof parsed !== "object" || Array.isArray(parsed)) return { unreadable: true };
+  // Only an empty answer or the literal `null` means "this stage has no outputs". Anything else must
+  // be, once trimmed, exactly one JSON object: a log line, a second value or a truncated write is
+  // unreadable, because the owner check must not pass on text it cannot read.
+  const text = String(result.stdout ?? "").trim();
+  if (text === "" || text === "null") return { value: undefined };
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { unreadable: true };
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { unreadable: true };
+  }
   return { value: parsed };
 }
 
@@ -470,6 +483,9 @@ async function deploy({
     out,
   });
   if (plan.status === EXIT.refused) throw new PreviewGuardError("PLAN_TOUCHES_OTHER_NAMES");
+  if (plan.status === PLAN_STORE_REFUSED) {
+    throw new PreviewGuardError("STATE_STORE_NOT_PREVIEW_DEFAULT");
+  }
   if (plan.status !== 0) throw new StepFailed("PLAN_FAILED");
   const storeChecked = await mintToken({ input, manifest, reader, accountId, expectedVersion });
   const deployed = runStep({

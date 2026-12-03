@@ -32,7 +32,7 @@ jobs:
       github.event.action != 'closed'
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.PREVIEW_CLOUDFLARE_ACCOUNT_ID != ''
-      && github.actor != 'dependabot[bot]'
+      && github.event.pull_request.user.id != 49699333
     runs-on: ubuntu-latest
     environment: pr-preview
     permissions:
@@ -105,6 +105,7 @@ jobs:
       github.event.action == 'closed'
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.PREVIEW_CLOUDFLARE_ACCOUNT_ID != ''
+      && github.event.pull_request.user.id != 49699333
     runs-on: ubuntu-latest
     environment: pr-preview
     permissions:

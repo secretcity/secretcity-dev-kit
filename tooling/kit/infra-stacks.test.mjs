@@ -9,7 +9,7 @@ import { afterAll, describe, expect, test } from "vite-plus/test";
 import { makeContext } from "./infra.mjs";
 import { runApply } from "./infra-apply.mjs";
 import { cloneBranch, confirmCheckout, makeGit } from "./infra-git.mjs";
-import { runDrift, runPlan } from "./infra-plan.mjs";
+import { runDrift, runPlan, runPlanFromClone } from "./infra-plan.mjs";
 import {
   STACKS,
   STACK_KEYS,
@@ -242,6 +242,54 @@ describe("ALCHEMY_DEV", () => {
       expect(ctx.bucket.calls).toEqual([]);
     }
     void fakeSignals;
+  });
+});
+
+describe("KIT_PREVIEW_OWNER", () => {
+  test("an apply refuses when it is set, before anything is read", async () => {
+    for (const value of ["github:1#1", "x", " "]) {
+      const ctx = makeApplyContext({
+        ctx: { env: { PATH: "/usr/bin", KIT_PREVIEW_OWNER: value } },
+      });
+      const code = planCode({
+        stack: "demo-app",
+        stage: "prod",
+        commit: COMMIT,
+        account: ACCOUNT,
+        stateStore: stateStoreHash(STORE),
+        tools: TOOLS,
+        plan: planDocument(stackPlan([CREATE])),
+      });
+      await expect(runApply([code], ctx), value).rejects.toThrow(/KIT_PREVIEW_OWNER/);
+      expect(ctx.log).toEqual([]);
+      expect(ctx.bucket.calls).toEqual([]);
+    }
+  });
+});
+
+describe("KIT_PREVIEW_OWNER and the read-only commands", () => {
+  test("plan, drift and the clone launcher refuse it before anything is read or planned", async () => {
+    for (const run of [
+      (ctx) => runPlan([], ctx),
+      (ctx) => runDrift([], ctx),
+      (ctx) => runPlanFromClone([], ctx, "plan"),
+      (ctx) => runPlanFromClone([], ctx, "drift"),
+    ]) {
+      const ctx = makeApplyContext({
+        plans: [stackPlan([NOOP])],
+        ctx: { env: { PATH: "/usr/bin", KIT_PREVIEW_OWNER: "github:1#1" } },
+      });
+      await expect(run(ctx)).rejects.toThrow(/KIT_PREVIEW_OWNER/);
+      expect(ctx.log).toEqual([]);
+      expect(ctx.bucket.calls).toEqual([]);
+    }
+  });
+  test("an empty value is not a Preview run", async () => {
+    const ctx = makeApplyContext({
+      plans: [stackPlan([NOOP])],
+      ctx: { env: { PATH: "/usr/bin", KIT_PREVIEW_OWNER: "" } },
+    });
+    await expect(runPlan([], ctx)).resolves.toBe(0);
   });
 });
 

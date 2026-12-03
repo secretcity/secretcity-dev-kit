@@ -49,11 +49,11 @@ concurrency:
   cancel-in-progress: false
 ```
 
-| Job        | Display name         | Runs when                                                                                                                                                                                         | Environment  | Permissions                              | Holds the Cloudflare token |
-| ---------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ---------------------------------------- | -------------------------- |
-| `deploy`   | Deploy Preview       | `github.event.action != 'closed'` and `github.event.pull_request.head.repo.full_name == github.repository` and `vars.PREVIEW_CLOUDFLARE_ACCOUNT_ID != ''` and `github.actor != 'dependabot[bot]'` | `pr-preview` | `contents: read`                         | yes, one step only         |
-| `teardown` | Remove Preview       | `github.event.action == 'closed'` and the same repository and variable conditions                                                                                                                 | `pr-preview` | `contents: read`                         | yes, one step only         |
-| `comment`  | Post Preview comment | `always()` and `deploy` or `teardown` did not skip                                                                                                                                                | none         | `contents: read`, `pull-requests: write` | no                         |
+| Job        | Display name         | Runs when                                                                                                                                                                                                                                                                                         | Environment  | Permissions                              | Holds the Cloudflare token |
+| ---------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ---------------------------------------- | -------------------------- |
+| `deploy`   | Deploy Preview       | `github.event.action != 'closed'` and `github.event.pull_request.head.repo.full_name == github.repository` and `vars.PREVIEW_CLOUDFLARE_ACCOUNT_ID != ''` and `github.event.pull_request.user.id != 49699333` (Dependabot's account id, on the pull request's author, never the triggering actor) | `pr-preview` | `contents: read`                         | yes, one step only         |
+| `teardown` | Remove Preview       | `github.event.action == 'closed'` and the same repository, variable and author conditions                                                                                                                                                                                                         | `pr-preview` | `contents: read`                         | yes, one step only         |
+| `comment`  | Post Preview comment | `always()` and `deploy` or `teardown` did not skip                                                                                                                                                                                                                                                | none         | `contents: read`, `pull-requests: write` | no                         |
 
 Steps of `deploy`, in order (step ids are part of the interface because the `comment` job reads them):
 
@@ -127,11 +127,33 @@ export function readPullRequestContext(
  *  Returns the URL without the slash, or throws PREVIEW_URL_INVALID. */
 export function validatePreviewUrl(url: unknown, input: { stackId: string; stage: string }): string;
 
-/** Every name in a Preview plan carries the stage as a whole segment (record 0003, section 5).
- *  `rows` are the plan document's resources. Returns `""` or one sentence naming the first problem;
- *  the caller throws PLAN_TOUCHES_OTHER_NAMES. A row that adopts, or that has a name without the
- *  stage segment, is a problem. */
+/** The resource types a Preview may plan, and the props that carry a name (record 0003, section 5).
+ *  Types: `Cloudflare.Worker`, `Cloudflare.D1Database`, `Cloudflare.R2.Bucket`,
+ *  `Cloudflare.KV.Namespace`, `Cloudflare.Queues.Queue`, `Cloudflare.Queues.Consumer` (the strings
+ *  Alchemy 2.0.0-beta.85 reports; a Worker's assets, versions and bindings are inside the Worker's
+ *  own row). Name props: `name`, `title` (a KV namespace's name), `scriptName`, `workerName`,
+ *  `databaseName`, `bucketName`, `workflowName`, `queueName`, `deadLetterQueue`. */
+export const PREVIEW_PLAN_TYPES: readonly string[];
+export const PREVIEW_NAME_PROPS: readonly string[];
+
+/** An allowlist, not a name filter. `rows` are the plan document's resources. Returns `""` or one
+ *  sentence naming the first problem; the caller throws PLAN_TOUCHES_OTHER_NAMES. Refused: a row
+ *  that adopts; a row whose type is not in PREVIEW_PLAN_TYPES (account singletons such as Workers
+ *  Subdomain and AccountSetting, DNS, routes, custom domains, Access, tokens, anything unknown), naming
+ *  the type; a row of an allowed type with any name prop (in `props` or `prior.props`) that lacks the
+ *  stage as a whole segment; a row of an allowed type with no name prop at all (its message says
+ *  to use `context.name("<base>")`). Why nameless is refused: Alchemy beta.85's default physical name
+ *  is `<stack>-<id>-<stage>-<8 hash><16 suffix>`; past the type's limit (Worker 54, R2 bucket and queue 63,
+ *  D1 and KV 64) the prefix is cut from the right and the stage goes first. Sources:
+ *  `alchemy/src/PhysicalName.ts:68` (prefix) and `:77-91` (truncation); limits in
+ *  `@alchemy.run/cloudflare/src/Workers/WorkerName.ts:10`, `R2/Bucket.ts:718`, `Queues/Queue.ts:478`;
+ *  `D1/Database.ts:684` and `KV/Namespace.ts:281` take the 64 default. */
 export function planNamesProblem(rows: unknown, stage: string): string;
+
+/** The store the loaded stack chose (`stackSettings.chosenStateStore`): "" when it is the preview
+ *  account's default (Cloudflare backend, no workerName or the default's, no domain), else one sentence.
+ *  The plan step refuses with exit 4, which the script reports as STATE_STORE_NOT_PREVIEW_DEFAULT. */
+export function chosenStoreProblem(chosen: unknown): string;
 
 /** The deploy guard. Throws PreviewGuardError, else returns what to run. `tokenExpires` is the date
  *  (YYYY-MM-DD) when the token expires within 14 days, else "" (added to the returned object; the
@@ -188,6 +210,8 @@ Error codes (`PreviewRefusal`): `NOT_IN_CI`, `WRONG_TRIGGER`, `WRONG_ACTION`, `F
 - (Already so in the merged `alchemy.run.ts`: `stageKind`, `previewSignInFrom`, `resourceNameFor`, the `KIT_PREVIEW_OWNER` check and the `Cloudflare.state()` default. `alchemy.adoptWorker` is production-only there: a Preview prints a note and ignores it, and the script never passes `--adopt`. The stack trims `KIT_PREVIEW_OWNER`; the guard compares the untrimmed value, so a padded marker is refused first.)
 - Return the outputs `url` (the Worker's `https://<worker>.<subdomain>.workers.dev` address) and `previewOwner` (the value of `KIT_PREVIEW_OWNER`, checked against the marker pattern).
 - When `KIT_PREVIEW_OWNER` is set and the stage is not a preview stage, stop (`Effect.die`). An empty `PREVIEW_ACCESS_*` value is bound as empty, so the Worker fails closed (record 0003, section 6).
+- The guarded production commands (`infra:plan`, `infra:apply`, `infra:drift`) refuse `KIT_PREVIEW_OWNER` up front (`infra:apply` and `infra:unlock` through `environmentProblem`; `infra:plan`, `infra:drift` and the clone launcher through `previewOwnerProblem`, the same check without the terminal and agent tests, because plan and drift are read-only; all in `tooling/kit/infra-guard.mjs`), so it cannot switch a production run to the default store as the file loads.
+- The owner check reads the stage's `output`: on exit 0, only empty output or the literal `null` means the stage has no outputs; otherwise the trimmed output must be exactly one JSON object (a log line, a second value or a truncated write is not) or it is `STATE_UNREADABLE`, on deploy and on teardown, before any deploy or destroy.
 
 ### What is posted on the pull request
 
@@ -251,7 +275,7 @@ Adds `.github/workflows/pr-preview.yml`, `tooling/kit/preview-stage.mjs` (and it
 | `reopened`                                               | Same as `opened`. The teardown removed the stage, so it is created again with the same name and owner.                                                                                                                                                                                                                                                                                                     |
 | `closed`, not merged                                     | `teardown`: guards; store check; state read. Absent: exit 0, `removed=nothing`. Present and ours: `alchemy destroy --stage pr-<n> --yes`, then read again; anything left is `NOT_EMPTY_AFTER_DESTROY` (exit 1). Comment **Removed** or **Remove failed**.                                                                                                                                                  |
 | `closed`, merged                                         | Identical to not merged. The merged code reaches production only through the person's production apply; the Preview is not promoted.                                                                                                                                                                                                                                                                       |
-| The plan names something that is not this stage's        | `PLAN_TOUCHES_OTHER_NAMES`, exit 3, before `alchemy deploy`: a row that adopts, or whose name lacks `pr-<n>` as a whole segment (a fixed name, `alchemy-state-store`, a production name).                                                                                                                                                                                                                  |
+| The plan names something that is not this stage's        | `PLAN_TOUCHES_OTHER_NAMES`, exit 3, before `alchemy deploy`: a row that adopts, a row of a type a Preview may not plan, a row of an allowed type with no name, or a name lacking `pr-<n>` as a whole segment (a fixed name, `alchemy-state-store`, a production name). A stack that chose any state store but the default stops first with `STATE_STORE_NOT_PREVIEW_DEFAULT` (plan exit 4).                |
 | Deploy fails half way                                    | Alchemy has written state for what it created and no outputs. The job is red; the comment says **Deploy failed** and the step. The next push deploys again and Alchemy reconciles. A stage with state but **no outputs at all** is treated as this pull request's (only this stack, this stage name and this account select it), so a close removes it. A failed preview-verify alone leaves the stage up. |
 | Teardown of a stage that does not exist                  | State read reports the path missing (`stateReadOutcome` → `empty`): exit 0, nothing destroyed, `removed=nothing`. The comment is edited only if one exists (a fork's or a never-deployed pull request has none).                                                                                                                                                                                           |
 | A second push while a deploy runs                        | The workflow's concurrency group is per pull request with `cancel-in-progress: false`: the running deploy finishes, the newest push waits, and any older waiting run is cancelled by GitHub. A close while a deploy runs waits for it, then removes the stage. GitLab: `resource_group` and `interruptible: false` give the same order.                                                                    |
@@ -341,6 +365,12 @@ The number comes from the event payload (`pull_request.number`, a JSON number) o
 - A row whose name is `alchemy-state-store`, a bare stack id (the production Worker), `<id>-users-production`, or any name without `pr-<n>` as a whole segment between `-` delimiters (`pr-1` does not match a name of `pr-12`; `pr-12x` and `xpr-12` do not match `pr-12`).
 - A row whose action is `adopted`, or with `deferredAdoption`.
 - A row's prior name (a delete or an orphan) that lacks the segment.
+- A row whose type is not one of `Cloudflare.Worker`, `Cloudflare.D1Database`, `Cloudflare.R2.Bucket`, `Cloudflare.KV.Namespace`, `Cloudflare.Queues.Queue`, `Cloudflare.Queues.Consumer`: an account singleton (`Cloudflare.Workers.Subdomain`, `Cloudflare.Workers.AccountSetting`), DNS, a route, a custom domain, Access, a token, or a type nobody listed. The refusal names the type.
+- A row of an allowed type with any name prop (`name`, `title`, `scriptName`, `workerName`, `databaseName`, `bucketName`, `workflowName`, `queueName`) that lacks the stage segment, for example a queue consumer whose `scriptName` is `alchemy-state-store`.
+- A prop that reaches beyond the stage, in `props` or `prior.props` and not empty: a D1 database's `clone`, an R2 bucket's `domains`, a Worker's `domain` or `routes`. The message names the prop. The kit's own Preview stack sets none (its Worker gets `domain` in production only).
+- A queue consumer's `deadLetterQueue` that lacks the stage (it is a name), and a queue consumer with a literal `queueId` (an id points at a queue this plan did not make; only the id of a queue the same plan creates is allowed).
+- A row of an allowed type with no name prop at all (Alchemy's default name is cut from the right when long and can lose the stage; the message says to use `context.name("<base>")`). The Queue consumer always has a `scriptName`, so it is never nameless.
+- A stack file that reports no `chosenStateStore`, or one whose store is not the Cloudflare backend with no `workerName` (or the default's) and no `domain`: `STATE_STORE_NOT_PREVIEW_DEFAULT`, from the plan step.
 - A plan that is not a list of rows the guard can read: refused, not skipped.
 
 ### Values that go into bindings or the comment
@@ -369,6 +399,13 @@ The number comes from the event payload (`pull_request.number`, a JSON number) o
 | Tested without deploying                             | Plan: "workflow tested with `act` or a dry-run mode; teardown guard unit-tested"                                                                                             | Dry-run fixtures in the test suite; `act` run recorded in the pull request                                                                                                                 | `pr-preview.test.mjs`; `preview-stage.test.mjs`                                                                           |
 | No Worker Previews beta                              | Plan risk: "Worker Previews (`preview: { of }`) is a private beta: … deploys full `pr-<n>` stages instead"                                                                   | No `preview:` key in the stack; each stage has its own Worker name                                                                                                                         | `pr-preview-workflow.test.mjs` "no preview-of"                                                                            |
 | No secret in output                                  | `tooling/kit/deploy.mjs`: credentials are "never printed and never put on a command line"                                                                                    | In every dry-run test, stdout and stderr do not contain the fake token or client secret; spawn argv never contains them                                                                    | `pr-preview.test.mjs` "never prints the token"                                                                            |
+
+## Residual risk
+
+Both are contained by the account boundary (the token reaches the preview account only) and both need deliberate code in the pull request, so they are accepted and written down here.
+
+- The plan the name guard checks is the plan `pr-preview-plan.mjs` makes in its own process. It is not the plan `alchemy deploy` re-plans and runs afterwards; code that plans differently on the second load (reading the clock, the network or a file that changes) could pass the first and do something else in the second.
+- Alchemy actions (`native.actions` in the engine plan) are not checked. The plan document lists resources, and the guard reads only those.
 
 ## Out of scope
 

@@ -24,7 +24,7 @@ Run `vp run kit:upstream-check` before you hand over.
    ```ts
    export default function appInfra(context: AppInfraContext) {
      return Effect.gen(function* () {
-       const uploads = yield* Cloudflare.R2.Bucket("Uploads");
+       const uploads = yield* Cloudflare.R2.Bucket("Uploads", { name: context.name("uploads") });
        return { env: { UPLOADS: uploads } };
      });
    }

@@ -416,9 +416,70 @@ function escapeRegExp(text) {
 }
 
 /**
- * Every name in a Preview plan carries the stage as a whole segment between `-` delimiters (record
- * 0003, section 5). `rows` are the plan document's resources. Returns "" when all is well, else one
- * sentence naming the first problem. A plan the function cannot read is a problem, not a pass.
+ * The resource types a Preview may plan: only per-stage resources. The plan document lists the
+ * stack's top-level resources (plan-code.mjs reads `native.resources`); a Worker's assets, versions
+ * and bindings are part of the Worker's own row, not rows of their own. The strings are the types
+ * Alchemy 2.0.0-beta.85 reports for what the kit's stack declares (`alchemy.run.ts`: the Worker and
+ * its D1 database; `infra/app.ts`: whatever the app adds) and for the other per-stage storage and
+ * queues. Anything else, an account singleton (Workers Subdomain, AccountSetting), DNS, a route, a
+ * custom domain, Access, a token, or a type nobody listed, is refused by name.
+ */
+export const PREVIEW_PLAN_TYPES = Object.freeze([
+  "Cloudflare.Worker",
+  "Cloudflare.D1Database",
+  "Cloudflare.R2.Bucket",
+  "Cloudflare.KV.Namespace",
+  "Cloudflare.Queues.Queue",
+  "Cloudflare.Queues.Consumer",
+]);
+
+/**
+ * The props that carry a physical name or point at another named resource. A KV namespace's name is
+ * its `title`; a queue consumer points at its Worker by `scriptName`.
+ */
+export const PREVIEW_NAME_PROPS = Object.freeze([
+  "name",
+  "title",
+  "scriptName",
+  "workerName",
+  "databaseName",
+  "bucketName",
+  "workflowName",
+  "queueName",
+  "deadLetterQueue",
+]);
+
+/**
+ * Props a Preview may not set, by type: each reaches beyond the stage's own resources. A D1
+ * `clone` copies another database; an R2 bucket's `domains` attach custom domains; a Worker's
+ * `domain` and `routes` attach a custom domain or zone routes. The kit's own Preview stack sets none
+ * of them (alchemy.run.ts gives the Worker a `domain` in production only; tooling/kit/pr-preview-
+ * workflow.test.mjs and review-15b-probes.test.mjs check it).
+ */
+export const PREVIEW_FORBIDDEN_PROPS = Object.freeze({
+  "Cloudflare.D1Database": Object.freeze(["clone"]),
+  "Cloudflare.R2.Bucket": Object.freeze(["domains"]),
+  "Cloudflare.Worker": Object.freeze(["domain", "routes"]),
+});
+
+/** A prop that is really set: not absent, null, `undefined`, or an empty list. */
+function isSetProp(value) {
+  if (value === undefined || value === null) return false;
+  if (Array.isArray(value)) return value.length > 0;
+  if (isObject(value) && Object.keys(value).length === 1 && value.$undefined === true) return false;
+  return true;
+}
+
+/**
+ * A Preview plans only the types in {@link PREVIEW_PLAN_TYPES}, and every name prop of such a row
+ * carries the stage as a whole segment between `-` delimiters (record 0003, section 5). A row of an
+ * allowed type with no name prop at all is refused, because Alchemy's default physical name can lose
+ * the stage: it is `<stack>-<id>-<stage>-<hash><suffix>` and, past the type's length limit (Worker 54,
+ * R2 bucket and queue 63, D1 and KV 64), the prefix is cut from the right, taking the stage first
+ * (alchemy/src/PhysicalName.ts:68,77-91; the limits are at @alchemy.run/cloudflare Workers/WorkerName.ts:10,
+ * R2/Bucket.ts:718, Queues/Queue.ts:478; D1/Database.ts:684 and KV/Namespace.ts:281 use the 64 default). `rows` are the plan document's resources.
+ * Returns "" when all is well, else one sentence naming the first problem. A plan the function cannot
+ * read is a problem, not a pass.
  */
 export function planNamesProblem(rows, stage) {
   if (!isPreviewStage(stage)) return "The stage is not pr-<number>.";
@@ -431,20 +492,71 @@ export function planNamesProblem(rows, stage) {
     if (row.action === "adopted" || row.deferredAdoption === true) {
       return `${printable(row.fqn)} would be adopted; a Preview adopts nothing.`;
     }
+    if (typeof row.type !== "string" || !PREVIEW_PLAN_TYPES.includes(row.type)) {
+      return `${printable(row.fqn)} is a ${printable(row.type)}, which a Preview does not plan.`;
+    }
+    let named = false;
     for (const props of [row.props, row.prior?.props]) {
-      if (!isObject(props) || !("name" in props)) continue;
-      const name = props.name;
-      if (
-        isObject(name) &&
-        Object.keys(name).length === 1 &&
-        Object.keys(name)[0].startsWith("$")
-      ) {
-        continue; // known only after the apply, and then Alchemy's own default carries the stage
+      if (!isObject(props)) continue;
+      for (const key of PREVIEW_FORBIDDEN_PROPS[row.type] ?? []) {
+        if (isSetProp(props[key])) {
+          return `${printable(row.fqn)} sets ${key}, which a Preview may not: it reaches beyond this stage's own resources.`;
+        }
       }
-      if (typeof name !== "string" || !segment.test(name)) {
-        return `${printable(row.fqn)} is named ${printable(name)}, which does not carry ${stage} as a whole segment.`;
+      if (row.type === "Cloudflare.Queues.Consumer" && "queueId" in props) {
+        // An id is not a name: a literal one points at a queue this plan did not make. Only the
+        // id of a queue the same plan creates (known after the apply) is allowed.
+        const queueId = props.queueId;
+        const afterApply =
+          isObject(queueId) &&
+          Object.keys(queueId).length === 1 &&
+          Object.keys(queueId)[0].startsWith("$");
+        if (!afterApply) {
+          return `${printable(row.fqn)} points at a queue by a fixed queueId, which a Preview may not: use the queue this stack declares.`;
+        }
+      }
+      for (const key of PREVIEW_NAME_PROPS) {
+        if (!(key in props)) continue;
+        named = true;
+        const name = props[key];
+        if (
+          isObject(name) &&
+          Object.keys(name).length === 1 &&
+          Object.keys(name)[0].startsWith("$")
+        ) {
+          continue; // known only after the apply, and then Alchemy's own default carries the stage
+        }
+        if (typeof name !== "string" || !segment.test(name)) {
+          return `${printable(row.fqn)} has ${key} ${printable(name)}, which does not carry ${stage} as a whole segment.`;
+        }
       }
     }
+    if (!named) {
+      return `${printable(row.fqn)} has no name, and Alchemy's default name is cut from the right when it is long and can lose ${stage}; give it name: context.name("<base>") in infra/app.ts (title for a KV namespace).`;
+    }
+  }
+  return "";
+}
+
+/**
+ * What the loaded stack file says about the state store it chose (`stackSettings.chosenStateStore`
+ * in alchemy.run.ts). A Preview takes only the preview account's default store: the Cloudflare
+ * backend, with no `workerName` (Alchemy's default is the store's name) or the default's, and no
+ * `domain`. Returns "" when it is, else one sentence. A stack that reports nothing is a problem.
+ */
+export function chosenStoreProblem(chosen) {
+  if (!isObject(chosen)) {
+    return "The stack file does not report the state store it chose (stackSettings.chosenStateStore).";
+  }
+  if (chosen.backend !== "cloudflare") {
+    return `The stack chose the ${printable(chosen.backend)} state backend, not the preview account's store.`;
+  }
+  const worker = chosen.workerName;
+  if (worker !== undefined && worker !== "" && worker !== PREVIEW_STATE_STORE.workerName) {
+    return `The stack chose the state store Worker ${printable(worker)}, not the default ${printable(PREVIEW_STATE_STORE.workerName)}.`;
+  }
+  if (chosen.domain !== undefined && chosen.domain !== "") {
+    return `The stack chose a state store domain ${printable(chosen.domain)}; the default store has none.`;
   }
   return "";
 }

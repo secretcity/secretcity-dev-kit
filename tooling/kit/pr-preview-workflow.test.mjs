@@ -134,8 +134,10 @@ describe("the Preview workflow", () => {
           name,
         );
         assert.ok(condition.includes("vars.PREVIEW_CLOUDFLARE_ACCOUNT_ID != ''"), name);
+        // Dependabot's fixed account id, on the pull request's author: not the triggering actor.
+        assert.ok(condition.includes("github.event.pull_request.user.id != 49699333"), name);
+        assert.ok(!condition.includes("github.actor"), name);
       }
-      assert.ok(jobs.deploy.if.includes("github.actor != 'dependabot[bot]'"));
       assert.ok(jobs.deploy.if.includes("github.event.action != 'closed'"));
       assert.ok(jobs.teardown.if.includes("github.event.action == 'closed'"));
       assert.ok(
@@ -322,7 +324,11 @@ describe("the Preview workflow", () => {
   it("the stack gives a Preview run the default state store, never service.yaml's", () => {
     const stack = read("alchemy.run.ts");
     assert.match(stack, /const previewRun = isPreviewRun\(/);
-    assert.match(stack, /Cloudflare\.state\(\s*previewRun\s*\?\s*\{\}/);
+    // The choice leaves out workerName and domain in a Preview, Cloudflare.state takes only the
+    // choice, and the stack reports the choice for the plan check.
+    assert.match(stack, /const chosenStateStore[^=]*=[\s\S]*?\.\.\.\(previewRun\s*\?\s*\{\}/);
+    assert.match(stack, /Cloudflare\.state\(\{\s*\.\.\.\(chosenStateStore\.workerName/);
+    assert.match(stack, /export const stackSettings = \{[^}]*\bchosenStateStore\b[^}]*\}/);
   });
 
   it("the stack does not use Cloudflare's Worker Previews beta (no preview-of)", () => {
@@ -351,6 +357,11 @@ describe("docs list the token", () => {
 
 describe("the GitLab twin", () => {
   const jobs = parse(GITLAB);
+  it("pins the job image by digest on both Preview jobs", () => {
+    for (const name of ["preview:deploy", "preview:teardown"]) {
+      assert.match(jobs[name].image, /@sha256:[0-9a-f]{64}$/, name);
+    }
+  });
   const previewJobs = { deploy: jobs["preview:deploy"], teardown: jobs["preview:teardown"] };
   it("has both jobs, not interruptible, one at a time per stage", () => {
     for (const [name, job] of Object.entries(previewJobs)) {

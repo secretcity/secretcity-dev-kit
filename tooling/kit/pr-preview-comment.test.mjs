@@ -129,7 +129,10 @@ describe("which state the jobs add up to", () => {
       "ready",
     );
     assert.equal(
-      stateFromJobs({ deploy: job({ verify: "failed", url: URL_OK }), teardown: none }).state,
+      stateFromJobs({
+        deploy: job({ result: "failure", verify: "failed", url: URL_OK }),
+        teardown: none,
+      }).state,
       "verify-failed",
     );
   });

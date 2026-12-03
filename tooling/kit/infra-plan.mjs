@@ -19,6 +19,7 @@ import {
   escapeForDisplay,
   namesProblem,
   parsePlanArguments,
+  previewOwnerProblem,
   toolProblem,
 } from "./infra-guard.mjs";
 import { adoptionHeadline, adoptionNote, adoptionProblem } from "./infra-adopt.mjs";
@@ -219,6 +220,8 @@ function loadSettingsOrStop(ctx) {
  */
 export async function runPlanFromClone(argv, ctx, command = "plan") {
   parsePlanArguments(argv);
+  const preview = previewOwnerProblem(ctx.env);
+  if (preview) throw new Stop(preview);
   const settings = loadSettingsOrStop(ctx);
   const record = await ctx.recordedRepository();
   return launchInClone(ctx, { command, args: argv, settings, record });
@@ -227,6 +230,8 @@ export async function runPlanFromClone(argv, ctx, command = "plan") {
 /** Runs `infra:plan` from the clone. Resolves the exit code. */
 export async function runPlan(argv, ctx) {
   const { stage, json } = parsePlanArguments(argv);
+  const preview = previewOwnerProblem(ctx.env);
+  if (preview) throw new Stop(preview);
   const settings = loadSettingsOrStop(ctx);
   const checkout = ctx.checkout();
   const reasons = [];
@@ -367,6 +372,8 @@ export async function runPlan(argv, ctx) {
 /** Runs `infra:drift`. Resolves the exit code: 0 in sync, 4 drift. Anything unreadable stops with 3. */
 export async function runDrift(argv, ctx) {
   const { stage } = parsePlanArguments(argv);
+  const preview = previewOwnerProblem(ctx.env);
+  if (preview) throw new Stop(preview);
   const settings = loadSettingsOrStop(ctx);
   const checkout = ctx.checkout();
   const store = await ctx.storeCheck();
