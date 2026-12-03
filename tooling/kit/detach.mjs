@@ -19,9 +19,10 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   checkFreeText,
@@ -179,13 +180,17 @@ function localDate(now) {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-/** Runs the command and returns the exit code. `now` is injectable for tests. */
+/**
+ * Runs the command and returns the exit code. `now` and `fileSystem` (the calls that write) are
+ * injectable for tests.
+ */
 export function runDetach({
   root,
   argv,
   now = new Date(),
   write = console.log,
   warn = console.error,
+  fileSystem = { mkdirSync, writeFileSync, renameSync },
 }) {
   const parsed = parseDetachArgs(argv);
   if (parsed.error) {
@@ -254,7 +259,6 @@ export function runDetach({
   const hadAnswers = existsSync(answersPath);
   let answersText;
   let commit = "";
-  let alreadyDetached = false;
   if (hadAnswers) {
     const original = readFileSync(answersPath, "utf8");
     let answers;
@@ -267,10 +271,19 @@ export function runDetach({
       return refuse(".copier-answers.yml is not a map of answers. Fix it before detaching.");
     }
     commit = typeof answers._commit === "string" ? answers._commit : "";
-    alreadyDetached = "_detached" in answers;
-    answersText = alreadyDetached
-      ? original
-      : `${original}${original === "" || original.endsWith("\n") ? "" : "\n"}_detached: true\n`;
+    if (answers._detached === true) {
+      answersText = original;
+    } else if ("_detached" in answers) {
+      // `_detached: false` (or any other value) is rewritten in place, so the file says true.
+      answersText = original.replace(/^_detached:.*$/m, "_detached: true");
+      if (!/^_detached: true$/m.test(answersText)) {
+        return refuse(
+          ".copier-answers.yml has a _detached entry that cannot be rewritten as a plain line. Change it to _detached: true by hand, commit, and run this again.",
+        );
+      }
+    } else {
+      answersText = `${original}${original === "" || original.endsWith("\n") ? "" : "\n"}_detached: true\n`;
+    }
   }
 
   const date = localDate(now);
@@ -316,23 +329,55 @@ export function runDetach({
     return 0;
   }
 
+  // Every text is built. Writing is all or nothing: each file goes to a temporary name beside its
+  // target, the record is created exclusively, then the temporaries are renamed into place. Any
+  // failure removes what was written and puts back what was renamed, so a failed run leaves the tree
+  // as it found it.
+  const originals = new Map([
+    ["kit-app.json", readFileSync(join(root, "kit-app.json"), "utf8")],
+    ...(hadAnswers ? [[".copier-answers.yml", readFileSync(answersPath, "utf8")]] : []),
+    ["AGENTS.md", agents],
+  ]);
+  const recordPath = join(root, record);
+  const temporaries = [];
+  const renamed = [];
+  let wroteRecord = false;
+  let madeFolder = false;
   try {
-    mkdirSync(folder, { recursive: true });
+    if (!existsSync(folder)) {
+      fileSystem.mkdirSync(folder, { recursive: true });
+      madeFolder = true;
+    }
     // Exclusive create: an existing record is never overwritten, and a second run at once refuses.
-    writeFileSync(join(root, record), recordText, { flag: "wx" });
+    fileSystem.writeFileSync(recordPath, recordText, { flag: "wx" });
+    wroteRecord = true;
+    for (const [path, text] of changes) {
+      const temporary = `${join(root, path)}.tmp-${process.pid}`;
+      fileSystem.writeFileSync(temporary, text);
+      temporaries.push(temporary);
+    }
+    for (const [at, [path]] of changes.entries()) {
+      fileSystem.renameSync(temporaries[at], join(root, path));
+      renamed.push(path);
+    }
   } catch (error) {
+    const stuck = [];
+    for (const path of renamed) {
+      try {
+        writeFileSync(join(root, path), originals.get(path));
+      } catch {
+        stuck.push(path);
+      }
+    }
+    for (const temporary of temporaries) rmSync(temporary, { force: true });
+    if (wroteRecord) rmSync(recordPath, { force: true });
+    if (madeFolder) rmSync(folder, { recursive: true, force: true });
+    if (error?.code === "EEXIST" && !wroteRecord) return refuse(`${record} already exists.`);
     return refuse(
-      error?.code === "EEXIST"
-        ? `${record} already exists.`
-        : `The record could not be written (${error?.message}).`,
+      stuck.length > 0
+        ? `The detach failed (${error?.message}) and could not put back ${stuck.join(", ")}. Restore them with git restore ${stuck.join(" ")} before anything else.`
+        : `The detach failed (${error?.message}). Nothing was changed.`,
     );
-  }
-  for (const [path, text] of changes) {
-    const target = join(root, path);
-    mkdirSync(dirname(target), { recursive: true });
-    const temporary = `${target}.tmp-${process.pid}`;
-    writeFileSync(temporary, text);
-    renameSync(temporary, target);
   }
   write(
     [

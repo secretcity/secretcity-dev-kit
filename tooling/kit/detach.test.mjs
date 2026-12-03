@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, symlinkSync } from "node:fs";
+import {
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  renameSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vite-plus/test";
 import {
@@ -49,8 +57,26 @@ describe.skipIf(!inKit)("kit:detach", () => {
     });
     return { exitCode, out: out.join("\n"), err: err.join("\n") };
   };
-  const clean = (app) => app.git("status", "--porcelain");
-  // BL-801 is an error for an app that claims baseline 2.0.0 or later, and a warning below.
+  // True only when Git sees no changed and no untracked file.
+  const clean = (app) =>
+    execFileSync("git", ["status", "--porcelain"], { cwd: app.root, encoding: "utf8" }) === "";
+  // Every file in the folder (Git's own folder aside), so "unchanged" means byte for byte.
+  const tree = (app) => {
+    const found = new Map();
+    const walk = (folder) => {
+      for (const entry of readdirSync(join(app.root, folder), { withFileTypes: true })) {
+        const path = folder === "" ? entry.name : `${folder}/${entry.name}`;
+        if (path === ".git") continue;
+        if (entry.isDirectory()) walk(path);
+        else if (entry.isSymbolicLink())
+          found.set(path, `link:${readlinkSync(join(app.root, path))}`);
+        else found.set(path, readFileSync(join(app.root, path)).toString("base64"));
+      }
+      if (folder !== "") found.set(`${folder}/`, "dir");
+    };
+    walk("");
+    return found;
+  }; // BL-801 is an error for an app that claims baseline 2.0.0 or later, and a warning below.
   const claimTwoPointZero = (app) => app.edit("service.yaml", "version: 1.2.0", "version: 2.0.0");
   const baseline = (app) => {
     // The command line the kit ships; exit 1 when any rule errors.
@@ -412,6 +438,94 @@ Review these 4 files with the person and commit them together, as one commit of 
       app.git("add", "-A");
       app.git("commit", "-q", "-m", "link");
       expectRefused(app, /decisions is a symbolic link/);
+    });
+  });
+
+  test("the clean() helper sees an untracked file and a changed file", () => {
+    const app = fresh();
+    expect(clean(app)).toBe(true);
+    app.write("decisions/0099-detach-from-kit.md", "x\n");
+    expect(clean(app)).toBe(false);
+    app.remove("decisions/0099-detach-from-kit.md");
+    expect(clean(app)).toBe(true);
+    app.edit("README.md", "#", "# ");
+    expect(clean(app)).toBe(false);
+  });
+
+  test("the record's date and kit-app.json detached.on are the same day", () => {
+    const app = fresh();
+    run(app, APPROVAL);
+    const { on, record } = JSON.parse(app.read("kit-app.json")).detached;
+    expect(on).toBe("2026-12-03");
+    expect(app.read(record)).toContain(`date: ${on}\n`);
+    expect(app.read("AGENTS.md")).toContain(`left the secretcity dev kit on ${on} `);
+  });
+
+  test("an answers file that says _detached: false says _detached: true after the detach", () => {
+    const app = fresh({
+      answers:
+        "_commit: v1.2.0\n_src_path: gh:secretcity/secretcity-dev-kit\n_detached: false\nforge: github\n",
+    });
+    expect(run(app, APPROVAL).exitCode).toBe(0);
+    expect(app.read(".copier-answers.yml")).toBe(
+      "_commit: v1.2.0\n_src_path: gh:secretcity/secretcity-dev-kit\n_detached: true\nforge: github\n",
+    );
+    const flow = fresh({ answers: "_commit: v1.2.0\n{ _detached: false }\n" });
+    expect(run(flow, APPROVAL).exitCode).toBe(1);
+  });
+
+  describe("a write that fails leaves the tree as it was, and the command refuses instead of throwing", () => {
+    // Fails the n-th call (counted over writes and renames together) with the error a full disk gives.
+    const failingAt = (target) => {
+      let calls = 0;
+      const count =
+        (real) =>
+        (...args) => {
+          calls += 1;
+          if (calls === target)
+            throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+          return real(...args);
+        };
+      return {
+        mkdirSync: count(mkdirSync),
+        writeFileSync: count(writeFileSync),
+        renameSync: count(renameSync),
+      };
+    };
+
+    // A run writes the record, three temporary files and three renames: calls 1 to 7 (the decisions
+    // folder exists in the kit's copy, so no call makes it).
+    test.each([1, 2, 3, 4, 5, 6, 7])("the %i-th call fails", (target) => {
+      const app = fresh();
+      const before = tree(app);
+      const result = run(app, APPROVAL, { fileSystem: failingAt(target) });
+      expect(result.exitCode).toBe(1);
+      expect(result.err).toMatch(/^kit:detach: refused\. The detach failed \(ENOSPC/);
+      expect(result.err).toContain("Nothing was changed.");
+      expect(result.out).toBe("");
+      expect(tree(app)).toEqual(before);
+      expect(clean(app)).toBe(true);
+    });
+
+    test("a failure creating the decisions folder removes it again", () => {
+      const app = fresh();
+      app.remove("decisions");
+      app.git("add", "-A");
+      app.git("commit", "-q", "-m", "no decisions");
+      const before = tree(app);
+      const result = run(app, APPROVAL, { fileSystem: failingAt(4) });
+      expect(result.exitCode).toBe(1);
+      expect(tree(app)).toEqual(before);
+    });
+
+    test("a real obstacle (a folder where a temporary file goes) refuses and changes nothing", () => {
+      const app = fresh();
+      mkdirSync(app.path(`AGENTS.md.tmp-${process.pid}`));
+      const before = tree(app);
+      const result = run(app, APPROVAL);
+      expect(result.exitCode).toBe(1);
+      expect(result.err).toMatch(/^kit:detach: refused\./);
+      expect(tree(app)).toEqual(before);
     });
   });
 

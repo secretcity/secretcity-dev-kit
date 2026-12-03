@@ -9,10 +9,10 @@ The kit is the reference implementation of the baseline ([`docs/baseline.md`](..
 
 ## Procedure
 
-1. Ask the person for the app slug (`id`), the display name, the tile letter and, for a standalone app, the repository (`owner/repo`). The tile is one lowercase letter, different from their other apps.
+1. Ask the person for the app slug (`id`), the display name, the tile letter and, for an app in its own repository, the repository (`owner/repo`). The tile is one lowercase letter, different from their other apps.
 2. **Monorepo** (`packages/create-app` is vendored and registered in the root `vite.config.ts`): `vp create app -- --name <slug> --tile <letter> --description "<one line>"`. It writes `apps/<slug>` and prints the follow-ups (add `--kind service` for a headless Worker; see `new-service`; `--app` only when the app id must differ from the slug, and `--title` for a display name that is not the capitalised slug). Then `vp install` and go to step 4. [`packages/create-app/README.md`](../../packages/create-app/README.md) lists the options.
-3. **Standalone**: find the latest release tag (`git ls-remote --tags --sort=-v:refname https://github.com/secretcity/secretcity-dev-kit.git | head -3`) and copy it: `copier copy --vcs-ref <tag> https://github.com/secretcity/secretcity-dev-kit.git <dir>`. In the copy: `vp install`, then `vp run kit:init -- --id <slug> --repository <owner/repo> --name "<Name>" --tile <letter>` (`--app <app-id>` only when it must differ from the slug). Later kit releases arrive with `copier update`.
-4. `vp run ready`. Expect it to pass on the untouched app before you change anything. For a standalone app, `kit:init` has written `kit-app.json` (what the app owns) and `AGENTS.app.md` (the app's own rules for agents), and `AGENTS.md` carries the stay-upgradable rule; see "Keep the app upgradable" below.
+3. **Own repository (Copier)**: find the latest release tag (`git ls-remote --tags --sort=-v:refname https://github.com/secretcity/secretcity-dev-kit.git | head -3`) and copy it: `copier copy --vcs-ref <tag> https://github.com/secretcity/secretcity-dev-kit.git <dir>`. In the copy: `vp install`, then `vp run kit:init -- --id <slug> --repository <owner/repo> --name "<Name>" --tile <letter>` (`--app <app-id>` only when it must differ from the slug). Later kit releases arrive with `copier update`.
+4. `vp run ready`. Expect it to pass on the untouched app before you change anything. For an app copied with Copier, `kit:init` has written `kit-app.json` (what the app owns) and `AGENTS.app.md` (the app's own rules for agents), and `AGENTS.md` carries the stay-upgradable rule; see "Keep the app upgradable" below.
 5. Build the feature in the files the app owns. Use `add-page` and `add-resource` for the parts. The profile page already shows who the person is in the app and keeps only app-local preferences; the app keeps no people list of its own, because roles come from the `service.yaml` `access` lists.
 6. Prepare the handover for the person (below). Every deploy is the person's action.
 7. Prepare the first deploy: `vp run infra:plan`, then give the person the plan and the steps of [`docs/first-deploy.md`](../../docs/first-deploy.md).
@@ -40,7 +40,7 @@ Put these in the pull request description or a handover note.
 ## Done when
 
 - `vp run ready` passes, which includes `baseline-check` with 0 errors and `kit:upstream-check`.
-- A standalone app has `kit-app.json` saying `"upstream": "tracked"` and the stay-upgradable block in `AGENTS.md`, and the handover says so, in plain words: the app keeps taking kit releases, and only the person can approve detaching.
+- An app copied with Copier has `kit-app.json` saying `"upstream": "tracked"` and the stay-upgradable block in `AGENTS.md`, and the handover says so, in plain words: the app keeps taking kit releases, and only the person can approve detaching.
 - The handover lists the roles and groups, the Access hostname and the Workers Builds trigger.
 - Nothing was deployed or registered by you.
 
