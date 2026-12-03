@@ -517,7 +517,7 @@
     "tooling/kit/agents-index-backstop.test.mjs": {"sha256":"b41f7d913c22c636773b59fd941c44f895f5c61c5281078e0bbcd268b6b4cc6a"},
     "tooling/kit/agents-index-lookalikes.test.mjs": {"sha256":"1eee5632e3483b3c7f17a9650c0bbd9533222319b1c471d048eae09fb3c746a5"},
     "tooling/kit/agents-index.mjs": {"sha256":"bdf29fe23949418fe4833677b95b4f90b23521b57229689030c77120065d1d13"},
-    "tooling/kit/agents-index.test.mjs": {"sha256":"ce28afe5192c40c7696ad1ec69621a86adebc07abc62a295042f9a40b1e0aef4"},
+    "tooling/kit/agents-index.test.mjs": {"sha256":"e6c0e6e51964eb426bcfac464021d48ec1b87c70a808fb52306c8c9b046e581a"},
     "tooling/kit/alchemy-stack-shape.test.mjs": {"sha256":"b0491f1f06ba9d30a21ca4e551e66d4355f1a6b628551f36dc67e2c8a1ad0a1d"},
     "tooling/kit/app-extension-point.test.mjs": {"sha256":"059ea6e78b8c64a4c01d8b24f0488bd88efadd71f340736d9f2a4661ea5d8d92"},
     "tooling/kit/app-infra-contract.test.mjs": {"sha256":"706b7768509ad71e620a05e8ea6c8b82519c89402c3c5ade4f703c196064e15a"},

@@ -380,17 +380,21 @@ describe("the docs and skills index", () => {
 });
 
 describe("docs that stay in the kit", () => {
-  test("KIT_ONLY_DOCS is the docs copier.yml leaves out of an app, and AGENTS.md does not list them", () => {
-    const excluded = [
-      ...readFileSync(join(root, "copier.yml"), "utf8").matchAll(
-        /^\s+- (docs\/[a-z0-9-]+\.md)\s*$/gm,
-      ),
-    ]
-      .map((match) => match[1])
-      .sort();
-    expect([...KIT_ONLY_DOCS].sort()).toEqual(excluded);
-    const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
-    for (const path of KIT_ONLY_DOCS) expect(agents).not.toContain(`](${path})`);
-    expect(readFileSync(join(root, "llms.txt"), "utf8")).toContain("docs/reference-site.md");
-  });
+  // copier.yml and llms.txt are the kit's: an app made from it has neither.
+  test.skipIf(!existsSync(join(root, "copier.yml")))(
+    "KIT_ONLY_DOCS is the docs copier.yml leaves out of an app, and AGENTS.md does not list them",
+    () => {
+      const excluded = [
+        ...readFileSync(join(root, "copier.yml"), "utf8").matchAll(
+          /^\s+- (docs\/[a-z0-9-]+\.md)\s*$/gm,
+        ),
+      ]
+        .map((match) => match[1])
+        .sort();
+      expect([...KIT_ONLY_DOCS].sort()).toEqual(excluded);
+      const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
+      for (const path of KIT_ONLY_DOCS) expect(agents).not.toContain(`](${path})`);
+      expect(readFileSync(join(root, "llms.txt"), "utf8")).toContain("docs/reference-site.md");
+    },
+  );
 });
