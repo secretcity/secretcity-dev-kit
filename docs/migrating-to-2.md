@@ -13,8 +13,9 @@ Start from a clean Git tree on a branch. Then, in order:
 3. `vp install`
 4. `vp run build`. It writes the route tree again.
 5. `vp run create-app:sync-template`. It brings the generated copy of the template app up to date.
-6. `vp run ready`. It includes `kit:upstream-check`, which must pass.
-7. Run the update again. With nothing to migrate it changes nothing and prints nothing from the migration.
+6. `vp run agents:generate`. It adds the migration's notes, `docs/app/migration-2-0.md`, to the list of docs in `AGENTS.md`; `ready` fails until you do.
+7. `vp run ready`. It includes `kit:upstream-check`, which must pass.
+8. Run the update again. With nothing to migrate it changes nothing and prints nothing from the migration.
 
 The migration runs once. Its second step does its work only when its first step left a marker (`docs/app/migration-2-0/pending`) and removes the marker afterwards, so a later update never rewrites an `infra/app.ts` you have edited or emptied.
 

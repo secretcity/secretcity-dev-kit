@@ -101,7 +101,7 @@
     "docs/first-deploy.md": {"sha256":"7fcff5edb380529ff053f36ebf982d0651287b5d72a080c6b0022a39540d990c"},
     "docs/how-we-work.md": {"sha256":"3d5416e3a02a4322d7741b0c96483fd64e9456983f4b8f634f4edd3427659282"},
     "docs/kumo.md": {"sha256":"a6ddfdf1af6ed795ec048ff5ac10eef01ea6f0036d456bfe0157cd9658500900"},
-    "docs/migrating-to-2.md": {"sha256":"22807a079d42929e580c5a80ceee71a0cc89879a767b7f6271f4142627f14737"},
+    "docs/migrating-to-2.md": {"sha256":"e4e2f27e5ccfde17963f57fddec00ed11b7bc4824c3e99534a2a0573085cdee6"},
     "docs/overlay.md": {"sha256":"91fdb645beb905a2d1c90f9f04b1f1baead85451fa3277d34c0ee74f1b479b0e"},
     "docs/previews.md": {"sha256":"6cb415094b71999179fdfec936b35d88160df524919d682202c904b4540bd459"},
     "docs/roadmap/2.0.md": {"sha256":"bec1f801412bcae135aee31cee68ddb5c036bea6544f3a2bfa0be61acc5b1b72"},
