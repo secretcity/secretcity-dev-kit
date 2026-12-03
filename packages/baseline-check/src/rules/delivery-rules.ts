@@ -730,13 +730,22 @@ const previewOwnsDurableObjects: StaticRule = {
     "A Preview's Durable Object classes are declared in the stack and so created for the stage; no Preview binding names the production Worker's namespace",
   check(project) {
     const config = project.workerConfig;
-    const ownName = config.data?.name;
-    const preview = recordOf(config.data?.previews);
-    if (typeof ownName !== "string" || preview === undefined) return [];
+    const production = config.data;
+    const preview = recordOf(production?.previews);
+    if (typeof production?.name !== "string" || preview === undefined) return [];
+    // The production name of every Worker in the stack: a Preview binding any of them resolves to
+    // that production script's namespace, not the kit Worker's alone.
+    const productionNames = new Set(
+      workersOf(production).flatMap((worker) =>
+        typeof worker.name === "string" ? [worker.name] : [],
+      ),
+    );
     const severity = claimsBaselineAtLeast050(project) ? "error" : "warn";
     return workersOf(preview)
       .flatMap((scope) => listOf(scope.durable_objects))
-      .filter((binding) => binding.worker === ownName)
+      .filter(
+        (binding) => typeof binding.worker === "string" && productionNames.has(binding.worker),
+      )
       .map((binding) =>
         finding(
           "BL-707",

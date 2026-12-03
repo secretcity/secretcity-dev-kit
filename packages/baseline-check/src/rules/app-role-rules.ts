@@ -126,6 +126,8 @@ const rolesFromAppRolePolicy: StaticRule = {
     "Web apps take roles from APP_ROLES (addresses, optionally groups): declared with appRolesBinding, authorizeAppRole on every request, no invitations or first-user admin",
   check(project) {
     if (project.kind !== "web") return [];
+    // A stack that could not be evaluated is BL-701's finding; this one would only follow from it.
+    if (project.workerConfig.loadError !== undefined) return [];
     const severity = claimsBaselineAtLeast(project, 6) ? "error" : "warn";
     const found = [];
     const config = project.workerConfig;

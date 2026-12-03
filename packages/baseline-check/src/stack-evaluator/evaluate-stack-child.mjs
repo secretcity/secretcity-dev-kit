@@ -15,8 +15,7 @@ if (typeof stack?.program === "undefined") {
 const result = { name: stack.name, stages: {} };
 for (const [label, stage] of Object.entries(stages)) {
   current.stage = stage;
-  recorded.resources.length = 0;
-  recorded.workers.length = 0;
+  recorded.reset();
   try {
     await Effect.runPromise(stack.program);
     result.stages[label] = {

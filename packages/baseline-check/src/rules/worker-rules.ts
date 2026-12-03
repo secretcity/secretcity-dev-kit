@@ -133,6 +133,8 @@ const accessTeamDomain: StaticRule = {
   title:
     "ACCESS_TEAM_DOMAIN is service.yaml access.teamDomain (https://<team>.cloudflareaccess.com)",
   check(project) {
+    // A stack that could not be evaluated is BL-701's finding; this one would only follow from it.
+    if (project.workerConfig.loadError !== undefined) return [];
     const found = [];
     const text = project.workerConfig.text ?? "";
     const access = recordOf(recordOf(project.serviceYaml.data)?.access);
@@ -189,6 +191,8 @@ const observabilityAndDate: StaticRule = {
   id: "BL-503",
   title: "observability.enabled is true; compatibility_date is within 12 months",
   check(project) {
+    // A stack that could not be evaluated is BL-701's finding; this one would only follow from it.
+    if (project.workerConfig.loadError !== undefined) return [];
     const found = [];
     const data = project.workerConfig.data;
     const text = project.workerConfig.text ?? "";

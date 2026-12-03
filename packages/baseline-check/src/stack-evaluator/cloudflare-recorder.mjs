@@ -1,11 +1,33 @@
 // Stands in for `@alchemy.run/cloudflare` while a stack is evaluated. Every resource constructor
 // (`D1.Database`, `R2.Bucket`, `Access.Application`, ...) records what it was asked for and gives
-// back a plain stand-in. `Website.Vite(id, props)` records the Worker's resolved props.
+// back a plain stand-in. A Worker (`Website.Vite`, `Worker`) records its resolved props.
+//
+// What is recorded is what the stack creates, not only what it yields: a resource is recorded when
+// it is constructed inside the program, when it is yielded, and when a Worker binds it (Alchemy
+// yields a yieldable binding, so a Worker or bucket that is only bound is still created). A Worker
+// reached only through another Worker's `env` is resolved too, with its own bindings. Each is
+// counted once per stage, however many times it is yielded or bound.
+//
+// The recorder fails closed: a bound value it cannot classify is an error that names it, never a
+// silent `null`.
 import * as Effect from "effect/Effect";
 import { current } from "./alchemy-recorder.mjs";
 
+/** The stage's own record: resources, Workers, and what was already counted this stage. */
+const counted = { resources: new Set(), workers: new Map() };
+
 /** What each evaluation recorded: resources and Workers, reset before every stage. */
-export const recorded = { resources: [], workers: [] };
+export const recorded = {
+  resources: [],
+  workers: [],
+  /** Empties the record and the memo; called before every stage. */
+  reset() {
+    this.resources.length = 0;
+    this.workers.length = 0;
+    counted.resources.clear();
+    counted.workers.clear();
+  },
+};
 
 /** A yieldable that runs `make` each time it is yielded (so each stage declares afresh). */
 const lazy = (make) => ({
@@ -15,6 +37,7 @@ const lazy = (make) => ({
 });
 
 const STAND_IN = Symbol.for("baseline-check.stand-in");
+const WORKER = Symbol.for("baseline-check.worker");
 
 /**
  * The physical name a resource asks for: `name`, or `title` (a KV namespace has a title, not a
@@ -24,6 +47,19 @@ function physicalName(props) {
   if (typeof props.name === "string") return props.name;
   if (typeof props.title === "string") return props.title;
   return undefined;
+}
+
+/** Records a stand-in once for the stage being evaluated. */
+function record(standIn) {
+  if (counted.resources.has(standIn)) return;
+  counted.resources.add(standIn);
+  recorded.resources.push({
+    family: standIn.family,
+    kind: standIn.kind,
+    id: standIn.id,
+    name: standIn.name,
+    stage: current.stage,
+  });
 }
 
 function declare(family, kind) {
@@ -36,10 +72,12 @@ function declare(family, kind) {
       name: physicalName(props),
       aud: "a".repeat(64),
     };
+    // Constructed inside the program: created, whether or not it is yielded or bound.
+    record(standIn);
     return {
       ...lazy(() =>
         Effect.sync(() => {
-          recorded.resources.push({ family, kind, id, name: standIn.name, stage: current.stage });
+          record(standIn);
           return standIn;
         }),
       ),
@@ -57,10 +95,48 @@ const family = (familyName) =>
     },
   );
 
-/** Replaces stand-ins (and the yieldables that produce them) by plain descriptions. */
-function describeBinding(value) {
+/** The kinds a Worker can bind that the evaluator knows how to read (see worker-config.ts). */
+const BINDABLE_KINDS = new Set([
+  "Database",
+  "Bucket",
+  "Namespace",
+  "Queue",
+  "Index",
+  "Hyperdrive",
+  "Worker",
+]);
+
+const describeValue = (value) => {
+  try {
+    return JSON.stringify(value, (_key, inner) =>
+      typeof inner === "function" ? "[function]" : inner,
+    );
+  } catch {
+    return String(value);
+  }
+};
+
+/**
+ * Replaces stand-ins (and the yieldables that produce them) by plain descriptions. An Effect so a
+ * Worker bound into another Worker's env is resolved, and recorded, here. Throws for anything it
+ * cannot classify, naming it.
+ */
+function* describeBinding(name, value) {
+  if (value === undefined || value === null) return null;
+  if (value?.[WORKER] === true) {
+    // Alchemy yields a bound Worker: it is created, with its own bindings.
+    const resolved = yield* value;
+    return { resource: "Worker", id: value.id, name: resolved.name };
+  }
   const standIn = value?.standIn ?? (value?.[STAND_IN] === true ? value : undefined);
   if (standIn !== undefined) {
+    if (!BINDABLE_KINDS.has(standIn.kind)) {
+      throw new Error(
+        `binding ${name} is ${standIn.family}.${standIn.kind} "${standIn.id}", a resource kind the checker cannot classify`,
+      );
+    }
+    // Bound, so created with the Worker, though the stack never yields it.
+    record(standIn);
     return { resource: standIn.kind, id: standIn.id, name: standIn.name };
   }
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
@@ -68,39 +144,55 @@ function describeBinding(value) {
   }
   // A binding written by hand for a resource another stack owns: { type: "d1" | "r2" | "kv" |
   // "queue" | "durable-object", name, id, worker, exportName }.
-  if (value !== null && typeof value === "object" && typeof value.type === "string") {
+  if (typeof value === "object" && !Array.isArray(value) && typeof value.type === "string") {
     return { external: true, ...value };
   }
-  return null;
+  throw new Error(
+    `binding ${name} is a value the checker cannot classify: ${describeValue(value).slice(0, 120)}`,
+  );
+}
+
+/** A Worker declaration: resolved (once per stage) when it is yielded or bound. */
+function declareWorker(id, props) {
+  const worker = {
+    [WORKER]: true,
+    id,
+    [Symbol.iterator]() {
+      return Effect.suspend(() => resolve())[Symbol.iterator]();
+    },
+  };
+  const resolve = () =>
+    Effect.gen(function* () {
+      const already = counted.workers.get(worker);
+      if (already !== undefined) return already;
+      const resolvedProps = typeof props?.[Symbol.iterator] === "function" ? yield* props : props;
+      const env = {};
+      for (const [name, value] of Object.entries(resolvedProps.env ?? {})) {
+        env[name] = yield* describeBinding(name, value);
+      }
+      const result = { name: resolvedProps.name, url: "https://evaluated.invalid" };
+      counted.workers.set(worker, result);
+      recorded.workers.push({
+        id,
+        stage: current.stage,
+        name: resolvedProps.name,
+        rootDir: resolvedProps.rootDir,
+        main: resolvedProps.main,
+        compatibilityDate: resolvedProps.compatibility?.date,
+        observability: resolvedProps.observability,
+        assets: resolvedProps.assets,
+        env,
+      });
+      return result;
+    });
+  return worker;
 }
 
 export const Website = {
-  Vite(id, props) {
-    return lazy(() =>
-      Effect.gen(function* () {
-        const resolved = typeof props?.[Symbol.iterator] === "function" ? yield* props : props;
-        const env = {};
-        for (const [name, value] of Object.entries(resolved.env ?? {})) {
-          env[name] = describeBinding(value);
-        }
-        recorded.workers.push({
-          id,
-          stage: current.stage,
-          name: resolved.name,
-          rootDir: resolved.rootDir,
-          main: resolved.main,
-          compatibilityDate: resolved.compatibility?.date,
-          observability: resolved.observability,
-          assets: resolved.assets,
-          env,
-        });
-        return { url: "https://evaluated.invalid" };
-      }),
-    );
-  },
+  Vite: declareWorker,
 };
 
-export const Worker = (id, props) => Website.Vite(id, props);
+export const Worker = declareWorker;
 export const D1 = family("D1");
 export const R2 = family("R2");
 export const KV = family("KV");
