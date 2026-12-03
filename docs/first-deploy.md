@@ -107,7 +107,7 @@ export default function appInfra(context: AppInfraContext) {
 }
 ```
 
-After you edit `infra/app.ts`, run `vp run create-app:sync-template` if `vp run ready` says the template differs. `vp run ready` passes without the value, because `baseline-check` never reads it. A real plan or deploy with the variable unset stops with a message naming it and uploads nothing, so an empty secret never reaches the Worker. For local development put it in `apps/web/.dev.vars` (ignored by git); `vp run dev` binds a placeholder when the variable is unset.
+`vp run ready` passes without the value, because `baseline-check` never reads it. A real plan or deploy with the variable unset stops with a message naming it and uploads nothing, so an empty secret never reaches the Worker. For local development put it in `apps/web/.dev.vars` (ignored by git); `vp run dev` binds a placeholder when the variable is unset.
 
 ## Protect `main`
 

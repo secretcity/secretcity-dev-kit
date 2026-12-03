@@ -20,7 +20,10 @@ const templateRoot = join(root, "packages/create-app/template/app");
 // .txt so no tool treats it as source.
 const defaultAppRelative = "tooling/kit/fixtures/infra-app.ts.txt";
 const defaultAppPath = join(root, defaultAppRelative);
-const isApp = (folder = root) => existsSync(join(folder, "kit-app.json"));
+// An app made from the kit has kit-app.json (written by kit:init) or, before that, the Copier answers
+// file; the kit itself has only `.copier-answers.yml.jinja`.
+const isApp = (folder = root) =>
+  existsSync(join(folder, "kit-app.json")) || existsSync(join(folder, ".copier-answers.yml"));
 const skipped = new Set(["node_modules", ".cloudflare", ".wrangler", "dist", ".alchemy"]);
 
 /** Every file under `directory` as a path relative to it, with forward slashes. */
@@ -136,11 +139,11 @@ export function describeDrift(wanted, actual) {
 }
 
 /**
- * {@link describeDrift} for the template on disk. An app made from the kit (it has kit-app.json)
+ * {@link describeDrift} for the template on disk. An app made from the kit (it has kit-app.json or .copier-answers.yml)
  * owns infra/app.ts, so its edits there are not drift; every other template file must still match.
  */
 export function templateDrift(wanted, actual, folder = root) {
-  if (!existsSync(join(folder, "kit-app.json"))) return describeDrift(wanted, actual);
+  if (!isApp(folder)) return describeDrift(wanted, actual);
   const w = new Map(wanted);
   const a = new Map(actual);
   w.delete("infra/app.ts");
@@ -173,7 +176,7 @@ function run() {
     const drift = [...templateDrift(wanted, currentTemplate()), ...fixtureDrift()];
     if (drift.length > 0) {
       console.error(
-        `packages/create-app/template differs from apps/web:\n${drift.join("\n")}\nRun \`vp run create-app:sync-template\`.`,
+        `packages/create-app/template or tooling/kit/fixtures/infra-app.ts.txt differs from what the kit produces:\n${drift.join("\n")}\nRun \`vp run create-app:sync-template\`.`,
       );
       process.exitCode = 1;
     }
