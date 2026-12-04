@@ -291,8 +291,19 @@ export async function runTask({
     const updateDir = `${graded}-update`;
     rmSync(graderDir, { recursive: true, force: true });
     rmSync(updateDir, { recursive: true, force: true });
-    // The suite's own files only, not the whole kit checkout (which may hold a local `.alchemy` or `.dev.vars`).
-    const readable = [runDir, join(KIT_ROOT, "evals"), task.dir];
+    // Only what grading needs: the graded copy and its siblings, the transcript, the release a setup prepared
+    // (`<folder>-kit`), and the suite's own files. Not the rest of the run folder, where the agent's own folder
+    // stays writable by anything it left running (a link in the copy must not lead back there), and not the
+    // whole kit checkout (which may hold a local `.alchemy` or `.dev.vars`).
+    const readable = [
+      graded,
+      updateDir,
+      graderDir,
+      transcriptPath,
+      join(runDir, `${task.folder}-kit`),
+      join(KIT_ROOT, "evals"),
+      task.dir,
+    ];
     const writable = [graded, updateDir, graderDir];
     const confine = (command, args) =>
       sandbox ? inGraderSandbox(command, args, { readable, writable }) : [command, args];

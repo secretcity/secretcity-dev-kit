@@ -20,6 +20,8 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  lstatSync,
+  readlinkSync,
   statSync,
   symlinkSync,
 } from "node:fs";
@@ -284,9 +286,14 @@ export function hashTree(roots) {
   const walk = (path) => {
     let stat;
     try {
-      stat = statSync(path);
+      stat = lstatSync(path);
     } catch {
       hashes[path] = "missing";
+      return;
+    }
+    // A link is recorded as its target, never followed: what it points at can change after the check.
+    if (stat.isSymbolicLink()) {
+      hashes[path] = `link:${readlinkSync(path)}`;
       return;
     }
     if (stat.isDirectory()) {

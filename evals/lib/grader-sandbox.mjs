@@ -7,7 +7,8 @@
 //     and a grader folder for temporary files and config), and /dev/null;
 //   - reads in the owner's home: none, except the run folder, the suite and the toolchain; and none in the
 //     machine's shared temporary folders, where other programs of the owner's keep files;
-//   - system services: none, except the few the toolchain needs to start (logging, user lookup, preferences).
+//   - system services: none, except the few the toolchain needs to start (logging, user lookup); no
+//     preferences (cfprefsd reads and writes them outside the sandbox) and no signals to other processes.
 //     So no program can be started through LaunchServices (`open`) or launchd, outside the sandbox, and the
 //     clipboard, the keychain and name lookups are out of reach;
 //   - network: none at all, Unix sockets included;
@@ -34,12 +35,9 @@ export const ALLOWED_SERVICES = [
   "com.apple.system.logger",
   "com.apple.logd",
   "com.apple.diagnosticd",
-  "com.apple.system.notification_center",
   "com.apple.system.opendirectoryd.libinfo",
   "com.apple.system.opendirectoryd.membership",
   "com.apple.system.DirectoryService.libinfo_v1",
-  "com.apple.cfprefsd.daemon",
-  "com.apple.cfprefsd.agent",
   "com.apple.bsd.dirhelper",
 ];
 
@@ -94,6 +92,10 @@ export function graderProfile({ readable = [], writable = [], owner = realHome()
     "(allow default)",
     "(deny network*)",
     "(deny mach-lookup)",
+    // Preferences go through cfprefsd, outside the sandbox: no reading or changing the owner's.
+    "(deny user-preference-read user-preference-write)",
+    // No signals to the owner's other processes.
+    "(deny signal (target others))",
     `(allow mach-lookup ${ALLOWED_SERVICES.map((name) => `(global-name ${quoted(name)})`).join(" ")})`,
     `(deny file-read* (subpath ${quoted(owner)}) ${SHARED_TEMPORARY.map((path) => `(subpath ${quoted(path)})`).join(" ")})`,
     // Looking a path up (stat, realpath) is not reading it.
