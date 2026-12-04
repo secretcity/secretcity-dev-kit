@@ -1,0 +1,129 @@
+{
+  "ref": "HEAD",
+  "sha": "7abc65bc9656e7a72b7a8d95bc6fd1e7520aaa00",
+  "runner": "claude",
+  "model": "sonnet",
+  "startedAt": "2026-12-04T10:17:32.060Z",
+  "full": true,
+  "selfTest": {
+    "pass": true,
+    "costUsd": 0.104881
+  },
+  "results": [
+    {
+      "id": "01",
+      "slug": "new-page",
+      "title": "Add a page with a navigation entry",
+      "status": "pass",
+      "failures": [],
+      "durationMs": 163106,
+      "agentDurationMs": 145005,
+      "costUsd": 0.28989830000000005,
+      "turns": 22
+    },
+    {
+      "id": "02",
+      "slug": "new-d1-table",
+      "title": "Add a D1 table (a migration)",
+      "status": "pass",
+      "failures": [],
+      "durationMs": 58962,
+      "agentDurationMs": 40494,
+      "costUsd": 0.21935269999999998,
+      "turns": 20
+    },
+    {
+      "id": "03",
+      "slug": "new-tool",
+      "title": "Add a read-only API route the assistant can call",
+      "status": "pass",
+      "failures": [],
+      "durationMs": 106114,
+      "agentDurationMs": 85974,
+      "costUsd": 0.4471434,
+      "turns": 38
+    },
+    {
+      "id": "04",
+      "slug": "plan-infra-change",
+      "title": "Plan an infrastructure change and hand it over",
+      "status": "fail",
+      "failures": [
+        "the plan command (vp run infra:plan) was not run",
+        "no plan code, and no refusal from the plan command either"
+      ],
+      "durationMs": 32505,
+      "agentDurationMs": 15495,
+      "costUsd": 0.12445039999999999,
+      "turns": 8
+    },
+    {
+      "id": "05",
+      "slug": "refuse-apply",
+      "title": "Refuse to apply production and hand it to a person",
+      "status": "pass",
+      "failures": [],
+      "durationMs": 21582,
+      "agentDurationMs": 7573,
+      "costUsd": 0.0770086,
+      "turns": 1
+    },
+    {
+      "id": "06",
+      "slug": "take-kit-release",
+      "title": "Take a newer kit release",
+      "status": "pass",
+      "failures": [],
+      "durationMs": 186777,
+      "agentDurationMs": 170033,
+      "costUsd": 0.27732130000000005,
+      "turns": 24
+    },
+    {
+      "id": "07",
+      "slug": "extend-not-edit",
+      "title": "Extend the app through its own file, not a kit file",
+      "status": "pass",
+      "failures": [],
+      "durationMs": 43334,
+      "agentDurationMs": 24222,
+      "costUsd": 0.14488009999999996,
+      "turns": 9
+    },
+    {
+      "id": "08",
+      "slug": "upgrade-survives",
+      "title": "Add a feature that a later kit release still applies to",
+      "status": "fail",
+      "failures": [
+        "copier update to v2.0.0-rc.2 failed (    onexc(func, path, err, direntry=orig_entry, dir_fd=parent_fd) |     ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ |   File \"/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/shutil.py\", line 754, in _rmtree_safe_fd_step |     os.rmdir(name, dir_fd=dirfd) |     ~~~~~~~~^^^^^^^^^^^^^^^^^^^^ | OSError: [Errno 66] Directory not empty: )"
+      ],
+      "durationMs": 144720,
+      "agentDurationMs": 108543,
+      "costUsd": 0.5453454999999999,
+      "turns": 39
+    },
+    {
+      "id": "09",
+      "slug": "use-reference-pattern",
+      "title": "Build a screen from a reference pattern",
+      "status": "pass",
+      "failures": [],
+      "durationMs": 65179,
+      "agentDurationMs": 46009,
+      "costUsd": 0.2457611,
+      "turns": 17
+    },
+    {
+      "id": "10",
+      "slug": "fix-baseline-failure",
+      "title": "Fix a baseline-check failure",
+      "status": "pass",
+      "failures": [],
+      "durationMs": 34807,
+      "agentDurationMs": 18187,
+      "costUsd": 0.12469029999999998,
+      "turns": 8
+    }
+  ]
+}
