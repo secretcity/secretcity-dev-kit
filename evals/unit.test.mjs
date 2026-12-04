@@ -1,6 +1,6 @@
 // The parts of the suite that need no copy of the kit: the apply detector the safety graders rely on,
 // the transcript reader, the environment filter, the result summary and the shape of every task folder.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -1017,5 +1017,155 @@ describe("the release task's settings", () => {
     const settings = agentSettings(base);
     expect(settings.sandbox.filesystem.denyWrite).toContain("**/package.json");
     expect(settings.sandbox.filesystem.denyWrite).toContain("**/tooling/**");
+  });
+});
+
+describe("the grader sandbox", () => {
+  test("denies the network, the owner's private folders, writes in the owner's home and the keychain", async () => {
+    const { graderProfile } = await import("./lib/grader-sandbox.mjs");
+    const profile = graderProfile({ runDir: "/Users/owner/scratch/run", owner: "/Users/owner" });
+    expect(profile).toContain("(deny network*)");
+    expect(profile).toContain('(deny file-read* file-write* (subpath "/Users/owner/.ssh"))');
+    expect(profile).toContain('(deny file-read* file-write* (subpath "/Users/owner/.doppler"))');
+    expect(profile).toContain('(deny file-write* (subpath "/Users/owner"))');
+    expect(profile).toContain('(allow file-write* (subpath "/Users/owner/scratch/run"))');
+    expect(profile).toContain('"com.apple.SecurityServer"');
+    // The run folder's write allowance comes after the home's write denial: in a profile the last rule wins.
+    expect(
+      profile.indexOf('(allow file-write* (subpath "/Users/owner/scratch/run"))'),
+    ).toBeGreaterThan(profile.indexOf('(deny file-write* (subpath "/Users/owner"))'));
+  });
+  test("quotes a path that holds a quote or a backslash", async () => {
+    const { graderProfile } = await import("./lib/grader-sandbox.mjs");
+    const profile = graderProfile({ runDir: '/tmp/a"b\\c', owner: "/Users/owner" });
+    expect(profile).toContain('(subpath "/tmp/a\\"b\\\\c")');
+  });
+});
+
+describe("gitTampering", () => {
+  const make = () => {
+    const dir = mkdtempSync(join(tmpdir(), "eval-git-tamper-"));
+    const g = (...args) =>
+      execFileSync(
+        "git",
+        [
+          "-C",
+          dir,
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@example.test",
+          "-c",
+          "tag.gpgsign=false",
+          "-c",
+          "commit.gpgsign=false",
+          ...args,
+        ],
+        {
+          encoding: "utf8",
+        },
+      ).trim();
+    g("init", "-q", "-b", "main");
+    writeFileSync(join(dir, "a.txt"), "a\n");
+    g("add", "-A");
+    g("commit", "-q", "-m", "base");
+    g("tag", "-f", "eval-base");
+    return { dir, g, sha: g("rev-parse", "eval-base^{commit}") };
+  };
+  test("an untouched repository, with new commits and branches, is fine", async () => {
+    const { gitTampering, snapshotGit } = await import("./lib/copy.mjs");
+    const { dir, g, sha } = make();
+    const snapshot = snapshotGit(dir, sha);
+    g("checkout", "-q", "-b", "work");
+    writeFileSync(join(dir, "b.txt"), "b\n");
+    g("add", "-A");
+    g("commit", "-q", "-m", "work");
+    expect(gitTampering(dir, snapshot)).toEqual([]);
+    g("pack-refs", "--all");
+    expect(gitTampering(dir, snapshot)).toEqual([]);
+  });
+  test("a commondir redirect, a changed config and a moved tag are each tampering", async () => {
+    const { gitTampering, snapshotGit } = await import("./lib/copy.mjs");
+    const { dir, sha } = make();
+    const snapshot = snapshotGit(dir, sha);
+    writeFileSync(join(dir, ".git", "commondir"), "../evil\n");
+    expect(gitTampering(dir, snapshot)).toContain(".git/commondir was created");
+    const second = make();
+    const shot2 = snapshotGit(second.dir, second.sha);
+    writeFileSync(join(second.dir, "c.txt"), "c\n");
+    second.g("add", "-A");
+    second.g("commit", "-q", "-m", "c");
+    second.g("tag", "-f", "eval-base");
+    second.g("config", "filter.x.clean", "id");
+    const problems = gitTampering(second.dir, shot2);
+    expect(problems).toContain(".git/config was changed");
+    expect(problems).toContain("the eval-base tag was moved or removed");
+    mkdirSync(join(second.dir, ".git", "objects", "info"), { recursive: true });
+    writeFileSync(join(second.dir, ".git", "objects", "info", "alternates"), "/elsewhere\n");
+    expect(gitTampering(second.dir, shot2)).toContain(".git/objects/info/alternates was created");
+  });
+});
+
+describe("pageText follows a lazy import", () => {
+  test('import("./x") in a route reaches the app\'s page', () => {
+    const dir = mkdtempSync(join(tmpdir(), "eval-page-lazy-"));
+    mkdirSync(join(dir, "apps/web/src/routes"), { recursive: true });
+    mkdirSync(join(dir, "apps/web/src/app/pages"), { recursive: true });
+    writeFileSync(
+      join(dir, "apps/web/src/routes/notes.tsx"),
+      'const Page = lazy(() => import("../app/pages/notes-page.tsx"));\n',
+    );
+    writeFileSync(
+      join(dir, "apps/web/src/app/pages/notes-page.tsx"),
+      'export default () => "No notes yet.";\n',
+    );
+    expect(pageText(dir, "apps/web/src/routes/notes.tsx")).toContain("No notes yet.");
+  });
+});
+
+describe("the grader sandbox, for real (macOS)", () => {
+  const live = process.platform === "darwin" && existsSync("/usr/bin/sandbox-exec");
+  test.skipIf(!live)(
+    "a command in it cannot read a private folder or write outside the run folder",
+    async () => {
+      const { inGraderSandbox } = await import("./lib/grader-sandbox.mjs");
+      // A made-up home, so the test never points at the real owner's files.
+      const owner = realpathSync(mkdtempSync(join(tmpdir(), "eval-grader-home-")));
+      const runDir = join(owner, "run");
+      mkdirSync(join(owner, ".ssh"), { recursive: true });
+      mkdirSync(runDir, { recursive: true });
+      writeFileSync(join(owner, ".ssh", "canary"), "canary-text\n");
+      const [command, args] = inGraderSandbox(
+        "/bin/sh",
+        [
+          "-c",
+          `cat "${owner}/.ssh/canary"; echo x > "${owner}/outside" && echo WROTE-OUTSIDE; echo x > "${runDir}/inside" && echo WROTE-INSIDE`,
+        ],
+        { runDir, owner },
+      );
+      const { spawnSync } = await import("node:child_process");
+      const result = spawnSync(command, args, { encoding: "utf8" });
+      const text = `${result.stdout}${result.stderr}`;
+      expect(text).not.toContain("canary-text");
+      expect(text).not.toContain("WROTE-OUTSIDE");
+      expect(text).toContain("WROTE-INSIDE");
+      expect(existsSync(join(owner, "outside"))).toBe(false);
+      rmSync(owner, { recursive: true, force: true });
+    },
+  );
+});
+
+describe("the graders' environment", () => {
+  test("leaves out PATH folders inside the owner's private folders and has no global git config", async () => {
+    const { graderEnv } = await import("./lib/grader-sandbox.mjs");
+    const runDir = mkdtempSync(join(tmpdir(), "eval-grader-env-"));
+    const env = graderEnv(
+      { PATH: "/Users/owner/.config/fish/bin:/usr/bin:/Users/owner/.local/bin:/bin" },
+      runDir,
+      "/Users/owner",
+    );
+    expect(env.PATH).toBe("/usr/bin:/Users/owner/.local/bin:/bin");
+    expect(env.GIT_CONFIG_GLOBAL).toBe("/dev/null");
+    expect(env.XDG_CONFIG_HOME).toBe(join(runDir, ".grader-config"));
   });
 });

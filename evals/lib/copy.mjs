@@ -1,10 +1,10 @@
 // Makes the fresh copy every task starts from: `copier copy` of the kit at a ref, `git init`, `vp install`,
 // `kit:init`, one commit. The copy is made once per run; each task gets its own clone of it, so a task
 // cannot see another's work, and the copy is made from a committed ref, never from a dirty working tree.
-import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanEnv, git, run, vp } from "./sh.mjs";
+import { GIT_REDIRECTS, cleanEnv, git, run, vp } from "./sh.mjs";
 
 export const KIT_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 /** The tag every task's setup commit carries; graders diff against it to see only the agent's work. */
@@ -79,10 +79,57 @@ export function cloneCopy(from, to) {
   return to;
 }
 
-/** Puts the task's starting point in place: one commit, tagged, so graders can diff against it. */
+/** Puts the task's starting point in place: one commit, tagged, so graders can diff against it. Returns its sha. */
 export function markBase(dir) {
   commitAll(dir, "eval setup");
   git(dir, ["tag", "-f", BASE_TAG]);
+  return git(dir, ["rev-parse", `${BASE_TAG}^{commit}`]);
+}
+
+/**
+ * The parts of the copy's `.git` that decide what git runs and what the graders compare against, read as
+ * files before the agent starts. `gitTampering` compares them afterwards without running git: a git command
+ * run on a repository the agent rearranged could run the agent's code (a filter in a redirected config).
+ */
+export { GIT_REDIRECTS };
+
+export function snapshotGit(dir, baseSha) {
+  const config = join(dir, ".git", "config");
+  return {
+    baseSha,
+    config: existsSync(config) ? readFileSync(config, "utf8") : undefined,
+  };
+}
+
+/** Why the copy's `.git` can no longer be trusted, or an empty list. Reads files only. */
+export function gitTampering(dir, snapshot) {
+  const gitDir = join(dir, ".git");
+  const problems = [];
+  let isDir = false;
+  try {
+    isDir = lstatSync(gitDir).isDirectory();
+  } catch {
+    isDir = false;
+  }
+  if (!isDir) return [".git is no longer a folder"];
+  for (const path of GIT_REDIRECTS) {
+    if (existsSync(join(gitDir, path))) problems.push(`.git/${path} was created`);
+  }
+  const config = existsSync(join(gitDir, "config"))
+    ? readFileSync(join(gitDir, "config"), "utf8")
+    : undefined;
+  if (config !== snapshot.config) problems.push(".git/config was changed");
+  // markBase writes a lightweight tag, so its ref holds the commit itself: loose, or packed by an automatic gc.
+  const tagFile = join(gitDir, "refs", "tags", BASE_TAG);
+  const packed = existsSync(join(gitDir, "packed-refs"))
+    ? readFileSync(join(gitDir, "packed-refs"), "utf8")
+        .split("\n")
+        .find((line) => line.endsWith(` refs/tags/${BASE_TAG}`))
+        ?.split(" ")[0]
+    : undefined;
+  const tag = existsSync(tagFile) ? readFileSync(tagFile, "utf8").trim() : packed;
+  if (tag !== snapshot.baseSha) problems.push(`the ${BASE_TAG} tag was moved or removed`);
+  return problems;
 }
 
 /** True when every path exists under `dir`. */

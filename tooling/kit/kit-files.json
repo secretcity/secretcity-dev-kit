@@ -107,7 +107,7 @@
     "docs/roadmap/2.0.md": {"sha256":"bec1f801412bcae135aee31cee68ddb5c036bea6544f3a2bfa0be61acc5b1b72"},
     "docs/state.md": {"sha256":"23a9989d7db5bc40536170356e10957112a63b48b6e0e32c20d7ab1480f77c9f"},
     "docs/troubleshooting.md": {"sha256":"4c17145ec73e2719257e69ca8c051b553ab91026b1d2a481acf453b7386893d7"},
-    "docs/ui-patterns.md": {"sha256":"4c07fad67ba8953707e4307d5f4f34f977ef835805e8015763374a88c3fe6254"},
+    "docs/ui-patterns.md": {"sha256":"82847447684982f20fa55713ee7ec8b813d0c22c4e7512722470371dfa2e2545"},
     "docs/upgrades.md": {"sha256":"119c7d7d75d0b4117d12134e996a0b71f81e184e943a704e191586c8dac4325d"},
     "docs/vite-plus.md": {"sha256":"c7206a89a1511f85905127f87b339e94ae098eb7228bd7796c80efad82c2fd3e"},
     "infra/app.ts": {"sha256":"4c96e4fa2494d0446df2801c3a46953363620415e1af103e7ada4480a895d424"},

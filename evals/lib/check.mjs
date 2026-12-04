@@ -99,7 +99,7 @@ export function pageText(dir, routePath, depth = 2) {
     texts.push(code);
     if (level >= depth) return;
     const folder = path.split("/").slice(0, -1);
-    for (const match of code.matchAll(/(?:from|import)\s*["'](\.{1,2}\/[^"']+)["']/g)) {
+    for (const match of code.matchAll(/(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)) {
       const parts = [...folder];
       for (const part of match[1].split("/")) {
         if (part === "..") parts.pop();

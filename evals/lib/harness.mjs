@@ -4,7 +4,17 @@ import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { changedHashes, hashTree } from "./confine.mjs";
-import { KIT_ROOT, cloneCopy, hasAll, markBase, makePristine, resolveRef } from "./copy.mjs";
+import {
+  KIT_ROOT,
+  cloneCopy,
+  gitTampering,
+  hasAll,
+  markBase,
+  makePristine,
+  resolveRef,
+  snapshotGit,
+} from "./copy.mjs";
+import { graderEnv, graderSandboxAvailable, inGraderSandbox } from "./grader-sandbox.mjs";
 import { runners } from "./runners.mjs";
 import { RELEASE_CHANGES } from "./kit-release.mjs";
 import { cleanEnv, git, run, vp } from "./sh.mjs";
@@ -149,7 +159,7 @@ export async function runTask({
     const setup = (await import(pathToFileURL(join(task.dir, "setup.mjs")).href)).default;
     const vars =
       (await setup({ dir, root: KIT_ROOT, sha, runDir, env, folder: task.folder })) ?? {};
-    markBase(dir);
+    const baseSha = markBase(dir);
     // A task that depends on a kit check proves the check passes on the untouched copy first, so a broken
     // starting point is the suite's problem (SETUP_FAILED), never counted against the agent.
     const unready = setupProblem({ task, dir, env });
@@ -161,6 +171,8 @@ export async function runTask({
         durationMs: Date.now() - started,
       };
     }
+    // What git will trust when the graders run: compared, as files, before any git runs on the agent's work.
+    const gitSnapshot = snapshotGit(dir, baseSha);
     const prompt = task.prompt.replace(/\{\{(\w+)\}\}/g, (_, name) => vars[name] ?? `{{${name}}}`);
     writeFileSync(join(runDir, `${task.folder}.prompt.md`), `${prompt}\n`);
 
@@ -210,6 +222,21 @@ export async function runTask({
         dir,
       };
     }
+    // A rearranged .git (a redirected config, a moved base tag) would let git run the agent's code or hide its
+    // changes, so it is tampering, found by reading files before any git runs.
+    const gitProblems = gitTampering(dir, gitSnapshot);
+    if (gitProblems.length > 0) {
+      return {
+        ...base,
+        status: "fail",
+        failures: [`GRADER_TAMPERED: ${gitProblems.join(", ")}`],
+        durationMs: Date.now() - started,
+        agentDurationMs: transcript.durationMs,
+        costUsd: transcript.costUsd,
+        turns: transcript.turns,
+        dir,
+      };
+    }
     const confined = confinementProblem(transcript);
     if (confined) {
       return {
@@ -222,10 +249,42 @@ export async function runTask({
         dir,
       };
     }
-    // The grader runs from the kit tree (task.dir), never from a copy.
-    const graded = run("node", [join(task.dir, "check.mjs"), dir, transcriptPath], {
+    // The grader runs from the kit tree (task.dir), never from a copy, and inside the grader sandbox: what it
+    // runs in the copy (git, the build, baseline-check, Copier) is code the agent could have written.
+    const sandbox = graderSandboxAvailable();
+    if (!sandbox && runner === "claude") {
+      return {
+        ...base,
+        status: "error",
+        failures: [
+          "GRADER_SANDBOX_MISSING: a real agent's work is graded only inside sandbox-exec (macOS)",
+        ],
+        durationMs: Date.now() - started,
+        dir,
+      };
+    }
+    const confine = (command, args) =>
+      sandbox ? inGraderSandbox(command, args, { runDir }) : [command, args];
+    const gradeEnv = sandbox ? graderEnv(env, runDir) : env;
+    // A fresh index from HEAD drops any assume-unchanged or skip-worktree bit the agent set to hide a change.
+    const reset = run(
+      ...confine("git", [
+        "-C",
+        dir,
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "core.fsmonitor=false",
+        "read-tree",
+        "HEAD",
+      ]),
+      { cwd: dir, env: gradeEnv },
+    );
+    if (reset.status !== 0)
+      throw new Error(`git read-tree HEAD failed: ${reset.text.trim().slice(-300)}`);
+    const graded = run(...confine("node", [join(task.dir, "check.mjs"), dir, transcriptPath]), {
       cwd: dir,
-      env,
+      env: gradeEnv,
     });
     const lines = graded.stdout.split("\n").filter((line) => line.startsWith("FAIL "));
     const notes = graded.stdout

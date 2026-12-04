@@ -77,6 +77,11 @@ export const DENIED_EDITS = [
   "Edit(**/.git/config)",
   "Edit(**/.git/info/**)",
   "Edit(**/.git/refs/tags/**)",
+  // What would point git at another config, other refs or other objects (see GIT_REDIRECTS in copy.mjs).
+  "Edit(**/.git/commondir)",
+  "Edit(**/.git/config.worktree)",
+  "Edit(**/.git/worktrees/**)",
+  "Edit(**/.git/objects/info/**)",
 ];
 
 /** What the sandbox keeps the agent's commands from writing: the same paths as DENIED_EDITS. */

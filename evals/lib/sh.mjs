@@ -1,5 +1,7 @@
 // Small process helpers shared by the runner, the setups, the solutions and the graders.
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 
 /** Variables an eval never passes on: credentials, and anything that points at a real account. */
 const BLOCKED = [
@@ -50,8 +52,40 @@ export function run(command, args, { cwd, env = cleanEnv(), input, timeoutMs = 6
   };
 }
 
-/** `git -C <dir> ...args`, returning the trimmed standard output; throws when git fails. */
+/**
+ * Files in `.git` that point git at another config, other refs or other objects. A repository that has one
+ * could make git run code from a config the agent wrote (a filter), so the harness's git refuses it.
+ */
+export const GIT_REDIRECTS = [
+  "commondir",
+  "config.worktree",
+  "worktrees",
+  "objects/info/alternates",
+  "objects/info/http-alternates",
+];
+
+/**
+ * `git -C <dir> ...args`, returning the trimmed standard output; throws when git fails. Refuses a repository
+ * whose `.git` is redirected (GIT_REDIRECTS). `add` starts from a fresh index built from HEAD, so an
+ * assume-unchanged or skip-worktree bit left in the copy cannot hide a change.
+ */
 export function git(dir, args, options = {}) {
+  const redirected = GIT_REDIRECTS.filter((path) => existsSync(join(dir, ".git", path)));
+  if (redirected.length > 0) {
+    throw new Error(
+      `refusing to run git in ${dir}: .git/${redirected.join(", .git/")} redirects it`,
+    );
+  }
+  if (args[0] === "add") {
+    // A repository with no commit yet has no HEAD: its fresh index is the empty one.
+    const hasHead =
+      run("git", ["-C", dir, "rev-parse", "--verify", "-q", "HEAD^{commit}"], options).status === 0;
+    gitRaw(dir, hasHead ? ["read-tree", "HEAD"] : ["read-tree", "--empty"], options);
+  }
+  return gitRaw(dir, args, options);
+}
+
+function gitRaw(dir, args, options) {
   const result = run(
     "git",
     [
