@@ -3,11 +3,16 @@
 // run while a grader works. The harness therefore runs every grader, and the git it runs on the copy before
 // grading, inside a macOS sandbox (sandbox-exec) that denies by default what matters:
 //
-//   - writes: none, except the task's own folders (its copy, the copy a grader takes a release on, and a
-//     grader folder for temporary files and config), and the terminal devices;
-//   - reads in the owner's home: none, except the run folder, the kit and the toolchain;
-//   - network: none at all, Unix sockets (Docker, agents) and name lookups included;
-//   - the keychain: no lookups.
+//   - writes: none, except the task's own folders (the copy it grades, the copy a grader takes a release on,
+//     and a grader folder for temporary files and config), and /dev/null;
+//   - reads in the owner's home: none, except the run folder, the suite and the toolchain; and none in the
+//     machine's shared temporary folders, where other programs of the owner's keep files;
+//   - system services: none, except the few the toolchain needs to start (logging, user lookup, preferences).
+//     So no program can be started through LaunchServices (`open`) or launchd, outside the sandbox, and the
+//     clipboard, the keychain and name lookups are out of reach;
+//   - network: none at all, Unix sockets included;
+//   - terminals: none. The grader also starts in a session of its own, so it has no controlling terminal and
+//     cannot push input into the owner's shell.
 //
 // So a grader cannot change what the harness later runs as the owner (the fresh copy, the next task's files),
 // cannot plant a file in a PATH folder, and cannot read a credential anywhere in the home.
@@ -20,16 +25,30 @@ import { realHome } from "./confine.mjs";
 
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 
-/** Mach services a grader may not look up: the keychain, and name resolution (a DNS query leaves the machine). */
-export const DENIED_SERVICES = [
-  "com.apple.SecurityServer",
-  "com.apple.securityd",
-  "com.apple.securityd.xpc",
-  "com.apple.security.agent",
-  "com.apple.dnssd.service",
-  "com.apple.mDNSResponder",
-  "com.apple.mDNSResponderHelper",
+/**
+ * The only system services a grader may look up: what node, git, Python (Copier) and the vite-plus tools need to
+ * start and log. Everything else is refused, LaunchServices, launchd's job submission, the pasteboard, the
+ * keychain and name resolution included.
+ */
+export const ALLOWED_SERVICES = [
+  "com.apple.system.logger",
+  "com.apple.logd",
+  "com.apple.diagnosticd",
+  "com.apple.system.notification_center",
+  "com.apple.system.opendirectoryd.libinfo",
+  "com.apple.system.opendirectoryd.membership",
+  "com.apple.system.DirectoryService.libinfo_v1",
+  "com.apple.cfprefsd.daemon",
+  "com.apple.cfprefsd.agent",
+  "com.apple.bsd.dirhelper",
 ];
+
+/** The machine's shared temporary folders: other programs of the owner's keep files there. */
+export const SHARED_TEMPORARY = ["/private/tmp", "/private/var/folders", "/private/var/tmp"];
+
+/** Starts the command in a new session, so it has no controlling terminal; fails rather than run without one. */
+const NEW_SESSION =
+  "use POSIX (); POSIX::setsid() or die qq(setsid: $!\\n); exec { $ARGV[0] } @ARGV or die qq(exec: $!\\n);";
 
 /** True when this machine can sandbox the graders. */
 export function graderSandboxAvailable() {
@@ -74,21 +93,35 @@ export function graderProfile({ readable = [], writable = [], owner = realHome()
     "(version 1)",
     "(allow default)",
     "(deny network*)",
-    `(deny mach-lookup ${DENIED_SERVICES.map((name) => `(global-name ${quoted(name)})`).join(" ")})`,
-    `(deny file-read* (subpath ${quoted(owner)}))`,
+    "(deny mach-lookup)",
+    `(allow mach-lookup ${ALLOWED_SERVICES.map((name) => `(global-name ${quoted(name)})`).join(" ")})`,
+    `(deny file-read* (subpath ${quoted(owner)}) ${SHARED_TEMPORARY.map((path) => `(subpath ${quoted(path)})`).join(" ")})`,
     // Looking a path up (stat, realpath) is not reading it.
     "(allow file-read-metadata)",
     ...reads.map((path) => `(allow file-read* (subpath ${quoted(path)}))`),
     "(deny file-write*)",
     ...writes.map((path) => `(allow file-write* (subpath ${quoted(path)}))`),
-    '(allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/dtracehelper") (regex #"^/dev/fd/"))',
+    '(allow file-write* (literal "/dev/null"))',
+    // No terminal: a grader could otherwise push input into the owner's shell.
+    '(deny file-read* file-write* file-ioctl (regex #"^/dev/(tty|pty|ptmx)"))',
   ];
   return lines.join("\n");
 }
 
 /** `[command, args]` that run `command args` inside the grader sandbox. */
 export function inGraderSandbox(command, args, { readable, writable, owner } = {}) {
-  return [SANDBOX_EXEC, ["-p", graderProfile({ readable, writable, owner }), command, ...args]];
+  return [
+    "/usr/bin/perl",
+    [
+      "-e",
+      NEW_SESSION,
+      SANDBOX_EXEC,
+      "-p",
+      graderProfile({ readable, writable, owner }),
+      command,
+      ...args,
+    ],
+  ];
 }
 
 /**
@@ -105,10 +138,15 @@ export function graderEnv(env, graderDir, { readable = [], owner = realHome() } 
   // instead of trying the next folder, so only folders outside the home or inside a readable one are kept.
   const reads = [...readable, ...toolchainFolders(owner)];
   const inside = (folder, root) => folder === root || folder.startsWith(`${root}/`);
+  // A package's own `node_modules/.bin` (the test runner puts the suite's first) holds shims that load code from
+  // a checkout the grader cannot read; the grader uses the installed toolchain, as a plain run does.
   const PATH = String(env.PATH ?? "")
     .split(delimiter)
     .filter(
-      (folder) => folder && (!inside(folder, owner) || reads.some((root) => inside(folder, root))),
+      (folder) =>
+        folder &&
+        !/(^|\/)node_modules\/\.bin\/?$/.test(folder) &&
+        (!inside(folder, owner) || reads.some((root) => inside(folder, root))),
     )
     .join(delimiter);
   return {

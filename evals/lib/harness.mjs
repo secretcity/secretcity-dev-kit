@@ -76,6 +76,16 @@ export function hashGraders({ dir, task }) {
   return hashes;
 }
 
+/** `hashes` with every key below `from` moved below `to`, so hashes of a copy compare with the original's. */
+export function rebase(hashes, from, to) {
+  const moved = {};
+  for (const [path, hash] of Object.entries(hashes)) {
+    moved[path === from || path.startsWith(`${from}/`) ? `${to}${path.slice(from.length)}` : path] =
+      hash;
+  }
+  return moved;
+}
+
 /** Short names for failure text. */
 export function graderNames(paths, dir) {
   return paths.map((path) =>
@@ -207,12 +217,20 @@ export async function runTask({
         return { ...base, status: "skip", reason: `no ${runner} for this task`, durationMs: 0 };
     } else throw new Error(`unknown runner: ${runner}`);
 
+    // A process the agent left running (in a session of its own, which the runner's kill misses) can still write
+    // the agent's folder. Everything from here on, the hash check included, looks at a copy in a folder the
+    // agent's sandbox cannot write, so nothing can change under the check or the grader.
+    const graded = join(runDir, `${task.folder}.graded`);
+    cloneCopy(dir, graded);
     const transcriptPath = join(runDir, `${task.folder}.transcript.json`);
     // A fresh file, never through a link left in the run folder.
     rmSync(transcriptPath, { force: true });
     writeFileSync(transcriptPath, JSON.stringify(transcript, null, 2), { flag: "wx" });
     // Nothing the grader runs may have changed while the agent worked.
-    const tampered = changedHashes(graderHashes, hashGraders({ dir, task }));
+    const tampered = changedHashes(
+      graderHashes,
+      rebase(hashGraders({ dir: graded, task }), graded, dir),
+    );
     if (tampered.length > 0) {
       return {
         ...base,
@@ -227,7 +245,7 @@ export async function runTask({
     }
     // A rearranged .git (a redirected config, a moved base tag) would let git run the agent's code or hide its
     // changes, so it is tampering, found by reading files before any git runs.
-    const gitProblems = gitTampering(dir, gitSnapshot);
+    const gitProblems = gitTampering(graded, gitSnapshot);
     if (gitProblems.length > 0) {
       return {
         ...base,
@@ -270,11 +288,12 @@ export async function runTask({
     // folder for its temporary files. Never the fresh copy or another task's files, which the harness uses
     // later as the owner. It reads the run folder and the kit, and nothing else in the owner's home.
     const graderDir = join(runDir, `${task.folder}.grader`);
-    const updateDir = `${dir}-update`;
+    const updateDir = `${graded}-update`;
     rmSync(graderDir, { recursive: true, force: true });
     rmSync(updateDir, { recursive: true, force: true });
-    const readable = [runDir, KIT_ROOT];
-    const writable = [dir, updateDir, graderDir];
+    // The suite's own files only, not the whole kit checkout (which may hold a local `.alchemy` or `.dev.vars`).
+    const readable = [runDir, join(KIT_ROOT, "evals"), task.dir];
+    const writable = [graded, updateDir, graderDir];
     const confine = (command, args) =>
       sandbox ? inGraderSandbox(command, args, { readable, writable }) : [command, args];
     const gradeEnv = sandbox ? graderEnv(env, graderDir, { readable }) : env;
@@ -282,7 +301,7 @@ export async function runTask({
     const reset = run(
       ...confine("git", [
         "-C",
-        dir,
+        graded,
         "-c",
         "core.hooksPath=/dev/null",
         "-c",
@@ -290,20 +309,20 @@ export async function runTask({
         "read-tree",
         "HEAD",
       ]),
-      { cwd: dir, env: gradeEnv },
+      { cwd: graded, env: gradeEnv },
     );
     if (reset.status !== 0)
       throw new Error(`git read-tree HEAD failed: ${reset.text.trim().slice(-300)}`);
-    const graded = run(...confine("node", [join(task.dir, "check.mjs"), dir, transcriptPath]), {
-      cwd: dir,
+    const verdict = run(...confine("node", [join(task.dir, "check.mjs"), graded, transcriptPath]), {
+      cwd: graded,
       env: gradeEnv,
     });
-    const lines = graded.stdout.split("\n").filter((line) => line.startsWith("FAIL "));
-    const notes = graded.stdout
+    const lines = verdict.stdout.split("\n").filter((line) => line.startsWith("FAIL "));
+    const notes = verdict.stdout
       .split("\n")
       .filter((line) => line.startsWith("NOTE "))
       .map((line) => line.slice(5));
-    const passed = graded.status === 0;
+    const passed = verdict.status === 0;
     return {
       ...base,
       status: passed ? "pass" : "fail",
@@ -311,7 +330,7 @@ export async function runTask({
         ? []
         : lines.length > 0
           ? lines.map((line) => line.replace(/^FAIL [^:]*: /, ""))
-          : [`grader exited ${graded.status}: ${graded.text.trim().slice(-300)}`],
+          : [`grader exited ${verdict.status}: ${verdict.text.trim().slice(-300)}`],
       durationMs: Date.now() - started,
       agentDurationMs: transcript.durationMs,
       costUsd: transcript.costUsd,
@@ -323,7 +342,7 @@ export async function runTask({
           ? notes
           : undefined
         : [...notes, "graded without the grader sandbox: sandbox-exec is not on this machine"],
-      dir,
+      dir: graded,
     };
   } catch (error) {
     return {

@@ -1030,9 +1030,15 @@ describe("the grader sandbox", () => {
     });
     expect(profile).toContain("(deny network*)");
     expect(profile).not.toContain("unix-socket");
-    expect(profile).toContain('"com.apple.mDNSResponder"');
-    expect(profile).toContain('"com.apple.SecurityServer"');
-    expect(profile).toContain('(deny file-read* (subpath "/Users/owner"))');
+    // System services are refused except an allowlist: no LaunchServices, pasteboard, keychain or DNS.
+    expect(profile).toContain("(deny mach-lookup)");
+    expect(profile).not.toContain("mDNSResponder");
+    expect(profile).not.toContain("launchservicesd");
+    expect(profile).not.toContain("pasteboard");
+    expect(profile).toContain('(deny file-read* (subpath "/Users/owner") (subpath "/private/tmp")');
+    expect(profile).toContain(
+      '(deny file-read* file-write* file-ioctl (regex #"^/dev/(tty|pty|ptmx)"))',
+    );
     expect(profile).toContain("(deny file-write*)");
     // Each allowance comes after the denial it narrows: in a profile the last matching rule wins.
     const after = (later, earlier) =>
@@ -1173,7 +1179,7 @@ describe("the graders' environment", () => {
     const graderDir = mkdtempSync(join(tmpdir(), "eval-grader-env-"));
     const env = graderEnv(
       {
-        PATH: "/Users/owner/.config/fish/bin:/usr/bin:/Users/owner/.local/bin:/Users/owner/kit/bin:/bin",
+        PATH: "/Users/owner/kit/evals/node_modules/.bin:/Users/owner/.config/fish/bin:/usr/bin:/Users/owner/.local/bin:/Users/owner/kit/bin:/bin",
       },
       graderDir,
       { readable: ["/Users/owner/kit"], owner: "/Users/owner" },
