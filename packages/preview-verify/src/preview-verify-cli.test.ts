@@ -16,12 +16,18 @@ afterEach(() => {
 
 test("readAppIdentity finds app and kind in the nearest service.yaml above the app folder", () => {
   folder = mkdtempSync(join(tmpdir(), "preview-verify-cli-"));
-  writeFileSync(join(folder, "service.yaml"), "app: chores\nkind: service\n");
+  writeFileSync(
+    join(folder, "service.yaml"),
+    "app: chores\nkind: service\nbrand: { name: Chores, tile: c, theme: acme }\n",
+  );
   mkdirSync(join(folder, "apps", "ingest"), { recursive: true });
   expect(readAppIdentity(join(folder, "apps", "ingest"))).toEqual({
     app: "chores",
     kind: "service",
+    theme: "acme",
   });
+  writeFileSync(join(folder, "service.yaml"), "app: chores\nkind: web\n");
+  expect(readAppIdentity(join(folder, "apps", "ingest")).theme).toBe("secretcity");
 });
 
 test("usage errors exit 2 and print the usage", async () => {

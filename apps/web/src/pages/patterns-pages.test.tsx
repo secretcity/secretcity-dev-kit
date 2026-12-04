@@ -1,21 +1,22 @@
 import { expect, test } from "vite-plus/test";
 import { SERVICES, daysEnding28Nov, stateHistory, uptimeOf, wave } from "../lib/pattern-samples.ts";
 import { validateServiceForm } from "./components-page.tsx";
-import { filterServices, sortServices } from "./patterns-services-page.tsx";
+import { filterServices, sortServices } from "./patterns-tables-page.tsx";
 import { serviceStatusRows } from "./patterns-status-page.tsx";
 
 const PATTERN_PAGES = [
-  "landing-page.tsx",
+  "home-page.tsx",
   "guides-pages.tsx",
   "colour-page.tsx",
   "components-page.tsx",
+  "shell-page.tsx",
   "pattern-parts.tsx",
   "patterns-overview-page.tsx",
   "patterns-charts-page.tsx",
   "patterns-status-page.tsx",
-  "patterns-services-page.tsx",
+  "patterns-tables-page.tsx",
   "patterns-flows-page.tsx",
-  "patterns-service-detail-page.tsx",
+  "patterns-detail-page.tsx",
   "../lib/pattern-samples.ts",
 ];
 

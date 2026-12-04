@@ -1,20 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useAppState } from "../lib/app-state.tsx";
-import { LandingPage } from "../pages/landing-page.tsx";
+import { HomePage } from "../pages/home-page.tsx";
+import { pageFor } from "../lib/site-map.ts";
 
 export const Route = createFileRoute("/")({
-  staticData: {
-    page: {
-      title: "Home",
-      description:
-        "The kit's landing page: the patterns of the design system, the principles behind them and where to start.",
-      frame: "site",
-    },
-  },
-  component: HomeRoute,
+  staticData: { page: pageFor("/") },
+  component: HomePage,
 });
-
-function HomeRoute() {
-  const { settings } = useAppState();
-  return <LandingPage applicationTitle={settings.applicationTitle} />;
-}

@@ -10,7 +10,7 @@ import {
   parseAppSettings,
   type AppSettings,
 } from "../lib/app-settings.ts";
-import { ApplicationBrand, InfoBadge, KindBadge } from "@secretcity/ui";
+import { ApplicationBrand, InfoBadge } from "@secretcity/ui";
 import { APP_FAMILY, APP_NAME } from "../brand.ts";
 import { APP_THEME_LABEL } from "../brand.ts";
 
@@ -20,7 +20,7 @@ export type AdminThemeTab = (typeof ADMIN_THEME_TABS)[number];
 
 const themeSettingsTabs = [
   { value: "branding", label: "Branding" },
-  { value: "preset", label: "Theme" },
+  { value: "preset", label: "Preset" },
 ];
 
 /** Edits the app title, same-origin logo path, and secretcity or Kumo theme on /admin/theme. */
@@ -75,16 +75,6 @@ export function AdminThemePage({
 
   return (
     <div className="flex flex-col gap-8">
-      <section className="flex flex-col gap-2">
-        <h2 className="text-2xl font-semibold tracking-tight text-ink">
-          Application branding and theme
-        </h2>
-        <p className="max-w-2xl text-sm leading-6 text-ink-muted">
-          Set the app title and logo, then choose the {APP_THEME_LABEL} theme or the secondary Kumo
-          theme. Personal color mode is available from the profile menu.
-        </p>
-      </section>
-
       <Tabs
         variant="segmented"
         tabs={themeSettingsTabs}
@@ -151,7 +141,7 @@ export function AdminThemePage({
         </LayerCard>
 
         <LayerCard className="flex flex-col gap-4 p-6">
-          <KindBadge>Live preview</KindBadge>
+          <h2 className="m-0 text-h3 text-ink">Live preview</h2>
           <div
             className="flex min-h-28 flex-col items-start justify-center gap-3 rounded-none border border-line bg-bg p-5"
             data-theme={draft.themePreset}

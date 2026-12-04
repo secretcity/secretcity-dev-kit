@@ -2,15 +2,10 @@ import { createFileRoute } from "@tanstack/react-router";
 import { FRAME_SETTINGS } from "../frame-settings.ts";
 import { useAppState } from "../lib/app-state.tsx";
 import { AdminAssistantPage } from "../pages/admin-assistant-page.tsx";
+import { pageFor } from "../lib/site-map.ts";
 
 export const Route = createFileRoute("/admin/assistant")({
-  staticData: {
-    page: {
-      title: "Assistant",
-      description: "Turn the assistant panel on or off for everyone using this app.",
-      section: "admin",
-    },
-  },
+  staticData: { page: pageFor("/admin/assistant") },
   component: AdminAssistantRoute,
 });
 

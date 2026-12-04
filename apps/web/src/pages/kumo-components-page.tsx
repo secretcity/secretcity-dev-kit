@@ -1,13 +1,14 @@
+import { useState } from "react";
 import {
   AbsentBadge,
   ChangeBadge,
+  EmptyState,
   HealthBadge,
   InfoBadge,
   KindBadge,
   SeverityBadge,
 } from "@secretcity/ui";
 import { Button } from "@cloudflare/kumo/components/button";
-import { Empty } from "@cloudflare/kumo/components/empty";
 import { Input } from "@cloudflare/kumo/components/input";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { Select } from "@cloudflare/kumo/components/select";
@@ -17,15 +18,18 @@ import { Table } from "@cloudflare/kumo/components/table";
 
 /** Shows common Kumo action, status, form, and data-table components. */
 export function KumoComponentsPage() {
+  const [sampleOption, setSampleOption] = useState(false);
   return (
-    <div className="flex flex-col gap-8">
-      <section className="flex flex-col gap-2">
-        <h2 className="text-2xl font-semibold tracking-tight text-ink">Kumo components</h2>
+    <section aria-labelledby="kumo-components" className="flex flex-col gap-8">
+      <div className="flex flex-col gap-2">
+        <h2 className="text-h2 text-ink" id="kumo-components">
+          Components
+        </h2>
         <p className="max-w-3xl text-sm leading-6 text-ink-muted">
           Reuse Kumo controls for consistent accessible actions, status, forms, and application
           data. This page keeps the examples interactive where it is useful and read-only otherwise.
         </p>
-      </section>
+      </div>
 
       <section className="grid gap-4 xl:grid-cols-2">
         <LayerCard className="flex flex-col gap-5 p-5">
@@ -66,7 +70,13 @@ export function KumoComponentsPage() {
             items={{ secretcity: `${APP_THEME_LABEL} theme`, kumo: "Kumo" }}
             onValueChange={() => undefined}
           />
-          <Switch checked={false} onCheckedChange={() => undefined} label="Enable sample option" />
+          <div className="flex items-center [&_label]:inline-flex [&_label]:min-h-6 [&_label]:items-center">
+            <Switch
+              checked={sampleOption}
+              onCheckedChange={setSampleOption}
+              label="Enable sample option"
+            />
+          </div>
         </LayerCard>
       </section>
 
@@ -109,13 +119,15 @@ export function KumoComponentsPage() {
       <LayerCard className="p-5">
         <h3 className="font-semibold text-ink">Empty state</h3>
         <p className="mb-4 text-sm text-ink-muted">
-          Use Empty when a list has no records rather than leaving the user with a blank panel.
+          Use an empty state when a list has no records rather than leaving the user with a blank
+          panel.
         </p>
-        <Empty
+        <EmptyState
+          headingLevel={3}
           title="No recent activity"
           description="New activity will appear here when this application starts processing requests."
         />
       </LayerCard>
-    </div>
+    </section>
   );
 }

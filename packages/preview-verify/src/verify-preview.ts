@@ -38,6 +38,8 @@ export interface VerifyPreviewOptions {
   readonly heading?: string;
   readonly previewUrl: string;
   readonly pagePaths: readonly string[];
+  /** The `data-theme` the shell must carry: `service.yaml` `brand.theme`. Defaults to `secretcity`. */
+  readonly theme?: string;
   readonly healthPath?: string;
   readonly outDirectory: string;
   readonly credentials: AccessCredentials;
@@ -128,7 +130,7 @@ async function verifyPage(
         step = "shell check";
         const shell = await options.browser.readShell();
         if (!live()) return;
-        shellChecks.push(evaluateShell(shell));
+        shellChecks.push(evaluateShell(shell, options.theme));
       }
       step = "contrast audit";
       const issues = await options.browser.auditContrast();

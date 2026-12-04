@@ -97,6 +97,23 @@ export function AssetTable({
                   <AssetRef {...row.asset} />
                   {row.severity === undefined ? null : <SeverityBadge severity={row.severity} />}
                 </span>
+                <span aria-hidden={true} className="asset-table-sub">
+                  {columns.flatMap((column) => {
+                    const value = row.values?.[column.key];
+                    return value === undefined || value === null
+                      ? []
+                      : [
+                          <span key={column.key}>
+                            {column.label} {value}
+                          </span>,
+                        ];
+                  })}
+                  {timeLabel === undefined || row.time === undefined || row.time === null ? null : (
+                    <span>
+                      {timeLabel} {row.time}
+                    </span>
+                  )}
+                </span>
               </th>
               {columns.map((column) => (
                 <td className="asset-table-value" data-asset-cell="value" key={column.key}>

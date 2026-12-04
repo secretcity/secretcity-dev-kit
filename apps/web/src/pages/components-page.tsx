@@ -101,7 +101,7 @@ export function sampleRows(now: number): readonly AssetTableRow[] {
 /** A labelled row of samples. */
 function Row({ children, label }: { readonly children: ReactNode; readonly label: string }) {
   return (
-    <div className="grid grid-cols-1 items-center gap-x-4 gap-y-2 md:grid-cols-[11rem_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 items-center gap-x-4 gap-y-2 lg:grid-cols-[11rem_minmax(0,1fr)]">
       <span className="small text-ink-muted">{label}</span>
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">{children}</div>
     </div>

@@ -1,6 +1,5 @@
 /**
- * The dotted world behind the map pattern: 2,475 dots on 64 rows, ported from the
- * secretcity ops app's world map.
+ * The dotted world behind the map pattern: 2,475 dots on 64 rows.
  *
  * Stored packed, in tenths of a unit, one row per `|`: `y:x:steps`. `x` is the row's first dot;
  * each step is the distance to the next dot, one character of `ALPHABET` for 30 to 91 tenths (the
@@ -139,8 +138,7 @@ const fixed = (value: number) => Number(value.toFixed(1));
 
 /**
  * The outline of the dotted land: one path of thin strokes round every land mass, following the
- * dots' own grid, so the coast runs in small steps between the dots and the sea. Ported from the
- * ops app's world map (world-dots.ts, `worldOutlinePath`).
+ * dots' own grid, so the coast runs in small steps between the dots and the sea.
  */
 export function worldOutlinePath(): string {
   const rows = worldRows();

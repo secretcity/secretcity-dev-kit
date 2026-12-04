@@ -10,7 +10,15 @@ import { useEffect, useState, type ReactNode } from "react";
 /** The attributes `dataTip` puts on an element. */
 export interface DataTipProps {
   readonly "data-tip": string;
+  /** Every mark starts tabbable; `DataTipLayer` leaves one tab stop per group of sibling marks. */
   readonly tabIndex: 0;
+  /** The tip read as one line, so a mark has a name for a screen reader. */
+  readonly "aria-label": string;
+  /**
+   * `img`, which lets a bare `span`, `i` or `circle` carry a name. On a `li` or `td`, which keep
+   * their own role, spread then set `role={undefined}`; the `aria-label` still names them.
+   */
+  readonly role: "img";
 }
 
 const SEPARATOR = "|";
@@ -20,12 +28,55 @@ const SEPARATOR = "|";
  * ink and semibold: `dataTip("Region east", "*2.7k/s* to the hub")`.
  */
 export function dataTip(title: string, ...points: readonly string[]): DataTipProps {
+  const parts = [title, ...points.slice(0, 2)].map((part) => part.replaceAll(SEPARATOR, "/"));
   return {
-    "data-tip": [title, ...points.slice(0, 2)]
-      .map((part) => part.replaceAll(SEPARATOR, "/"))
-      .join(SEPARATOR),
+    "data-tip": parts.join(SEPARATOR),
     tabIndex: 0,
+    "aria-label": parts.map((part) => part.replaceAll("*", "")).join(", "),
+    role: "img",
   };
+}
+
+/** The marks that share `mark`'s parent: the group its arrow keys move within. */
+export function tipGroup(mark: Element): Element[] {
+  const parent = mark.parentElement;
+  return parent
+    ? Array.from(parent.children).filter((child) => child.hasAttribute("data-tip"))
+    : [mark];
+}
+
+/**
+ * One tab stop per group: the `current` mark of each group of sibling marks is tabbable, the rest
+ * are not. With no `current`, the first mark in the group is.
+ */
+export function setTabStops(root: ParentNode, current?: Element): void {
+  const seen = new Set<Element | null>();
+  for (const mark of Array.from(root.querySelectorAll("[data-tip]"))) {
+    const parent = mark.parentElement;
+    if (seen.has(parent)) continue;
+    seen.add(parent);
+    const group = tipGroup(mark);
+    const stop = current && group.includes(current) ? current : group[0];
+    for (const member of group) member.setAttribute("tabindex", member === stop ? "0" : "-1");
+  }
+}
+
+/** Where an arrow, Home or End key moves from `index` among `count` marks; -1 when it does not. */
+export function nextTipIndex(key: string, index: number, count: number): number {
+  switch (key) {
+    case "ArrowRight":
+    case "ArrowDown":
+      return Math.min(count - 1, index + 1);
+    case "ArrowLeft":
+    case "ArrowUp":
+      return Math.max(0, index - 1);
+    case "Home":
+      return 0;
+    case "End":
+      return count - 1;
+    default:
+      return -1;
+  }
 }
 
 /** A tip read back: the title and its points. */
@@ -86,9 +137,39 @@ export function DataTipLayer() {
       const target = (event.target as Element | null)?.closest?.("[data-tip]");
       if (target) setShown(null);
     };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setShown(null);
+    // Roving tab stop: arrows, Home and End move focus among sibling marks; the popover follows.
+    const keys = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShown(null);
+        return;
+      }
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const mark = (event.target as Element | null)?.closest?.("[data-tip]");
+      if (!mark || mark !== event.target) return;
+      const group = tipGroup(mark);
+      const next = nextTipIndex(event.key, group.indexOf(mark), group.length);
+      const target = group[next];
+      if (next < 0 || !(target instanceof HTMLElement || target instanceof SVGElement)) return;
+      event.preventDefault();
+      setTabStops(document, target);
+      target.focus();
     };
+    // Marks drawn later (a page change, a chart that loads) join their group's tab stop.
+    let frame = 0;
+    const settle = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() =>
+        setTabStops(document, document.activeElement ?? undefined),
+      );
+    };
+    const observer = new MutationObserver(settle);
+    observer.observe(document.body, { childList: true, subtree: true });
+    setTabStops(document);
+    const focusIn = (event: Event) => {
+      const mark = (event.target as Element | null)?.closest?.("[data-tip]");
+      if (mark) setTabStops(document, mark);
+    };
+    document.addEventListener("focusin", focusIn);
     // On scroll, follow the focused mark (focus can scroll it into view) or close the popover.
     const clear = () => {
       const focused = document.activeElement?.closest?.("[data-tip]");
@@ -99,14 +180,17 @@ export function DataTipLayer() {
     document.addEventListener("mouseout", hide);
     document.addEventListener("focusin", show);
     document.addEventListener("focusout", hide);
-    document.addEventListener("keydown", escape);
+    document.addEventListener("keydown", keys);
     window.addEventListener("scroll", clear, true);
     return () => {
       document.removeEventListener("mouseover", show);
       document.removeEventListener("mouseout", hide);
       document.removeEventListener("focusin", show);
       document.removeEventListener("focusout", hide);
-      document.removeEventListener("keydown", escape);
+      document.removeEventListener("keydown", keys);
+      document.removeEventListener("focusin", focusIn);
+      observer.disconnect();
+      cancelAnimationFrame(frame);
       window.removeEventListener("scroll", clear, true);
     };
   }, []);

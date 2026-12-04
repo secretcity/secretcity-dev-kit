@@ -24,7 +24,7 @@ Put these in the pull request description or a handover note.
 
 - **Who may sign in**: the `service.yaml` `access` lists (`adminEmails`, `memberEmails`) give the roles, read by `readSignInSettings` into `APP_ROLES` and into the Access policy. Say which addresses the app starts with. Group lists (`adminGroups`, `memberGroups`) are optional and only match when people sign in through an identity provider that sends groups.
 - **Access application**: `alchemy.run.ts` declares it (sign-in by One-time PIN, or through the login method `access.loginMethod` names, with the `access` lists as its policy), and `vp run deploy` creates it and writes its AUD to `apps/web/deployment.json`. Nothing to hand over beyond the deploy.
-- **Workers Builds trigger**: the settings table in [`docs/first-deploy.md`](../../docs/first-deploy.md) step 4, with the Worker name filled in, declared in the repository's triggers file where it has one (BL-706).
+- **Workers Builds trigger**: the settings table in [`docs/first-deploy.md`](../../docs/first-deploy.md#optional-workers-builds-and-previews), with the Worker name filled in, declared in the repository's triggers file where it has one (BL-706).
 - **Alchemy stack**: stack name is `service.yaml` `id`, stage `prod` (BL-601); the scripts `infra:plan` and `deploy` already fix it. The `deploy` skill hands the deploy over.
 
 ## Done when

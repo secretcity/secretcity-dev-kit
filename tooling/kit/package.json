@@ -2,6 +2,7 @@
   "name": "@secretcity/kit-tooling",
   "version": "1.2.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "test": "vp test run"

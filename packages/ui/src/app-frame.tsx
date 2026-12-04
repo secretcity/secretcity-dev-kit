@@ -17,6 +17,7 @@ import { FrameSettingsProvider, type FrameSettings } from "./frame-settings.tsx"
 import { plainNavLink, type NavLinkRenderer } from "./nav-link.tsx";
 import {
   groupPrimaryNav,
+  NavTrigger,
   PrimarySidebar,
   visiblePrimaryNav,
   type PrimaryNavInput,
@@ -265,7 +266,7 @@ export function AppFrame({
           inert={dockOverContent}
         >
           <div className="flex min-w-0 items-center gap-3">
-            <Sidebar.Trigger aria-label="Open navigation" className="md:hidden" />
+            <NavTrigger aria-label="Open navigation" className="md:hidden" />
             {pageTitle ? <h1 className="nav m-0 truncate text-ink">{pageTitle}</h1> : null}
           </div>
           <div className="flex shrink-0 items-center gap-3">

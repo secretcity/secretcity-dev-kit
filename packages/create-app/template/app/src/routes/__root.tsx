@@ -21,6 +21,7 @@ import {
   siteSectionHref,
   subnavFor,
 } from "../lib/navigation.ts";
+import { MarkdownActions, markdownPageFor } from "../lib/markdown-actions.tsx";
 import { NOT_FOUND_PAGE, type PageMeta } from "../lib/page-meta.ts";
 import { AppLinkButton, renderRouterLink } from "../lib/router-link.tsx";
 
@@ -73,6 +74,9 @@ function Layout() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const page = usePageMeta();
   const subnavItems = subnavFor(page.section);
+  // A page with a Markdown edition gets the same two buttons: in the header row of the app frame,
+  // and in a row above the page in the site frame.
+  const markdownPath = refusal ? undefined : markdownPageFor(pathname);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -134,10 +138,15 @@ function Layout() {
         currentHref={siteSectionHref(pathname)}
         footerBar={KIT_LINK}
         footerColumns={siteFooterColumns}
-        footerNote="Patterns for clear, calm data surfaces. Black and white chrome, colour only where it means something."
+        footerNote="Patterns for clear, calm data surfaces. Neutral chrome, colour only where it means something."
         nav={siteNavigation}
         renderLink={renderRouterLink}
       >
+        {markdownPath ? (
+          <div className="mx-auto flex w-full max-w-[1280px] justify-end px-6 pt-4">
+            <MarkdownActions path={markdownPath} />
+          </div>
+        ) : null}
         {body ?? <Outlet />}
         <DataTipLayer />
       </SiteFrame>
@@ -155,6 +164,7 @@ function Layout() {
       currentPath={pathname}
       isAdmin={profile?.role === "admin"}
       pageTitle={page.title}
+      headerActions={markdownPath ? <MarkdownActions path={markdownPath} /> : undefined}
       footerItems={KIT_LINK ? [{ key: "kit", content: KIT_LINK }] : []}
       primaryNav={primaryNavigation}
       renderLink={renderRouterLink}

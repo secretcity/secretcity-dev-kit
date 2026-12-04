@@ -25,7 +25,7 @@ export interface AssetRefProps {
   readonly hoverCard?: ReactNode;
 }
 
-const NAME_CLASS = "truncate font-bold text-ink";
+const NAME_CLASS = "shrink-0 whitespace-nowrap font-bold text-ink";
 const LINK_CLASS = `${NAME_CLASS} underline decoration-line-strong underline-offset-[3px] hover:decoration-ink`;
 
 /**
@@ -53,7 +53,7 @@ export function AssetRef({ entryId, hoverCard, kind, kindLabel, name, vendor }: 
           {name}
         </a>
       )}
-      {kindLabel ? <span className="shrink-0 font-normal text-ink-muted">{kindLabel}</span> : null}
+      {kindLabel ? <span className="min-w-0 font-normal text-ink-muted">{kindLabel}</span> : null}
     </>
   );
   const className = "inline-flex min-w-0 max-w-full items-center gap-1.5 align-middle";

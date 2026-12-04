@@ -1,7 +1,15 @@
-import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from "react";
 import { PlaceMark } from "./brand-marks.tsx";
 import { stateColour, type MarkState } from "./chart-series.ts";
 import { dataTip } from "./data-tip.tsx";
+import { formatNumber } from "./format-value.ts";
 import {
   FlowPath,
   useOffscreen,
@@ -28,8 +36,7 @@ import { RankedBars } from "./viz-charts.tsx";
  * degrees back and forth, and stops under the pointer, on focus, off screen, in a hidden tab and under reduced
  * motion. The land loads on demand; if it fails, the places are a ranked list.
  *
- * Ported from the secretcity ops app: the same sizes, turn, pauses, bubbles and
- * fallback. Status cards are the kit's `dataTip` popovers.
+ * It keeps its sizes, turn, pauses, bubbles and fallback fixed. Status cards are the kit's `dataTip` popovers.
  */
 
 const SIZE = 600;
@@ -162,12 +169,32 @@ function useTurn(active: boolean): number {
   return offset;
 }
 
-const compact = (value: number) =>
-  value >= 1_000_000
-    ? `${(value / 1_000_000).toFixed(1)}M`
-    : value >= 10_000
-      ? `${(value / 1000).toFixed(1)}k`
-      : value.toLocaleString("en-AU");
+/** The kit's standard form: 4,100 under ten thousand, then compact (192k, 12.9k, 2.5M). */
+const compact = (value: number) => formatNumber(value, { compact: value >= 10_000 });
+
+/**
+ * Keeps each label inside the globe's box: a label that would cross an edge is shifted back in
+ * (set as `--sc-shift`), measured after every draw.
+ */
+function useLabelClamp(ref: RefObject<HTMLDivElement | null>) {
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const edge = box.getBoundingClientRect();
+    const labels = Array.from(box.querySelectorAll<HTMLElement>(".sc-globe-label"));
+    for (const label of labels) label.style.removeProperty("--sc-shift");
+    for (const label of labels) {
+      const rect = label.getBoundingClientRect();
+      const shift =
+        rect.left < edge.left
+          ? edge.left - rect.left
+          : rect.right > edge.right
+            ? edge.right - rect.right
+            : 0;
+      if (shift !== 0) label.style.setProperty("--sc-shift", `${shift.toFixed(1)}px`);
+    }
+  });
+}
 
 /** Props for {@link DottedGlobe}. */
 export interface DottedGlobeProps {
@@ -222,6 +249,8 @@ export function DottedGlobeView({
   turning = false,
   valueWord = "value",
 }: DottedGlobeViewProps) {
+  const labelsRef = useRef<HTMLDivElement>(null);
+  useLabelClamp(labelsRef);
   const largest = Math.max(0, ...places.map((place) => place.value ?? 0));
   const centre = { lon: base.lon + turn, lat: base.lat };
   const projected = places.map((place) => ({
@@ -361,7 +390,7 @@ export function DottedGlobeView({
             </g>
           ))}
         </svg>
-        <div className="sc-globe-labels">
+        <div className="sc-globe-labels" ref={labelsRef}>
           {projected
             .filter(
               ({ place, point, radius }) =>

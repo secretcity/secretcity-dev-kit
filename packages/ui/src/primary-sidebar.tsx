@@ -1,5 +1,5 @@
 import { forwardRef, useMemo, type ComponentType } from "react";
-import { Sidebar } from "@cloudflare/kumo/components/sidebar";
+import { Sidebar, useSidebar } from "@cloudflare/kumo/components/sidebar";
 import { LinkProvider, type LinkComponentProps } from "@cloudflare/kumo/utils";
 import { ApplicationBrand, type ApplicationLogoProps } from "./application-logo.tsx";
 import { useBrandMarks } from "./brand-marks.tsx";
@@ -157,9 +157,30 @@ export function PrimarySidebar({
           ))}
         </Sidebar.Content>
         <Sidebar.Footer className="h-16 justify-end px-3" data-frame-row="footer">
-          <Sidebar.Trigger aria-label="Expand or collapse navigation" />
+          <NavTrigger aria-label="Expand or collapse navigation" />
         </Sidebar.Footer>
       </Sidebar>
     </LinkProvider>
+  );
+}
+
+/**
+ * Kumo's `Sidebar.Trigger` reports the desktop rail's state on every width, so on a phone it says
+ * "expanded" with the menu closed. This reports the state of the layer the button controls there.
+ */
+export function NavTrigger({
+  "aria-label": label,
+  className,
+}: {
+  readonly "aria-label": string;
+  readonly className?: string;
+}) {
+  const { isMobile, open, openMobile } = useSidebar();
+  return (
+    <Sidebar.Trigger
+      aria-expanded={isMobile ? openMobile : open}
+      aria-label={label}
+      {...(className === undefined ? {} : { className })}
+    />
   );
 }

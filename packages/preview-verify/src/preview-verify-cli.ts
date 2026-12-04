@@ -6,6 +6,7 @@ import { readAccessCredentials } from "./access-credentials.ts";
 import { findChromeExecutable } from "./find-chrome.ts";
 import {
   DEFAULT_PAGE_PATHS,
+  DEFAULT_THEME,
   DEFAULT_SITE_PAGE_PATHS,
   parsePagePaths,
   redactSecrets,
@@ -21,9 +22,17 @@ const USAGE =
 export interface AppIdentity {
   readonly app: string;
   readonly kind: "web" | "service";
+  /** `brand.theme`, the `data-theme` the shell must carry. */
+  readonly theme: string;
 }
 
-/** Reads `app` and `kind` from the nearest service.yaml at or above the app folder. */
+function themeOf(brand: unknown): string {
+  const theme =
+    brand !== null && typeof brand === "object" ? (brand as { theme?: unknown }).theme : undefined;
+  return typeof theme === "string" && theme.trim() !== "" ? theme.trim() : DEFAULT_THEME;
+}
+
+/** Reads `app`, `kind` and `brand.theme` from the nearest service.yaml at or above the app folder. */
 export function readAppIdentity(appDirectory: string): AppIdentity {
   for (let directory = appDirectory; ; directory = dirname(directory)) {
     const path = join(directory, "service.yaml");
@@ -34,9 +43,12 @@ export function readAppIdentity(appDirectory: string): AppIdentity {
       return {
         app: typeof record.app === "string" ? record.app : "(unknown)",
         kind: record.kind === "service" ? "service" : "web",
+        theme: themeOf(record.brand),
       };
     }
-    if (dirname(directory) === directory) return { app: "(unknown)", kind: "web" };
+    if (dirname(directory) === directory) {
+      return { app: "(unknown)", kind: "web", theme: DEFAULT_THEME };
+    }
   }
 }
 

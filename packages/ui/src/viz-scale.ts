@@ -15,6 +15,32 @@ export function niceCeiling(max: number): number {
   return 10 * power;
 }
 
+const QUARTER_STEPS = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10] as const;
+
+/**
+ * An axis maximum whose four ticks (a quarter, a half, three quarters, the top) are all round:
+ * the quarter is 1, 1.5, 2, 2.5, 3, 4, 5, 6 or 8 times a power of ten, so 15 GB of data gets an
+ * axis of 5, 10, 15 and 20, never 4, 8, 11 and 15.
+ */
+export function axisCeiling(max: number): number {
+  if (!Number.isFinite(max) || max <= 0) return 4;
+  const quarter = max / 4;
+  const power = 10 ** Math.floor(Math.log10(quarter));
+  for (const step of QUARTER_STEPS) {
+    if (step * power >= quarter * (1 - 1e-9)) return Number((step * power * 4).toPrecision(12));
+  }
+  return 40 * power;
+}
+
+/** The decimal places (0 to 2) the four ticks of an axis ending at `max` need to be exact. */
+export function tickDecimals(max: number): number {
+  const ticks = [0.25, 0.5, 0.75, 1].map((share) => max * share);
+  for (const places of [0, 1, 2]) {
+    if (ticks.every((tick) => Math.abs(tick - Number(tick.toFixed(places))) < 1e-9)) return places;
+  }
+  return 2;
+}
+
 /**
  * A figure written short: 1.4M, 412k, 2.7k, 238. Values under 1,000 keep `decimals` places.
  */

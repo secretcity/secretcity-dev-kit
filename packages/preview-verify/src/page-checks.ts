@@ -18,8 +18,8 @@ export interface ObservedRequest {
   readonly failureText: string;
 }
 
-/** The themes of the secretcity family: an explicit allowlist, not a prefix match. */
-export const ACCEPTED_THEMES: readonly string[] = ["secretcity", "secretcity-ops"];
+/** The theme an app has when `service.yaml` `brand.theme` is not set. */
+export const DEFAULT_THEME = "secretcity";
 
 /** The path to fetch for the health check when the app does not name one. */
 export const DEFAULT_HEALTH_PATH = "/api/health";
@@ -95,12 +95,18 @@ export function evaluateHealthResponse(
   };
 }
 
-/** Judges the signed-in shell: a secretcity family theme on the root and the current-user menu. */
-export function evaluateShell(snapshot: ShellSnapshot): CheckResult {
+/**
+ * Judges the signed-in shell: the app's own theme on the root (`service.yaml` `brand.theme`, so an
+ * overlay with its own theme passes and a shell that lost its theme fails) and the current-user menu.
+ */
+export function evaluateShell(
+  snapshot: ShellSnapshot,
+  expectedTheme: string = DEFAULT_THEME,
+): CheckResult {
   const problems = [
-    snapshot.theme !== null && ACCEPTED_THEMES.includes(snapshot.theme)
+    snapshot.theme === expectedTheme
       ? undefined
-      : `data-theme is ${JSON.stringify(snapshot.theme)}, expected one of ${ACCEPTED_THEMES.map((theme) => `"${theme}"`).join(", ")}`,
+      : `data-theme is ${JSON.stringify(snapshot.theme)}, expected ${JSON.stringify(expectedTheme)}`,
     snapshot.currentUserMenu
       ? undefined
       : "no enabled current-user menu (not signed in, or the directory did not load)",

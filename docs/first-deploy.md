@@ -2,6 +2,8 @@
 
 Stand up the kit's demo app (or an app made from the kit) on your own Cloudflare account with one command: `vp run deploy`. It creates the databases, the state-export bucket and the Access application, uploads the Worker, and prints the address. It shows every change as a plan first and does nothing until you type `yes`.
 
+Two words used below: _Access_ is Cloudflare's sign-in in front of your Worker. The Worker also checks its token, whose audience tag (the _AUD_) names one Access application. A _Preview_ is a copy of the app built from a branch.
+
 ## Before you start
 
 | You need                     | Where it comes from                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -92,7 +94,11 @@ The builds read `deployment.json` and `service.yaml` from the repository, so com
 
 ## Secrets, if the app has any
 
-The kit itself needs none. When a feature needs an API key, keep the value out of the repository: push it to the Worker with `cf workers secrets bulk --worker <worker name> --secrets @<file>`, from a file you delete straight after, declare the name in `apps/web/worker/types.ts`, add `<NAME>: bindings.secret()` to `cloudflare.config.ts`, and run `vp run cf:types`. For local development put it in `apps/web/.dev.vars` (ignored by git).
+The kit itself needs none. When a feature needs an API key, keep the value out of the repository:
+
+1. Declare the name in `apps/web/worker/types.ts`, add `<NAME>: bindings.secret()` to `cloudflare.config.ts`, and run `vp run cf:types`.
+2. Push the value. Write a JSON file of names to values (in the ignored `.cloudflare/` folder), run `cf workers secrets bulk --worker <worker name> --file <secrets.json> --dry-run`, then run it again without `--dry-run`, and delete the file. [Delivery](delivery.md#secrets) has the rules for this command.
+3. For local development, put the value in `apps/web/.dev.vars` (ignored by Git; `apps/web/.dev.vars.example` shows the form). `cf dev` reads that file for secrets only.
 
 ## Protect `main`
 

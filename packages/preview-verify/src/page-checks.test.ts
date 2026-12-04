@@ -53,28 +53,26 @@ describe("evaluateShell", () => {
     );
   });
 
-  test.each(["secretcity", "secretcity-ops"])("accepts the %s theme and names it", (theme) => {
-    const result = evaluateShell({ theme, currentUserMenu: true, title: "Kit" });
+  test("expects the app's own theme, so an overlay's theme passes", () => {
+    const result = evaluateShell({ theme: "acme", currentUserMenu: true, title: "Kit" }, "acme");
     expect(result.status).toBe("pass");
-    expect(result.detail).toContain(`data-theme="${theme}"`);
+    expect(result.detail).toContain('data-theme="acme"');
   });
 
-  test.each(["secretcity-opsx", "Secretcity", "secretcity-", ""])(
-    "rejects the near miss %j",
+  test.each(["secretcity-opsx", "Secretcity", "secretcity-", "secretcity-ops", ""])(
+    "rejects %j when the theme is secretcity",
     (theme) => {
       const result = evaluateShell({ theme, currentUserMenu: true, title: "Kit" });
       expect(result.status).toBe("fail");
       expect(result.detail).toContain(`data-theme is ${JSON.stringify(theme)}`);
-      expect(result.detail).toContain('"secretcity", "secretcity-ops"');
+      expect(result.detail).toContain('expected "secretcity"');
     },
   );
 
   test("says what is missing", () => {
     const result = evaluateShell({ theme: null, currentUserMenu: false, title: "Sign in" });
     expect(result.status).toBe("fail");
-    expect(result.detail).toContain(
-      'data-theme is null, expected one of "secretcity", "secretcity-ops"',
-    );
+    expect(result.detail).toContain('data-theme is null, expected "secretcity"');
     expect(result.detail).toContain("no enabled current-user menu");
   });
 });

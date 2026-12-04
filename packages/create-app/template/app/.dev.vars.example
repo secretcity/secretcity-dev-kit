@@ -1,0 +1,6 @@
+# Copy to apps/web/.dev.vars (git ignores it) for local development.
+# `cf dev` applies the values in .dev.vars only to bindings declared as secrets
+# (`bindings.secret()` in cloudflare.config.ts). The kit declares none, so there is
+# nothing to set. Plain vars such as LOCAL_USER_EMAIL are read from cloudflare.config.ts.
+#
+# MY_API_KEY=

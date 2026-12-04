@@ -79,7 +79,7 @@ export interface VerificationReport {
   readonly pages: readonly PageVerification[];
 }
 
-/** The line every markdown report starts with by default; the PR queue tool looks for it. */
+/** The line every markdown report starts with by default; a tool that finds the report in a comment can look for it. */
 export const VERIFICATION_REPORT_HEADING = "## Verification report";
 
 /** The default `--heading` text, the part of {@link VERIFICATION_REPORT_HEADING} after `## `. */

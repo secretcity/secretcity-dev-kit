@@ -1,6 +1,6 @@
 # Design system
 
-Every app built from the kit uses the secretcity.dev design system: black, white and one red on the interface, a fixed palette on data, and green, yellow and red for health. This page is the full spec as it applies to an app, and where each rule lives in code. Token values come from the selected theme's `tokens.json`, the kit's own being [`packages/ui/themes/secretcity/tokens.json`](../packages/ui/themes/secretcity/tokens.json); the tables under [Tokens](#tokens) are generated from it, so they cannot drift. [Themes](#themes) says how another theme is added. [`kumo.md`](kumo.md) covers how Kumo's components are brought into line. The baseline rules that enforce this page are `BL-304`, `BL-401` to `BL-406` and `BL-505` in [`baseline.md`](baseline.md). [Decisions](#decisions) lists what was chosen.
+Every app built from the kit uses the secretcity.dev design system: black, white and one red on the interface, a fixed palette on data, and green, yellow and red for health. This page is the full spec as it applies to an app, and where each rule lives in code. Token values come from the selected theme's `tokens.json`, the kit's own being [`packages/ui/themes/secretcity/tokens.json`](../packages/ui/themes/secretcity/tokens.json); the tables under [Tokens](#tokens) are generated from it, so they cannot drift. [Themes](#themes) says how another theme is added. [`kumo.md`](kumo.md) covers how Kumo's components are brought into line. The baseline rules that enforce this page are `BL-304`, `BL-401` to `BL-406` and `BL-505` in [`baseline.md`](baseline.md). [ADR 0003](../decisions/0003-design-system-choices.md) records why the standard is the way it is.
 
 ## Principles
 
@@ -46,7 +46,7 @@ The theme is on the chrome; the data palette is on the data. Each element takes 
 
 | Situation                                  | Do                                                                                                       | Do not                                                            |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| A form with Save, Cancel and Delete        | Save is `primary` (inverse); Cancel is `ghost`; Delete is `secondary`                                    | A red button                                                      |
+| A form with Save, Cancel and Delete        | Save is `primary` (inverse); Cancel is `ghost`; Delete is the destructive variant (`data-critical`)         | The theme red on any button                                                      |
 | A status column of Healthy, Degraded, Down | A `HealthBadge` per row: a green, yellow or red pill with a dot and the word                             | The word in ink with an icon; a dot with no badge; theme red for Down |
 | An incident's priority                     | A `SeverityBadge`: P1 red, P2 orange, P3 yellow, P4 outline                                              | A square box with code text; blue or theme red for P1             |
 | Something waiting on the person            | One `NeedsYouBadge`, the view's red                                                                      | A red count on every row                                          |
@@ -270,7 +270,7 @@ Tailwind utilities are the token name: `fill-data-3`, `text-data-good-text`.
 
 ### Surfaces
 
-The light theme is inverted from the first design system Before, the page was white, cards a 4 percent grey and raised parts a 9 percent grey: the cleanest surface was the empty page and content sat on grey over grey. Now the page is a soft ground and content sits on white, the highest-contrast surface, with a firmer edge. Dark already worked this way round and is unchanged.
+In light the page is a soft ground and content sits on white, the highest-contrast surface, with a firmer edge. In dark content sits on the lighter surface and the ground is black.
 
 | Layer                                       | Token            | Light     | Dark      |
 | ------------------------------------------- | ---------------- | --------- | --------- |
@@ -302,7 +302,7 @@ Every app is the same three columns and the same three rows. The header row and 
 
 ```
 +------+---------------------------------------------+------------------------+
-| [f.] |  Page title               [actions] [user]  | Assistant (finance) [>] |  64px
+| [f.] |  Page title               [actions] [user]  | Assistant [>]         |  64px
 +------+---------------------------------------------+------------------------+
 |  []  |  Overview  Jobs  Users      <- subnav       |                        |
 |  []  |                                             |   one frame from the   |
@@ -395,14 +395,14 @@ The thing a row is about is the most prominent text in it and is always a link t
 | --------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | Asset reference | `AssetRef` | Its vendor or product icon at 16px, then its name in bold `ink`, underlined as a link to its asset register entry; its kind after it in `ink-muted` where the row does not already say. On hover, a card from the asset register (the `hoverCard` slot) | A plain bold name means leaving the page and searching to find out what it is              |
 | Measured value  | `Value`    | The number in semibold with tabular figures, then the unit, smaller and in `ink-muted`, after a thin space: 41 ms, 18.4k, 2.5 Gb/s. Right-aligned in tables. No box, no colour                                                    | A value in muted grey is the faintest thing in the row                                      |
-| Time            | `Time`     | Within a day, how long ago ("3 min ago", "2 min · since 14:16"); the clock time alone for today; day and month added for other days; always Melbourne time (`Australia/Melbourne`). The exact time is on hover                    | One screen must not mix "since 14:16", UTC stamps and relative times                        |
+| Time            | `Time`     | Within a day, how long ago ("3 min ago", "2 min · since 14:16"); the clock time alone for today; day and month added for other days; always the kit's one zone, `Australia/Melbourne` by default. The exact time is on hover                    | One screen must not mix "since 14:16", UTC stamps and relative times                        |
 | Duration        | `Duration` | A duration is a value: 88 s, 4 min                                                                                                                                                                                               | The same form as any other measured number                                                  |
 | Row order and alignment | `AssetTable` | Health, the asset, severity if there is an incident, then values and time on the right. Every column lines up down the table: the health column has one fixed width with the badge centred in it, so every asset mark and name starts at the same point whatever the badge says | One order to learn, on every board, and nothing that jogs left and right between rows |
 
 - **Asset reference.** `AssetRef` takes the entry id and reads the asset register address from the frame settings (`service.yaml` `frame.atlasUrl`); the link is `<atlasUrl>/entries/<id>`. Until an entry exists, or with no asset register address configured, the name renders the same way without the link. The mark comes from the icon registry by `vendor`, falling back to the Phosphor glyph for its `kind`.
 - **Value.** Thousands are grouped with a comma (18,400). At most one decimal place unless `decimals` fixes it; a trailing zero is dropped. `compact` shortens from 1,000 up: 18.4k, 2.5M. A negative number takes a true minus sign. A missing reading is an en dash. The percent sign follows the number with no space; every other unit follows a thin space.
 - **Time.** `form="ago"` (the default) is how long ago for anything under 24 hours old ("just now" under a minute, then whole minutes, then whole hours), then the date form. `form="clock"` is the clock time alone for today (14:16), day and month for another day (12 Nov, 14:16), and the year too outside this year. `form="since"` is the elapsed time and the clock time of an open state ("2 min · since 14:16"). The 24-hour clock, always.
-- **Time zone.** Every time is shown in one fixed zone, `Australia/Melbourne`, whatever zone the reader's browser or the Worker runs in, so one screen never mixes zones. The kit ships it because its maintainer lives there; it is a design rule you can change for your own app. Change `TIME_ZONE` in `packages/ui/src/format-time.ts` to an IANA zone name such as `Europe/London` (`MelbourneParts` and the `Time` component's doc comment in `packages/ui/src/time.tsx` still say Melbourne, so update those words too), then update the Melbourne expectations in `packages/ui/src/format-time.test.ts`, which fail until you do. Keep one zone for the whole app; never let each reader's browser choose.
+- **Time zone.** Every time is shown in one fixed zone, whatever zone the reader's browser or the Worker runs in, so one screen never mixes zones. The kit's default is `Australia/Melbourne`, set by `TIME_ZONE` in `packages/ui/src/format-time.ts`. To use another, set an IANA zone name such as `Europe/London`, then update the Melbourne expectations in `packages/ui/src/format-time.test.ts`, which fail until you do. Keep one zone for the whole app; never let each reader's browser choose.
 - **Duration.** Seconds under two minutes, minutes under two hours, hours under two days, then days; rounded down. A duration that is missing or not a number is an en dash, never "0 s".
 
 ### Row order and alignment
@@ -445,33 +445,36 @@ The kit app's own pages are the patterns, built from `@secretcity/ui` with neutr
 
 | Page | Frame | Pattern | Components |
 | --- | --- | --- | --- |
-| `/` | Site | Landing: hero globe with floating figures, principles, pattern families, where to start | `SiteFrame`, `DottedGlobe`, `PlaceMap`, `StatTile`, `Sparkline`, `StatusStrip`, `CodeBlock` |
-| `/guides`, `/guides/data-display`, `/guides/data-display/choosing-a-chart` | Site | Section, sub-page and sub-sub-page: side navigation, breadcrumbs, on-this-page, prose, callouts, tables, code, figures, previous and next | `DocsLayout`, `Breadcrumbs`, `Pager`, `PostureBanner`, `CodeBlock`, `ImagePlaceholder` |
-| `/colour` | Site | Theme colours against the information palette, the scales, where each colour goes, do and don't | Swatches from the tokens |
+| `/` | Site | Home, the kit explainer: the delivery path as a station chain, the rules, the starter prompts with copy, the skills, one card per pattern page with a live visual, what the platform does not do, where an agent reads | `SiteFrame`, `StationChain`, `KindBadge`, `CodeBlock`, `StatTile`, `LineChart`, `StatusStrip`, `Stepper`, `PlaceMap` |
+| `/guides`, `/guides/data-display`, `/guides/charts` | Site | Section page and its guides: side navigation, breadcrumbs, on-this-page, prose, callouts, tables, code, figures, previous and next | `DocsLayout`, `Breadcrumbs`, `Pager`, `PostureBanner`, `CodeBlock`, `ImagePlaceholder` |
+| `/guides/colour` | Site | Theme colours against the information palette, the scales, where each colour goes, the Kumo semantic tokens, do and don't | Swatches from the tokens |
 | `/patterns` | App | Overview dashboard: needs-you strip, posture banner, six figures (one waiting for its first reading), hero place map, status lines, priority strip, stacked bars, donut, ranked bars | `NeedsYouStrip`, `PostureBanner`, `StatTile`, `PlaceMap`, `StatusLines`, `PriorityStrip`, `BarChart`, `DonutChart`, `RankedBars` |
 | `/patterns/charts` | App | Line with target, several series, area, stacked area, bars, ranked bars, stacked bars, small multiples, donut, meters, split bars, popover anatomy | `LineChart`, `BarChart`, `RankedBars`, `DonutChart`, `UsageMeter`, `SplitBar` |
 | `/patterns/status` | App | Status lines with 90-day strips, hourly state grid, activity in the blue ramp, timeline, lifecycle stepper | `StatusLines`, `HeatGrid`, `RampLegend`, `Timeline`, `Stepper` |
-| `/patterns/services` | App | Dense sortable table with a filter, a centred state column, inline sparklines, outcome split bars, version and change badges; a region latency grid | `Sparkline`, `SplitBar`, `VersionBadge`, `ChangeBadge`, `EmptyState` |
+| `/patterns/tables` | App | Dense sortable table with a filter, a centred state column, inline sparklines, outcome split bars, version and change badges; a region latency grid | `Sparkline`, `SplitBar`, `VersionBadge`, `ChangeBadge`, `EmptyState` |
 | `/patterns/flows` | App | Place map with a source node and flows to a hub, pipeline hero, dotted globe, stage table | `PlaceMap`, `PipelineFlow`, `DottedGlobe` |
-| `/patterns/services/service-a` | App | Detail view: header with state, version and change, figures, latency with target, rollout, 90 days, history, facts | `Breadcrumbs`, `StatTile`, `LineChart`, `Stepper`, `UsageMeter` (progress), `StatusStrip`, `Timeline` |
-| `/components` | App | Every badge kind, the standard forms, a form with validation in the critical colour, and the asset table | The badges, `AssetRef`, `Value`, `Duration`, `Time`, Kumo `Input` with `error`, `AssetTable` |
+| `/patterns/detail` | App | Detail view: header with state, version and change, figures, latency with target, rollout, 90 days, history, facts | `Breadcrumbs`, `StatTile`, `LineChart`, `Stepper`, `UsageMeter` (progress), `StatusStrip`, `Timeline` |
+| `/patterns/components` | App | Every badge kind, the standard forms, a form with validation in the critical colour, and the asset table | The badges, `AssetRef`, `Value`, `Duration`, `Time`, Kumo `Input` with `error`, `AssetTable` |
+| `/patterns/shell` | App | Avatars in four sizes, the four callouts, an empty state with an action | `Avatar`, `Callout`, `EmptyState`, `BrandButton` |
+| `/kumo` | App | Kumo in place, one section each for structure, navigation, components, and graphics and metrics; the regression check after a Kumo upgrade | Kumo `Grid`, `LayerCard`, `Flow`, `Tabs`, `Breadcrumbs`, `Table`, `Meter`, `TimeseriesChart` |
 
 - **Two frames.** `SiteFrame` and `DocsLayout` carry pages read top to bottom; `AppFrame` carries anything a person checks, compares or acts on. A route chooses with `staticData.page.frame` (`"site"`, or the default `"app"`). Never both on one page.
 - **Detail on hover.** Every mark, cell and region carries `dataTip(title, ...points)`; one `DataTipLayer` per frame draws it on hover and keyboard focus, and Escape closes it. A popover never holds the only copy of a figure.
 - **Theme colours against the information palette.** Chrome is black and white with one red for "needs you". On data: health is green, yellow, red; information is blue (`info`, `data-1`); change is violet; absence is an outline in `line-strong` or `data-other`; intensity is the sequential blue ramp. The styles are in `packages/ui/src/secretcity-viz.css`, every colour a `var()` of a token.
 - **Planned is still real.** A figure waiting for data is drawn whole and muted with one line on what it waits for (`StatTile` `inactive`).
-- The Kumo showcase stays under Reference (`/kumo`) as the component reference; `/shell` shows the frame's pieces.
+- **Markdown for agents.** A page with `markdown: true` in `apps/web/src/lib/site-map.ts` ships a Markdown edition in `apps/web/public` (its path with `.md`, `/index.md` for Home), and `MarkdownActions` puts Copy as Markdown and Open as Markdown in the app frame's header row or above a site page. `vp run agent-docs:generate` writes `/index.md`, `/llms.txt` and `/llms-full.txt`; `vp run agent-docs:check` runs in `ready`.
+- The Kumo showcase is the one `/kumo` page, a section for each kind of component, as the component reference; `/patterns/shell` shows the frame's avatars, callouts and empty states.
 
 ### Hero visuals
 
-The kit's hero visuals are ported from the secretcity ops app and keep its geometry, timing and motion rules. Each is coloured only through tokens and draws neutral sample data on the pattern pages.
+The kit's hero visuals share one set of geometry, timing and motion rules. Each is coloured only through tokens and draws neutral sample data on the pattern pages.
 
-| Component | What it shows | Ported from |
-| --- | --- | --- |
-| `FlowField`, `FlowLink`, `FlowPath` | A connector: a hairline rail at a third strength, comets that ease along it (volume is comet count, 0 to 6; activity is pace), a ring that pings on arrival, coloured by `state` (`neutral`, `info`, `change`, `good`, `warn`, `serious`, `crit`). `held` draws an inactive rail dotted with nothing moving. | `packages/ops-ui/src/kit/flow-link`, `network-map/flow-path.tsx` |
-| `PlaceMap` | The dotted world with its coast, a source node at the left where flows start, a mark per place by its kind, flows to each place and on to a hub, codes placed clear of neighbours. | `command-centre/network-map` (`sky.tsx`, `places.ts`, `world-dots.ts`) |
-| `DottedGlobe` | An orthographic globe of land dots with bubbles sized by area, place marks by kind, a card per place on hover and focus, and a ranked list if the land fails to load. It turns 10 degrees each way over 40 seconds. | `blog/blocks-globe` |
-| `PipelineFlow` | Sources into an intake ring by share, the set-aside arc and drop, a store and a serving station, fanned out to consumers. One drawing from 1000px of its own width; stacked with short beams below that. | `records/flow` |
+| Component | What it shows |
+| --- | --- |
+| `FlowField`, `FlowLink`, `FlowPath` | A connector: a hairline rail at a third strength, comets that ease along it (volume is comet count, 0 to 6; activity is pace), a ring that pings on arrival, coloured by `state` (`neutral`, `info`, `change`, `good`, `warn`, `serious`, `crit`). `held` draws an inactive rail dotted with nothing moving. |
+| `PlaceMap` | The dotted world with its coast, a source node at the left where flows start, a mark per place by its kind, flows to each place and on to a hub, codes placed clear of neighbours. |
+| `DottedGlobe` | An orthographic globe of land dots with bubbles sized by area, place marks by kind, a card per place on hover and focus, and a ranked list if the land fails to load. It turns 10 degrees each way over 40 seconds. |
+| `PipelineFlow` | Sources into an intake ring by share, the set-aside arc and drop, a store and a serving station, fanned out to consumers. One drawing from 1000px of its own width; stacked with short beams below that. |
 
 - **Motion stops.** Every flow pauses while off screen and stops under `prefers-reduced-motion`, keeping a still comet near its arrival end so its state still reads; `motion="reduced"` forces the still picture. The globe stops turning under the pointer, on focus, off screen, in a hidden tab and under reduced motion.
 - **Colour by meaning.** Flow is information, so it moves in `info`; a flow into a place that needs a look takes the place's state. A theme restyles a flow state through `--sc-flow-colour` on `.sc-flow[data-state="…"]`.
@@ -544,7 +547,7 @@ Two sources, one rule each.
 
 ## Accessibility
 
-The contrast thresholds are the ones `tools/ui-audit` checks in the monorepo, and the token pairs below meet them in both modes. `token-contrast.test.ts` computes every pair and fails under the minimum.
+The contrast thresholds below are the ones `preview-verify`'s contrast audit checks on a Preview, and the token pairs meet them in both modes. `token-contrast.test.ts` computes every pair and fails under the minimum.
 
 | Element                                               | Minimum                                                                      | Where it comes from                                                                                       |
 | ----------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -556,51 +559,10 @@ The contrast thresholds are the ones `tools/ui-audit` checks in the monorepo, an
 
 - Keyboard: every control reachable in reading order with the focus ring visible; no keyboard traps; menus and dialogs close with Escape and return focus.
 - Targets: at least 24px square; Kumo `sm` buttons meet this, avatars in menus are decorative.
-- Landmarks: one `header`, the left rail named "Primary" (an `aside`, a `nav` while it slides over a narrow screen), the dock named for the chat, section subnav named for its section, one `main` with `id="main"`, one `footer`. The skip link is first.
+- Landmarks: one `header`, the left rail named "Primary" (an `aside`, a `nav` while it slides over a narrow screen), the assistant panel named for the assistant, section subnav named for its section, one `main` with `id="main"`, one `footer`. The skip link is first.
 - Names: icon-only buttons have `aria-label`; avatars beside a name are `aria-hidden`; the tile has `role="img"` and "<name> logo"; a vendor mark beside its name is `aria-hidden`.
 - Status never by colour alone: a health badge always has its word, a severity badge its P number. Motion respects `prefers-reduced-motion`.
-- Run `tools/ui-audit` (monorepo) against any new page in both modes before handing it back.
-
-## Decisions
-
-The decisions behind this standard, as made on 13 Nov 2026 unless dated otherwise.
-
-| #   | Decision                                 | What was chosen                                                                                                                                              |
-| --- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Badges                                   | Yes. Rounded pills in the heading font; hard square number icons with code text are an anti-pattern                                                               |
-| 2   | The ops palette                          | No ops accent (garnet is retired): the standard data colours, blue for a single series, with health and status words consolidated into badges                     |
-| 3   | Severity colour                          | A strict green, yellow, red pattern for health; severity starts at the danger red; an all-good scale starts at green                                              |
-| 4   | "Needs you"                              | Keeps the theme red, as a badge only                                                                                                                              |
-| 5   | The light theme                          | Inverted: a soft ground with content on white                                                                                                                     |
-| 6   | The frame and the dock's sizes           | Yes: uniform 64px header and footer rows; the dock 57px closed and 520px open, serving the Cloudflare OS origin as a frame                                        |
-| 7   | The dock's resting state                 | Closed, and it remembers                                                                                                                                          |
-| 8   | The dark theme's ground                  | Kept at `#000000`                                                                                                                                                 |
-| 9   | Standard forms and icons                 | Standard forms for an asset (prominent, linked to the asset register), a measured value and a time; the icon standard across Phosphor and product icons |
-| 10  | A greyscale palette                      | Ruled out. Decided: a palette built only from steps of grey between dark and light is not viable for status or data. He stated it as already ruled out earlier; no earlier written record exists |
-| 11  | Grey is never emphasis                   | Amended at 17:45 on 13 Nov 2026: a grey, outlined or solid-ink badge must not be used to emphasise information or data. Information is blue, change is violet; lifecycle moves from ink and outline to blue; the outline stays only for a state of absence and P4; added and removed text is never green and red |
-| 12  | `data-1` is blue; direction is green and red with a sign | Unchanged from the first design system                                                                                                          |
-| 13  | Pattern surfaces (28 Nov 2026)           | The kit app shows agnostic pattern surfaces with neutral sample data, ported from ops: a landing page, guides three levels deep, an overview dashboard, charts, status lines, tables, flows and a map, a detail view and the colour reference ([Pattern surfaces](#pattern-surfaces)) |
-| 14  | Series order beside health (28 Nov 2026) | Blue, orange, pink, plum (`data-1`, `data-2`, `data-5`, `data-13`); green, yellow and red are never series colours                                 |
-| 15  | The primary button (28 Nov 2026)         | Solid black in light, white in dark; the theme red is for "needs you" only. Validation errors take the critical status colour                    |
-| 16  | Themes shipped (28 Nov 2026)             | Two presets, `secretcity` (the default) and `kumo`, each in system, light and dark. Every pattern page works in all six                          |
-
-### Where the kit departs from the drawings
-
-The agreed page was drawn from stand-in values. Where the kit differs, it is declared here.
-
-| What | The drawings | The kit | Why |
-| --- | --- | --- | --- |
-| A fourth health value | Three: Healthy, Degraded, Down | `unknown` as well, drawn as an outline with a muted dot | A thing that has not been checked is none of the three. It is a state of absence, so it takes the outline and no health colour |
-| Good-scale step 1 | White text on `data-good` | Dark text (`data-on-fill`), 5.90 to 1 | White on that green is 3.35 to 1 and fails the 4.5 to 1 minimum for text |
-| Dark chrome | `#0a0a0a`, a step off the ground | `#000000`, the same colour as the dark ground | The dark theme was kept as it was (decision 8). Dark header, footer and rail rows are 1.00 to 1 against the ground and are set apart only by the `line` hairline |
-| Other dark and ink values | `#0b0b0b` ink, `#5b5b58` muted; dark `#f0efec`, `#a3a29b`, `#2c2c2c` | The design system's own: `#0a0a0a`, `#595959`; dark `#f5f5f5`, `#a6a6a6`, `#2e2e2e` | The drawings stood in for the tokens; the tokens did not change |
-| Tints | `color-mix` at 14, 22 or 24 percent | Fixed values computed from the same mix on `surface` | A token is one value per mode, and the contrast test can check it |
-| The frame's source | The chat's "pop-out page" | The root of the chat's origin | The setting is an origin, so the policy and the frame name the same thing. The chat serves what it wants there |
-| Asset rows | Drawn as a grid | An HTML table with a fixed health column | A table keeps every column aligned by construction and reads as a table to assistive technology |
-| Theme red in one view | Once | Can be twice: a page's "Needs you" and the count on the dock's closed rail | Both are "needs you". The rail's count shows only when the chat reports one |
-
-
-The theme red is applied uniformly to the defined core elements (the brand mark, the active navigation marker, "needs you") and is not extended to any element that presents data, nor to a button.
+- Run `vp run preview:verify` against any new page in both modes before handing it back ([delivery](delivery.md)).
 
 ## Changing the system
 

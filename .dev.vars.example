@@ -1,5 +1,0 @@
-# Copy to .dev.vars for local workerd development only.
-APP_ENV=local
-LOCAL_USER_EMAIL=admin@example.test
-ACCESS_TEAM_DOMAIN=
-ACCESS_AUD=

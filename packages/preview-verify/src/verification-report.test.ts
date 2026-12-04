@@ -89,7 +89,7 @@ describe("buildVerificationReport", () => {
 });
 
 describe("renderVerificationMarkdown", () => {
-  test("starts with the heading the PR queue tool looks for", () => {
+  test("starts with the default heading", () => {
     const markdown = renderVerificationMarkdown(buildVerificationReport(inputWith(cleanPage)));
     expect(markdown.split("\n")[0]).toBe(VERIFICATION_REPORT_HEADING);
     expect(VERIFICATION_REPORT_HEADING).toBe("## Verification report");

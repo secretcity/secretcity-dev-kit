@@ -10,6 +10,8 @@ tags: [decision, cloudflare, alchemy]
 
 # Alchemy app resource lifecycle
 
+> Note for the public release: this record is kept as written. It names the maintainer's private tooling (`cf-vault`, the account baseline repository, an agent deployment guard); the kit needs none of them.
+
 ## Context
 
 The kit's [architecture](../docs/architecture.md) assigns Worker builds, production deployment, and branch Previews to Workers Builds. It does not define an app-repository mechanism for creating or tracking supporting Cloudflare resources. The base kit's baseline Worker currently has no D1, KV, R2, Queue, Workflow, or Durable Object binding, while consumers may need such resources.

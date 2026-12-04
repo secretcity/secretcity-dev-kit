@@ -3,7 +3,6 @@
  * rows every 1.5 degrees of latitude from 82.5 N to 57.5 S, each row cut into columns about 1.5
  * degrees of ground apart. A row lists its runs of land columns as `start, length, start, ...`.
  * About 4,800 dots. Loaded on demand by `DottedGlobe` (it draws the sphere without it first).
- * Ported from the secretcity ops app, unchanged.
  */
 export const LAND_TOP = 82.5;
 export const LAND_STEP = 1.5;

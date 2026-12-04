@@ -128,7 +128,6 @@ const SCRIPTS_WEB = {
   build: "vp run typegen && cf build",
   deploy: "cf deploy",
   "preview:deploy": "cf previews deploy",
-  "preview:verify": 'preview-verify --app-dir . --url "$PREVIEW_URL"',
   "d1:migrate:local": "node migrate-local-d1.mjs",
   "infra:plan": "vp exec alchemy plan --stage prod",
   "infra:deploy": "vp exec alchemy deploy --stage prod",
@@ -159,6 +158,7 @@ function sortedRecord(record: Record<string, string>): Record<string, string> {
 
 function packageJson(identity: AppIdentity, templatePackage: string): string {
   const template = JSON.parse(templatePackage) as {
+    scripts: Record<string, string>;
     dependencies: Record<string, string>;
     devDependencies: Record<string, string>;
   };
@@ -169,7 +169,10 @@ function packageJson(identity: AppIdentity, templatePackage: string): string {
     private: true,
     description: identity.description,
     type: "module",
-    scripts: web ? SCRIPTS_WEB : SCRIPTS_SERVICE,
+    // The template's `preview:verify` names the pages of the site map the app copies.
+    scripts: web
+      ? { ...SCRIPTS_WEB, "preview:verify": template.scripts["preview:verify"] }
+      : SCRIPTS_SERVICE,
     dependencies: web
       ? template.dependencies
       : sortedRecord({ "@secretcity/app-worker": "workspace:*" }),

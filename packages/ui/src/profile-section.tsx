@@ -50,7 +50,7 @@ export interface ProfileFieldRowProps {
 /** One labelled row: the label in the `table-header` style on the left, the value on the right. */
 export function ProfileFieldRow({ children, hint, label }: ProfileFieldRowProps) {
   return (
-    <div className="grid gap-1 border-b border-line py-3 sm:grid-cols-[12rem_1fr] sm:gap-6">
+    <div className="grid gap-1 border-b border-line py-3 last:border-b-0 sm:grid-cols-[12rem_1fr] sm:gap-6">
       <dt className="nav">{label}</dt>
       <dd className="small m-0 min-w-0 text-ink">
         {children}

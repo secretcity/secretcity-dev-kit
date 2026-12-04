@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { LineChart } from "echarts/charts";
 import {
   BrushComponent,
@@ -12,7 +12,7 @@ import { ChartPalette, TimeseriesChart } from "@cloudflare/kumo/components/chart
 import { Grid, GridItem } from "@cloudflare/kumo/components/grid";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { Meter } from "@cloudflare/kumo/components/meter";
-import { palette, KindBadge } from "@secretcity/ui";
+import { CodeBlock, palette, KindBadge } from "@secretcity/ui";
 import type { AppColorMode, AppThemePreset } from "../lib/app-settings.ts";
 
 echarts.use([
@@ -26,12 +26,15 @@ echarts.use([
 
 type Timeseries = ComponentProps<typeof TimeseriesChart>["data"][number];
 
+const CHART_NAME =
+  "Line chart: requests and errors per hour over the last eight hours (illustrative)";
+
 const requestSamples = [32_000, 36_000, 31_000, 45_000, 42_000, 51_000, 48_000, 58_000];
 const errorSamples = [420, 390, 510, 470, 610, 520, 490, 560];
 
 /**
  * Creates the sample series. The secretcity theme takes the design system's data palette: requests
- * are categorical slot 1, and errors take the reserved critical status colour because they mean bad.
+ * are categorical slot 1 and errors slot 2: the health colours are never a series.
  * The Kumo theme keeps Kumo's own chart palette.
  */
 export function createMetricSeries(themePreset: AppThemePreset, isDarkMode: boolean): Timeseries[] {
@@ -53,7 +56,7 @@ export function createMetricSeries(themePreset: AppThemePreset, isDarkMode: bool
       name: "Errors",
       data: toPoints(errorSamples),
       color: usesBrandTheme
-        ? palette.critical(isDarkMode)
+        ? palette.series(2, isDarkMode)
         : ChartPalette.semantic("Attention", isDarkMode),
     },
   ];
@@ -81,18 +84,28 @@ export function KumoMetricsPage({
     return () => mediaQuery.removeEventListener("change", updateSystemMode);
   }, [colorMode]);
 
+  const chartRef = useRef<HTMLDivElement>(null);
+  // Kumo's chart draws a focusable role="img" box with no name: give it one.
+  useEffect(() => {
+    chartRef.current
+      ?.querySelector<HTMLElement>('[role="img"]')
+      ?.setAttribute("aria-label", CHART_NAME);
+  });
+
   const isDarkMode = colorMode === "dark" || (colorMode === "system" && systemDark);
   const chartData = createMetricSeries(themePreset, isDarkMode);
 
   return (
-    <div className="flex flex-col gap-8">
-      <section className="flex flex-col gap-2">
-        <h2 className="text-2xl font-semibold tracking-tight text-ink">Graphics and metrics</h2>
+    <section aria-labelledby="kumo-metrics" className="flex flex-col gap-8">
+      <div className="flex flex-col gap-2">
+        <h2 className="text-h2 text-ink" id="kumo-metrics">
+          Graphics and metrics
+        </h2>
         <p className="max-w-3xl text-sm leading-6 text-ink-muted">
           Use metric cards for key values, Meter for known quotas, and TimeseriesChart for trends.
           These values are illustrative only and are not connected to production telemetry.
         </p>
-      </section>
+      </div>
 
       <Grid variant="3up" gap="sm">
         <GridItem>
@@ -134,39 +147,43 @@ export function KumoMetricsPage({
           </div>
           <KindBadge>Last 8 hours</KindBadge>
         </div>
-        <TimeseriesChart
-          echarts={echarts}
-          data={chartData}
-          height={320}
-          isDarkMode={isDarkMode}
-          xAxisName="Time"
-          xAxisTickFormat={(timestamp) =>
-            new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-          }
-          yAxisName="Requests"
-          tooltipFooter="Illustrative Kumo metrics sample"
-          ariaDescription="Illustrative requests and errors over the last eight hours."
-        />
+        <div ref={chartRef}>
+          <TimeseriesChart
+            echarts={echarts}
+            data={chartData}
+            height={320}
+            isDarkMode={isDarkMode}
+            xAxisName="Time"
+            xAxisTickFormat={(timestamp) =>
+              new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+            }
+            yAxisName="Requests"
+            tooltipFooter="Illustrative Kumo metrics sample"
+            ariaDescription="Illustrative requests and errors over the last eight hours."
+          />
+        </div>
       </LayerCard>
 
-      <LayerCard className="flex flex-col gap-3 p-5">
+      <div className="flex flex-col gap-3">
         <h3 className="font-semibold text-ink">Chart setup</h3>
         <p className="text-sm leading-6 text-ink-muted">
           Kumo charts accept an ECharts core instance so the app can register and bundle only the
           chart modules it uses. The Kumo theme uses `ChartPalette`. The secretcity theme uses the
           design system's data palette from `palette` in `@secretcity/ui`: categorical slots in a
-          fixed order, status colours only for good and bad, and never the brand red.
+          fixed order. Health colours are never a series, and neither is the brand red.
         </p>
-        <pre className="overflow-x-auto rounded-none bg-surface-raised p-4 text-xs text-ink">
-          <code>{`echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer]);
+        <CodeBlock
+          code={`echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer]);
 
 <TimeseriesChart
   echarts={echarts}
   data={series}
   isDarkMode={isDarkMode}
-/>`}</code>
-        </pre>
-      </LayerCard>
-    </div>
+/>`}
+          label="chart setup"
+          language="tsx"
+        />
+      </div>
+    </section>
   );
 }

@@ -1,0 +1,59 @@
+# secretcity dev kit
+
+> A baseline for web apps on Cloudflare Workers, written for coding agents and the people who work with them. React and Kumo, Cloudflare Access sign-in checked by the Worker, a D1 user directory and Alchemy for supporting resources.
+
+Every page here has a Markdown edition: a page's path with `.md`. The rules that never change are in AGENTS.md; run `vp run ready` before you hand back and never deploy or merge.
+
+An address that holds no file answers with the app's HTML page, not an error, so take paths from llms.txt and do not guess them.
+
+## Start here
+
+- [Home](/index.md): What the kit is, the rules, the starter prompts, the skills and the patterns
+- [AGENTS.md](https://github.com/secretcity/secretcity-dev-kit/blob/main/AGENTS.md): The rules that never change and the skills table
+- [Baseline](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/baseline.md): The contract every app keeps, rule by rule
+- [Design system](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/design-system.md): Tokens, components and the pattern pages to copy
+- [All pages in one file](/llms-full.txt): Every edition below, concatenated
+
+## Guides
+
+- [Guides](/guides.md): How to build a page with the kit, from the frame down to a single figure.
+- [Data display](/guides/data-display.md): Show the summary first and keep the detail one step away.
+- [Choosing a chart](/guides/charts.md): Start from the reader’s question, not from the data.
+- [Colour](/guides/colour.md): Theme colours against the information palette: every token with its meaning, the scales, where each colour goes, and do and don't.
+
+## Patterns
+
+- [Overview](/patterns.md): Everything at a glance: what needs you, the overall state, six figures, the map, then the groups. Detail is one click or one hover away. The data is a neutral sample.
+- [Charts](/patterns/charts.md): One form per question. Single measures in the first data colour, categories in the order beside health, states in health colours.
+- [Status](/patterns/status.md): Line status: one row per thing, its state in a badge, its history in a strip; hourly states, activity, a timeline and a lifecycle.
+- [Tables](/patterns/tables.md): Tables: dense, sortable and calm. Colour only where a row needs a look.
+- [Detail view](/patterns/detail.md): One thing in depth: its state, figures, latency against target, the rollout, 90 days and its history.
+- [Flows and map](/patterns/flows.md): Where things are and how they move: a map for place, a pipeline for sequence.
+
+## Building blocks
+
+- [Components](/patterns/components.md): Every badge kind, the standard forms, a form with validation and the asset table, on neutral sample data.
+- [Shell parts](/patterns/shell.md): The shell parts no other page shows: avatars, callouts and the empty state.
+- [Kumo components](/kumo.md): Kumo in place, themed by the kit: structure, navigation, components, and graphics and metrics, and the regression check for an upgrade.
+
+## Skills
+
+- [new-app](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/new-app/SKILL.md): Start a web app from the kit
+- [new-service](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/new-service/SKILL.md): Start a headless Worker
+- [add-page](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/add-page/SKILL.md): Add a screen, form, table or chart
+- [use-pattern-pages](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/use-pattern-pages/SKILL.md): Draw any screen: copy a pattern page
+- [ui-guidelines](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/ui-guidelines/SKILL.md): Colour, badges, icons, names, voice
+- [kumo-packaging](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/kumo-packaging/SKILL.md): Kumo looks off-brand, or upgrade Kumo
+- [design-system-theme](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/design-system-theme/SKILL.md): Tokens, app name, tile, rebrand
+- [assistant-panel](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/assistant-panel/SKILL.md): Connect an assistant to the panel
+- [add-resource](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/add-resource/SKILL.md): Add a D1 table, R2, KV or Queue
+- [manage-state-and-config](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/manage-state-and-config/SKILL.md): State, stages, migrations, secrets
+- [deploy](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/deploy/SKILL.md): Hand a deploy to the person
+- [ship-change](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/ship-change/SKILL.md): Pull request and verified Preview
+- [verify-preview](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/verify-preview/SKILL.md): Prove a Preview works
+- [align-app](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/align-app/SKILL.md): Bring a running app onto a release
+- [release-baseline](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/release-baseline/SKILL.md): Maintainer, optional: cut a kit release
+
+## Starter prompts
+
+- [Starter prompts](/index.md#start): 9 prompts to paste into a coding agent: Start a new app (`new-app`); Start a headless Worker (`new-service`); Add a page (`add-page`, then `use-pattern-pages`); Add a resource (`add-resource`); Ship a change (`ship-change`); Verify a Preview (`verify-preview`); Align an app with a release (`align-app`); Hand over a deploy (`deploy`); Change the theme (`design-system-theme`)

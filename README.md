@@ -1,37 +1,21 @@
 # secretcity-dev-kit
 
-A baseline for building web apps on Cloudflare: React with Cloudflare's Kumo components, one design system, sign-in by Cloudflare Access that fails closed, and a guided deploy to your own account. Clone it and deploy the demo app in a few minutes, or start your own app from it, by hand or by asking a coding agent.
+A baseline for web apps on Cloudflare Workers: React with Cloudflare's [Kumo](https://github.com/cloudflare/kumo) components, one design system, sign-in by Cloudflare Access that fails closed, a D1 user directory, and a guided deploy to your own account. Clone it and deploy the demo app, or start your own app from it, by hand or by asking a coding agent. The kit's own app (`apps/web`) explains the kit; run it to read it.
 
-## Prerequisites
+## Start
 
-- A Cloudflare account. The free plan is enough: the kit uses Workers, D1, R2 and Cloudflare Access (free for up to 50 people).
-- Zero Trust set up on that account, with a team name (Cloudflare dashboard, Zero Trust; the first visit asks for one).
-- A workers.dev subdomain (dashboard, Workers & Pages; the first visit asks you to choose one).
-- Vite+ (`vp`) from https://viteplus.dev/guide/. `vp install` then fetches the pinned Node.js 24.21.0 and pnpm 12.18.0 for you.
-- [Copier](https://copier.readthedocs.io), only if you start your own app from the template (below).
+1. Install [Vite+](https://viteplus.dev/guide/) (`vp`), then clone and install.
 
-## Clone and deploy
+   ```sh
+   git clone https://github.com/secretcity/secretcity-dev-kit.git
+   cd secretcity-dev-kit
+   vp install
+   ```
 
-```sh
-git clone https://github.com/secretcity/secretcity-dev-kit.git
-cd secretcity-dev-kit
-vp install
-cp .env.example .env
-```
+2. Look at it locally. `vp run dev` signs you in as `admin@example.test`; Home explains the kit and `/kumo` shows every component.
+3. Deploy it to your Cloudflare account, or follow [first deploy](docs/first-deploy.md) for what you need first (an account, Zero Trust, an API token). `vp run deploy` shows a plan and waits for you to type `yes`.
 
-Open `.env` and fill in `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (git ignores the file; the token's permissions are listed in [first deploy](docs/first-deploy.md)). Then deploy.
-
-```sh
-vp run deploy
-```
-
-You see it check your token, read the account, and offer to create Alchemy's state store (a small Worker that remembers what the kit created) and to fill in `service.yaml` with your address and team domain. It then shows a plan of every change and waits for you to type `yes`; it never runs unattended. When it finishes it prints the app's address, `https://<id>.<subdomain>.workers.dev`.
-
-Open the address and sign in with the address you listed: Cloudflare Access emails you a one-time code. You land in the app, and `/admin/users` lists you as `admin`. Commit `service.yaml` and `apps/web/deployment.json` afterwards. [First deploy](docs/first-deploy.md) has the details and the check; [troubleshooting](docs/troubleshooting.md) covers what can go wrong. To work locally instead, `vp run dev` signs you in as `admin@example.test`, and `/kumo` shows every component.
-
-## Start your own app from the template
-
-Copier copies the kit into a new folder and lets the app take later kit releases as a reviewable diff. `<tag>` is a release tag; `git ls-remote --tags https://github.com/secretcity/secretcity-dev-kit.git` lists them.
+To start your own app from the template instead, use [Copier](https://copier.readthedocs.io). Replace `<tag>` with a release tag (`git ls-remote --tags https://github.com/secretcity/secretcity-dev-kit.git` lists them).
 
 ```sh
 copier copy --vcs-ref <tag> https://github.com/secretcity/secretcity-dev-kit.git ./chores
@@ -40,107 +24,43 @@ git init -b main
 vp install
 vp run kit:init -- --id chores --repository you/chores --name Chores --tile c
 vp run ready
-vp run dev
 ```
 
-Copier makes a folder but not a Git repository, so `git init -b main` comes before `vp install` (its `prepare` script runs `vp config`, which sets up Git hooks). `vp run ready` runs every check; **done when** it passes on the untouched copy. Deploy it the same way as above, with `vp run deploy`.
+`vp run ready` runs every check and should pass on the untouched copy. A later kit release arrives with `copier update` ([architecture](docs/architecture.md#taking-kit-updates)).
 
-## Or ask your agent
-
-Tell a coding agent to do the work for you. For example:
+## Ask an agent
 
 ```text
-Clone https://github.com/secretcity/secretcity-dev-kit.git, read AGENTS.md, and start a new app from
-it called "Chores": a small app my family can use to track chores. Run `vp run ready` before you
-hand back, tell me which checks ran, and give me the exact commands for any step that changes my
-Cloudflare account. Do not deploy it yourself.
+Clone https://github.com/secretcity/secretcity-dev-kit.git, read AGENTS.md, and start a new app
+from it called "Chores": a small app my family can use to track chores. Run `vp run ready` before
+you hand back, tell me which checks ran, and give me the exact commands for any step that changes
+my Cloudflare account. Do not deploy it yourself.
 ```
 
-[`AGENTS.md`](AGENTS.md) is written for the agent: how to start an app, where everything lives, which files are generated and which steps it hands back to you. It also finds the kit's task skills in [`skills/`](skills) (`.claude/skills` links to it for Claude Code). Each skill ends in a check the agent must pass.
+[`AGENTS.md`](AGENTS.md) holds the rules and the table of task skills in [`skills/`](skills); each skill ends in a check. Every page of the app also has a Markdown edition, and `/llms.txt` and `/llms-full.txt` list them for agents.
 
-## What you get
+## Docs
 
-| Area      | What the kit decides                                                                                                                                                                               |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| App       | React 19 and [Kumo](https://github.com/cloudflare/kumo) on one Cloudflare Worker, built with Vite+                                                                                                 |
-| Design    | The secretcity.dev design system as generated tokens, a Kumo theme, a per-app letter tile and icons, and a chart palette: [design system](docs/design-system.md), [Kumo integration](docs/kumo.md) |
-| Sign-in   | Cloudflare Access in front, with the people you list in `service.yaml`; the Worker verifies the Access token itself and fails closed                                                               |
-| Users     | A D1 user directory with admin and member roles, an admin page, and per-user light and dark preference                                                                                             |
-| Resources | Each app's [Alchemy](https://alchemy.run) stack owns its databases; you review every plan                                                                                                          |
-| Deploys   | One guided command, `vp run deploy`, with a plan you confirm; optionally Workers Builds for Previews: [first deploy](docs/first-deploy.md), [delivery](docs/delivery.md)                           |
-| Security  | A strict Content Security Policy with no inline scripts or styles, self-hosted fonts, and CI with a full-history secret scan                                                                       |
-| Assistant | The [assistant panel](docs/assistant.md): one frame from the assistant's origin, with an admin on/off switch                                                                                       |
-| Updates   | Copier-tracked releases, so apps take kit improvements as a reviewable diff                                                                                                                        |
+Each fact has one owner. Follow the link; nothing else repeats it.
 
-Read next: [first deploy](docs/first-deploy.md), [architecture](docs/architecture.md).
+| Doc                                                  | Owns                                                                  |
+| ---------------------------------------------------- | --------------------------------------------------------------------- |
+| [`AGENTS.md`](AGENTS.md)                             | The rules that never change, the skills, the generated files          |
+| [`docs/baseline.md`](docs/baseline.md)               | Every `BL-*` rule, `service.yaml`, who may sign in, versioning        |
+| [`docs/first-deploy.md`](docs/first-deploy.md)       | What you need, the token's permissions, the deploy, secrets           |
+| [`docs/delivery.md`](docs/delivery.md)               | Previews, promotion, pull requests, migrations, the delivery rules    |
+| [`docs/state.md`](docs/state.md)                     | Where Alchemy keeps state, exports, teardown                          |
+| [`docs/architecture.md`](docs/architecture.md)       | Layout, routing, identity, data, browser security, taking kit updates |
+| [`docs/design-system.md`](docs/design-system.md)     | The look: colour, badges, forms, frames, tokens, themes               |
+| [`docs/kumo.md`](docs/kumo.md)                       | How Kumo is themed and which defaults the kit overrides               |
+| [`docs/assistant.md`](docs/assistant.md)             | The optional assistant panel                                          |
+| [`docs/overlay.md`](docs/overlay.md)                 | A copy of the kit with its own theme and defaults                     |
+| [`docs/troubleshooting.md`](docs/troubleshooting.md) | Symptoms and fixes, costs and limits, pinned betas                    |
+| [`decisions/`](decisions)                            | Architecture decision records                                         |
+| [`CHANGELOG.md`](CHANGELOG.md)                       | Each release and its migration steps                                  |
+| [`skills/`](skills)                                  | Task procedures for agents                                            |
 
-## Releases and docs
-
-The current release is **1.3.0** (tag `v1.3.0`, 2 December 2026). Every release, what it contains and its migration steps are in the [CHANGELOG](CHANGELOG.md). Apps claim the minor they conform to in `service.yaml` `baseline.version`.
-
-| Doc                                                                                    | Read it for                                                               |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| [`docs/first-deploy.md`](docs/first-deploy.md), [`docs/state.md`](docs/state.md)       | Taking an app live; where Alchemy keeps its state                         |
-| [`docs/troubleshooting.md`](docs/troubleshooting.md)                                   | Symptoms and fixes, costs and limits, upgrades                            |
-| [`docs/baseline.md`](docs/baseline.md)                                                 | The contract: the `BL-*` rules every app keeps, including who may sign in |
-| [`docs/architecture.md`](docs/architecture.md), [`docs/delivery.md`](docs/delivery.md) | Who owns which resource; Previews, promotion, secrets                     |
-| [`docs/design-system.md`](docs/design-system.md), [`docs/kumo.md`](docs/kumo.md)       | Look and feel; Kumo overrides                                             |
-| [`docs/assistant.md`](docs/assistant.md)                                               | The optional assistant panel                                              |
-| [`docs/overlay.md`](docs/overlay.md)                                                   | A copy of the kit with its own theme and defaults (an overlay)            |
-| [`skills/`](skills)                                                                    | Task skills for agents                                                    |
-| [`docs/how-we-work.md`](docs/how-we-work.md)                                           | How changes are made                                                      |
-
-## Taking a release
-
-An app made with Copier takes a newer kit release as a reviewable diff. Work on a branch, never on `main`.
-
-```sh
-copier update --vcs-ref <tag>
-```
-
-Copier merges the release into your files and stops at any conflict; resolve each one. Replace `<tag>` with the release tag you are taking (the [CHANGELOG](CHANGELOG.md) lists them). Then regenerate what the release may have changed, one command at a time.
-
-```sh
-vp run tokens:generate
-```
-
-You will see the design-token files rewritten (no change if nothing moved).
-
-```sh
-vp run brand:generate
-```
-
-You will see the brand files rewritten (no change if nothing moved).
-
-```sh
-vp run baseline:sync-migrations
-```
-
-You will see the baseline migration copies refreshed in `migrations/`.
-
-Set `baseline.version` in `service.yaml` to the release you took, then run the check.
-
-```sh
-vp run ready
-```
-
-You will see every check pass. If `baseline-check` names a rule, follow the matching "Migrating an app on x" list in the [CHANGELOG](CHANGELOG.md) for each release since your app's version; the `align-app` skill walks through it. Review the diff and open a pull request; a person merges it.
-
-## Words used here
-
-| Word           | Meaning                                                                                                                  |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Baseline       | The contract every app keeps: the `BL-*` rules in [`docs/baseline.md`](docs/baseline.md), checked by `baseline-check`    |
-| The assistant  | Any assistant site the app's assistant panel frames; its origin is `frame.assistant.origin` in `service.yaml` (optional) |
-| Asset register | An asset register; `frame.atlasUrl` is where asset names link to (optional, empty by default)                            |
-| Access         | Cloudflare Access: the sign-in in front of your Worker; the Worker also checks its token itself                          |
-| Access AUD     | The audience tag that names one Access application; the Worker accepts only tokens for its own                           |
-| Alchemy        | The tool that declares and creates an app's supporting resources (databases and the like); you review every plan         |
-| Workers Builds | Cloudflare's build service: optionally it deploys `main` to production and each other branch to a Preview                |
-| Preview        | A copy of the app built from a branch, behind the same sign-in, with its own preview data                                |
-| Copier         | The tool that copies this kit into a new folder and later merges newer releases (needed only for derived apps)           |
-| Vite+ (`vp`)   | The toolchain that installs, builds, checks and runs everything here                                                     |
-| Kumo           | Cloudflare's component library, themed by the kit ([`docs/kumo.md`](docs/kumo.md))                                       |
+The current release is **1.3.0** (tag `v1.3.0`, 2 December 2026). Apps record the minor they conform to in `service.yaml` `baseline.version`.
 
 ## Licence
 

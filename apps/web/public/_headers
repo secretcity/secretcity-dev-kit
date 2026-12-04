@@ -11,3 +11,10 @@
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+# The Markdown editions and llms files are UTF-8 text: say so, so a browser or agent does not guess.
+/*.md
+  Content-Type: text/markdown; charset=utf-8
+
+/*.txt
+  Content-Type: text/plain; charset=utf-8

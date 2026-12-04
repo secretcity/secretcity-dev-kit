@@ -25,7 +25,7 @@ const SHELL_HTML = `<!doctype html><title>spa</title>
 <button aria-label="Account menu for Test">Test</button>
 <script>addEventListener("load", () => navigator.serviceWorker.register("/sw.js"));</script>`;
 
-/** The finance PWA's shape: a worker that answers every navigation with the cached app shell. */
+/** A PWA's shape: a worker that answers every navigation with the cached app shell. */
 const SERVICE_WORKER_JS = `
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));

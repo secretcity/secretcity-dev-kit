@@ -1,10 +1,10 @@
 import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { SINGLE_SERIES_COLOUR, stateColour } from "./chart-series.ts";
 import { dataTip } from "./data-tip.tsx";
-import { compactFigure, niceCeiling, tickIndices } from "./viz-scale.ts";
+import { axisCeiling, compactFigure, tickDecimals, tickIndices } from "./viz-scale.ts";
 
 /**
- * The chart patterns, ported from the secretcity ops app.
+ * The chart patterns.
  *
  * Colours come in as CSS colours, normally `seriesColour(i)` or `SINGLE_SERIES_COLOUR` from
  * `chart-series.ts`: one measure is blue, categories take the order beside health, and green,
@@ -82,6 +82,8 @@ export function Sparkline({
 // ---------- shared axis ----------
 
 function Grid({ max, unit, decimals = 0 }: { max: number; unit: string; decimals?: number }) {
+  // Ticks are exact: a decimal shows when the quarter needs one (0.4, 0.8, 1.2, 1.6).
+  const places = Math.max(decimals, tickDecimals(max));
   return (
     <>
       {[0.25, 0.5, 0.75, 1].map((share) => {
@@ -90,7 +92,7 @@ function Grid({ max, unit, decimals = 0 }: { max: number; unit: string; decimals
           <Fragment key={share}>
             <div className="sc-gl" style={{ top }} />
             <div className="sc-yl" style={{ top }}>
-              {compactFigure(max * share, decimals)}
+              {compactFigure(max * share, places)}
               {unit}
             </div>
           </Fragment>
@@ -126,6 +128,8 @@ export interface LineSeries {
 export interface ChartTarget {
   readonly value: number;
   readonly label: string;
+  /** Print the words on the plot (default). False draws the dashed line only: the legend or the caption names it. */
+  readonly inline?: boolean;
 }
 
 /** Props for {@link LineChart}. */
@@ -136,6 +140,8 @@ export interface LineChartProps {
   /** What the chart shows, read out in place of the drawing. */
   readonly label: string;
   readonly height?: number;
+  /** A visible title above the plot, for one panel of several. */
+  readonly title?: string;
   /** Written after each axis figure: "k", " ms". */
   readonly unit?: string;
   readonly target?: ChartTarget;
@@ -166,6 +172,7 @@ export function LineChart({
   stacked = false,
   target,
   tip,
+  title,
   unit = "",
   xTicks = 5,
 }: LineChartProps) {
@@ -181,7 +188,7 @@ export function LineChart({
   const highest = stacked
     ? Math.max(...(tops.at(-1) ?? [0]))
     : Math.max(...series.flatMap((one) => one.values), target?.value ?? 0);
-  const max = niceCeiling(highest * 1.08);
+  const max = axisCeiling(highest * 1.08);
   const x = (index: number) => (count > 1 ? (index * W) / (count - 1) : 0);
   const y = (value: number) => height - (value / max) * height;
   const pathOf = (values: readonly number[]) =>
@@ -246,6 +253,7 @@ export function LineChart({
 
   return (
     <figure aria-label={label} className="sc-chart" role="img">
+      {title ? <p className="sc-chart-title">{title}</p> : null}
       <div className="sc-plot" style={{ height }}>
         <Grid decimals={decimals} max={max} unit={unit} />
         <svg
@@ -262,7 +270,7 @@ export function LineChart({
             className="sc-thr"
             style={{ top: `${((1 - target.value / max) * 100).toFixed(2)}%` }}
           >
-            <span>{target.label}</span>
+            {target.inline === false ? null : <span>{target.label}</span>}
           </div>
         ) : null}
         {tip ? (
@@ -332,7 +340,7 @@ export function BarChart({
   xTicks = 5,
 }: BarChartProps) {
   const totals = columns.map((column) => column.reduce((sum, value) => sum + value, 0));
-  const max = niceCeiling(Math.max(...totals, 0) * 1.08);
+  const max = axisCeiling(Math.max(...totals, 0) * 1.08);
   return (
     <figure aria-label={label} className="sc-chart" role="img">
       <div className="sc-plot" style={{ height }}>
@@ -428,6 +436,7 @@ export function RankedBars({
               `*${compactFigure(row.value)}${unit}*${period ? ` ${period}` : ""}`,
               `${share.toFixed(0)}% of the largest`,
             )}
+            role={undefined}
           >
             <span className="sc-nm">{row.name}</span>
             <span className="sc-tr">
@@ -569,15 +578,20 @@ export function UsageMeter({
   const clamped = Math.max(0, Math.min(100, value));
   const fill = progress ? "var(--info)" : stateColour(meterState(clamped, thresholds, badWhen));
   const shown = figure ?? `${clamped.toFixed(0)}%`;
+  const suffix = progress ? "" : badWhen === "low" ? "free" : "in use";
+  // The figure may already carry the word ("22% free"); say it once.
+  const tipFigure = suffix && !shown.toLowerCase().includes(suffix) ? `${shown} ${suffix}` : shown;
   return (
     <div
       className="sc-meter"
       {...dataTip(
         label,
-        `*${shown}*${progress ? "" : " in use"}`,
+        `*${tipFigure}*`,
         progress
           ? "Progress, not a health state"
-          : `Yellow from ${thresholds[0]}%, red from ${thresholds[1]}%`,
+          : badWhen === "low"
+            ? `Degraded below ${100 - thresholds[0]}%, critical below ${100 - thresholds[1]}%`
+            : `Degraded from ${thresholds[0]}%, critical from ${thresholds[1]}%`,
       )}
     >
       <div className="sc-meter-h">
@@ -623,9 +637,7 @@ export function SplitBar({ parts, title = "Outcome", width }: SplitBarProps) {
       style={style}
       {...dataTip(
         title,
-        ...parts
-          .slice(0, 2)
-          .map((part) => `${part.name} *${((part.value / total) * 100).toFixed(1)}%*`),
+        ...parts.map((part) => `${part.name} *${((part.value / total) * 100).toFixed(1)}%*`),
       )}
     >
       {parts
