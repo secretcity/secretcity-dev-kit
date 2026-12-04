@@ -2,12 +2,13 @@
   "name": "web",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "cf dev",
     "test": "vp test run",
     "build": "cf build",
-    "preview:verify": "preview-verify --app-dir . --url \"$PREVIEW_URL\""
+    "preview:verify": "preview-verify --app-dir . --url \"$PREVIEW_URL\" --pages /,/guides,/guides/data-display,/guides/charts,/guides/colour,/patterns,/patterns/charts,/patterns/status,/patterns/tables,/patterns/detail,/patterns/flows,/patterns/components,/patterns/shell,/kumo,/profile,/admin/users,/admin/theme,/admin/assistant"
   },
   "dependencies": {
     "@cloudflare/kumo": "catalog:",

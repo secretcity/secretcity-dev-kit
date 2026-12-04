@@ -1,17 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { AdminHomePage } from "../pages/admin-home-page.tsx";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
+// There is no admin hub: the admin pages share a sub-navigation, so `/admin` opens the first.
 export const Route = createFileRoute("/admin/")({
-  staticData: {
-    page: {
-      title: "Administration",
-      description: "Manage application users and presentation.",
-      section: "admin",
-    },
+  beforeLoad: () => {
+    throw redirect({ to: "/admin/users", search: { tab: "directory" }, replace: true });
   },
-  component: AdminHomeRoute,
 });
-
-function AdminHomeRoute() {
-  return <AdminHomePage />;
-}

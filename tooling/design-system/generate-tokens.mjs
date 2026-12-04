@@ -204,7 +204,9 @@ const DOC_BEGIN =
 const DOC_END = "<!-- tokens:end -->";
 
 // What each interface colour is for. A token without an entry here fails the generator test, so a
-// new token cannot reach the doc without a stated use.
+// new token cannot reach the doc without a stated use. A theme states its own with a token's
+// `usage` in its tokens.json: that replaces the entry here, and gives a colour the theme adds its
+// row in the doc.
 export const COLOUR_USE = {
   bg: "The page ground, behind every card",
   surface: "Where content is: cards, panels, tables, code blocks",
@@ -239,6 +241,14 @@ export const COLOUR_USE = {
 
 const INTERFACE_COLOURS = Object.keys(COLOUR_USE);
 
+// The kit's own data tokens, which the data tables list by pattern or by name.
+const KIT_DATA_PATTERN =
+  /^data-(?:\d+|div-.+|seq-.+|good|warning|serious|critical|good-text|critical-text|good-wash|warning-wash|critical-wash|good-soft|good-faint|on-fill|other)$/;
+
+/** The first font of a CSS font-family list, unquoted: the name the type table shows. */
+const firstFamily = (list) =>
+  typeof list === "string" ? list.split(",")[0].trim().replaceAll('"', "") : undefined;
+
 const valueIn = (token, mode) =>
   typeof token.value === "object" ? token.value[mode] : token.value;
 const utilityName = (name) => UTILITY_ALIASES[name] ?? name;
@@ -261,6 +271,18 @@ export function renderDocTables(tokens) {
       return [`\`${name}\``, `\`${valueIn(token, "light")}\``, `\`${valueIn(token, "dark")}\``];
     });
   const dataNames = tokens.color.tokens.map((token) => token.name);
+  // Colours the theme adds beyond the kit's set, with the use it states for each.
+  const added = tokens.color.tokens.filter(
+    (token) =>
+      typeof token.usage === "string" &&
+      !Object.hasOwn(COLOUR_USE, token.name) &&
+      !KIT_DATA_PATTERN.test(token.name),
+  );
+  const interfaceNames = [
+    ...INTERFACE_COLOURS,
+    ...added.filter((token) => !token.name.startsWith("data-")).map((token) => token.name),
+  ];
+  const useOf = (name) => byName.get(name)?.usage ?? COLOUR_USE[name];
   const categorical = dataNames.filter((name) => /^data-\d+$/.test(name));
   const status = [
     "data-good",
@@ -276,6 +298,7 @@ export function renderDocTables(tokens) {
     "data-good-faint",
     "data-on-fill",
     "data-other",
+    ...added.filter((token) => token.name.startsWith("data-")).map((token) => token.name),
   ];
   const diverging = dataNames.filter((name) => name.startsWith("data-div-"));
   const hues = [
@@ -296,7 +319,8 @@ export function renderDocTables(tokens) {
   const groups = tokens.type.groups.flatMap((group) =>
     group.styles.map((style) => [
       `\`${style.name}\``,
-      group.family === "sans" ? "Inter" : group.family === "ui" ? "Geist" : "JetBrains Mono",
+      firstFamily(tokens.type.families?.[group.family]) ??
+        (group.family === "sans" ? "Inter" : group.family === "ui" ? "Geist" : "JetBrains Mono"),
       `${style.fontSize} / ${style.lineHeight}`,
       String(style.fontWeight),
       style.letterSpacing ?? "normal",
@@ -311,12 +335,12 @@ export function renderDocTables(tokens) {
     "#### Interface colour",
     table(
       ["Token", "Tailwind", "Light", "Dark", "Use"],
-      INTERFACE_COLOURS.map((name) => [
+      interfaceNames.map((name) => [
         `\`${name}\``,
         `\`${utilityName(name)}\``,
         `\`${valueIn(colour(name), "light")}\``,
         `\`${valueIn(colour(name), "dark")}\``,
-        COLOUR_USE[name],
+        useOf(name),
       ]),
     ),
     "#### Categorical data colour",

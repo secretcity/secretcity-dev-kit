@@ -1,6 +1,6 @@
 # Agent instructions: secretcity-dev-kit
 
-A baseline for web apps on Cloudflare Workers: React with Cloudflare's Kumo components, the secretcity.dev design system, Cloudflare Access sign-in checked by the Worker, a D1 user directory, and Alchemy for supporting resources. The [baseline](docs/baseline.md) is the contract every app keeps and the template app is the reference implementation. Build on the decisions already made; spend your effort on what makes the new app different.
+A baseline for web apps on Cloudflare Workers: React with Cloudflare's Kumo components, one design system, sign-in by Cloudflare Access checked by the Worker, a D1 user directory, and Alchemy for supporting resources. The [baseline](docs/baseline.md) is the contract every app keeps. The template app in `apps/web` is its reference implementation. Build on the decisions already made and spend your effort on what makes the app different.
 
 ## Name
 
@@ -16,11 +16,16 @@ Write `secretcity` in lowercase, one word, wherever people read it: UI text, tit
 
 ## A copy with its own overlay
 
-If `AGENTS.overlay.md` exists at the root, read it next: this copy is an overlay of the kit ([`docs/overlay.md`](docs/overlay.md)) and that file holds its own rules. They add to the rules above and never weaken them. In an overlay, change only the files `kit-overlay.json` lists; a change to any other file is made in the kit and arrives with its next release.
+If `AGENTS.overlay.md` exists at the root, read it next. This copy is an overlay of the kit ([`docs/overlay.md`](docs/overlay.md)) and that file holds its own rules. They add to the rules above and never weaken them. In an overlay, change only the files `kit-overlay.json` lists. Any other change is made in the kit and arrives with its next release.
 
 ## Start here
 
-Load `new-app` to start from the kit. Run `vp run ready` before you hand back; its `baseline-check` names the rule, file:line and fix. Tell the person which checks ran and what you could not test.
+1. Load `new-app` to start an app from the kit, or `new-service` for a headless Worker.
+2. Run `vp install`, then `vp run ready`. It runs every gate: format, lint, types, tests, generated files, agent docs and `baseline-check`, which names the rule, `file:line` and fix. Run it before you hand back.
+3. Tell the person which checks ran and what you could not test.
+4. Work on a branch and open a pull request with a verified Preview (`ship-change`). A person reviews, merges and deploys.
+
+You run `vp run ready` and `vp run infra:plan`. A person runs `vp run deploy`, pushes secrets and merges. Never write a secret value into a command, a file in the repository or a message.
 
 ## Skills
 
@@ -44,17 +49,18 @@ Load the matching skill before you start; each has a done-check. Claude Code fin
 | [`align-app`](skills/align-app/SKILL.md)                             | Bring a running app onto a release      |
 | [`release-baseline`](skills/release-baseline/SKILL.md)               | Maintainer, optional: cut a kit release |
 
-Read [`docs/design-system.md`](docs/design-system.md) before your first UI change.
+Read [`docs/design-system.md`](docs/design-system.md) before your first UI change. The [README](README.md#docs) lists which doc owns which fact.
 
 ## Generated files
 
 Regenerate these; edits to the outputs are overwritten and `vp run ready` fails if they drift.
 
-| Change                        | Edit                                           | Then run                 |
-| ----------------------------- | ---------------------------------------------- | ------------------------ |
-| Colours, type, spacing        | `packages/ui/themes/<brand.theme>/tokens.json` | `vp run tokens:generate` |
-| App name, tile letter, family | `service.yaml` `brand`                         | `vp run brand:generate`  |
-| Worker bindings or vars       | `apps/web/cloudflare.config.ts`                | `vp run cf:types`        |
+| Change                                 | Edit                                                  | Then run                     |
+| -------------------------------------- | ----------------------------------------------------- | ---------------------------- |
+| Colours, type, spacing                 | `packages/ui/themes/<brand.theme>/tokens.json`        | `vp run tokens:generate`     |
+| App name, tile letter, family          | `service.yaml` `brand`                                | `vp run brand:generate`      |
+| Worker bindings or vars                | `apps/web/cloudflare.config.ts`                       | `vp run cf:types`            |
+| Agent docs (`/index.md`, `/llms*.txt`) | `site-map.ts`, `kit-guide.ts`, `apps/web/public/*.md` | `vp run agent-docs:generate` |
 
 # Using Vite+, the Unified Toolchain for the Web
 

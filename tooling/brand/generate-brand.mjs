@@ -11,7 +11,10 @@
 // shipping a `brand.mjs` whose default export has any of:
 //   tile(context)  returns the tile SVG; context is { brand, tokens, variant: "dark" | "light",
 //                  glyphSize, size, title, letterTile }, where letterTile(options) draws the default
-//   icon(context)  returns the SVG the favicons and app icons are drawn from (default: the dark tile)
+//   icon(context)  returns the SVG the favicons and app icons are drawn from (default: the dark tile).
+//                  context.purpose says which: "favicon" (favicon.svg), "app" (the touch and PWA
+//                  icons, which a phone fills behind), "maskable" (keep it in the central 80%) or
+//                  "small" (the 16 to 48 pixel favicons), so a theme can draw each differently
 //   manifest       { theme_color, background_color } for site.webmanifest (default: black)
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -204,8 +207,9 @@ export async function renderBrandAssets(brand, theme) {
       : drawTile({ variant: "dark", ...options });
   const markDark = drawTile({ variant: "dark", title });
   const markLight = drawTile({ variant: "light", title });
-  const iconSvg = drawIcon({ title });
-  const small = (size) => png(drawIcon({ glyphSize: 0.72 }), size);
+  const faviconSvg = drawIcon({ title, purpose: "favicon" });
+  const appIconSvg = drawIcon({ title, purpose: "app" });
+  const small = (size) => png(drawIcon({ glyphSize: 0.72, purpose: "small" }), size);
   const manifest = {
     name: brand.name,
     short_name: brand.name,
@@ -248,7 +252,7 @@ export const KIT_CREDIT: { label: string; href: string } | null = ${JSON.stringi
     ["apps/web/src/brand.ts", brandModule, true],
     [pub("brand/mark-dark.svg"), markDark, true],
     [pub("brand/mark-light.svg"), markLight, true],
-    [pub("favicon.svg"), iconSvg, true],
+    [pub("favicon.svg"), faviconSvg, true],
     [pub("site.webmanifest"), `${JSON.stringify(manifest, null, 2)}\n`, true],
     [pub("favicon-16.png"), small(16), false],
     [pub("favicon-32.png"), small(32), false],
@@ -258,11 +262,15 @@ export const KIT_CREDIT: { label: string; href: string } | null = ${JSON.stringi
       icoFromPngs([16, 32, 48].map((size) => ({ size, png: small(size) }))),
       false,
     ],
-    [pub("apple-touch-icon.png"), png(iconSvg, 180), false],
-    [pub("icon-192.png"), png(iconSvg, 192), false],
-    [pub("icon-512.png"), png(iconSvg, 512), false],
+    [pub("apple-touch-icon.png"), png(appIconSvg, 180), false],
+    [pub("icon-192.png"), png(appIconSvg, 192), false],
+    [pub("icon-512.png"), png(appIconSvg, 512), false],
     // Maskable icons keep the glyph inside the central 80% safe zone.
-    [pub("icon-512-maskable.png"), png(drawIcon({ glyphSize: 0.44 }), 512), false],
+    [
+      pub("icon-512-maskable.png"),
+      png(drawIcon({ glyphSize: 0.44, purpose: "maskable" }), 512),
+      false,
+    ],
   ];
 }
 

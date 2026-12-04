@@ -39,12 +39,5 @@ dist-ssr
 .dev.vars.*
 !.dev.vars.example
 
-# Local agent and knowledge-base tooling; each person configures their own
-.ok/
-.pi/
-.opencode/
-.mcp.json
-opencode.json
 # Build output the Cloudflare Vite plugin still writes (deploy redirect config)
 .wrangler/
-.factory/

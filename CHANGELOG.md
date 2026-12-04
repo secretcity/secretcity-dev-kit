@@ -2,6 +2,79 @@
 
 Releases are Git tags (`copier copy --vcs-ref <tag>`). The baseline contract these releases implement is [`docs/baseline.md`](docs/baseline.md).
 
+## Unreleased
+
+The kit's own app becomes a kit explainer, readable by people and by agents, and the docs are corrected and shortened.
+
+### Added
+
+- **A kit explainer Home.** `/` explains the kit top to bottom: what it is, the five rules that never change (each with the baseline rule that checks it), starter prompts with copy buttons, the fifteen skills, the pattern pages, what the platform does not do, and where an agent reads first. One kit guide (`apps/web/src/lib/kit-guide.ts`) feeds it, and a test holds its rules and skills equal to `AGENTS.md`.
+- **A site map.** `apps/web/src/lib/site-map.ts` lists every built page once (path, title, description, section, frame, order). Each route reads its `staticData.page` from it, and the rail, top bar, footer and guides navigation are derived from it. A test fails when a route file and the site map disagree.
+- **Markdown for agents.** Every guide and pattern page has a Markdown edition in `apps/web/public` (its path with `.md`, `/index.md` for Home), and `/llms.txt` and `/llms-full.txt` list and join them. `vp run agent-docs:generate` writes `/index.md`, `/llms.txt` and `/llms-full.txt`; `vp run agent-docs:check` fails on drift and now runs in `vp run ready`.
+- **Copy as Markdown and Open as Markdown** (`MarkdownActions`) on every page that has an edition.
+- **Starter prompts.** One list (`STARTER_PROMPTS`) of short, rule-first prompts, each naming the skill it loads, shown on Home and written into the Markdown.
+- **Accessibility.** A skip link, charts and shared frames that are keyboard-usable (no stray tab stops in charts), and legibility fixes on the pattern pages.
+- **A theme-independent palette test.** The data palette test reads its series through the selected theme's tokens, so a theme with its own palette can pass it.
+- **Inter's licence** beside the font in `apps/web/public/fonts/`, and `apps/web/.dev.vars.example`, which says that `cf dev` applies `.dev.vars` to secrets only.
+- **Decision 0003**, which keeps the design standard's choices and where the kit departs from its drawings (they were a "Decisions" table in the design-system doc).
+
+### Changed
+
+- **Routes moved, merged or cut.** There are no redirects for the old sample URLs, except `/admin`.
+
+  | Old                                                                                                 | New                                                                            |
+  | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+  | `/colour`                                                                                           | `/guides/colour`                                                               |
+  | `/components`                                                                                       | `/patterns/components`                                                         |
+  | `/shell`                                                                                            | `/patterns/shell`                                                              |
+  | `/patterns/services`                                                                                | `/patterns/tables`                                                             |
+  | `/patterns/services/service-a`                                                                      | `/patterns/detail`                                                             |
+  | `/guides/data-display/choosing-a-chart`                                                             | `/guides/charts`                                                               |
+  | `/guides/data-display` (a hub of one child)                                                         | `/guides/data-display` (the page itself)                                       |
+  | `/kumo`, `/kumo/components`, `/kumo/metrics`, `/kumo/navigation`, `/kumo/structure`, `/kumo/themes` | `/kumo` (one page, a section each; theme token rows moved to `/guides/colour`) |
+  | `/admin` (a hub)                                                                                    | redirects to `/admin/users`                                                    |
+
+- The landing page and the hub pages' invented figures and literal counts are gone; counts come from the lists that own them.
+- `create-app:sync-template` writes the placeholder deployment record. `apps/web/deployment.json` is replaced by the placeholders a new app starts with (database ids `00000000-0000-4000-8000-00000000000x`, an empty Access audience), `emailDomains` is blanked with the other sign-in settings, and `.tanstack` is skipped. Before this, a real deploy of the kit's own app would have put its ids into the template.
+- `preview-verify` expects the shell's `data-theme` to equal `service.yaml` `brand.theme` (`secretcity` when unset). The never-existing theme `secretcity-ops` is no longer accepted by name. Screenshots stay at 1280 and 390 px.
+- `AGENTS.md`, `README.md` and the docs are rewritten rule-first, each fact in one owner. `docs/how-we-work.md` is removed (its content is in `AGENTS.md` and the `ship-change` skill). The README no longer carries the glossary or the steps for taking a release; those moved to `docs/architecture.md` and the changelog.
+- The package `license` field is `MIT` in every package.json. Package versions are independent of the kit's version.
+- Three review test files got descriptive names: `frame-rules.adversarial.test.ts`, `sync-frame-settings.adversarial.test.mjs` and `assistant-panel-and-forms.adversarial.test.tsx`.
+
+### Fixed
+
+- **Local sign-in.** The docs said `LOCAL_USER_EMAIL` comes from `.dev.vars`. It does not: `cf dev` applies `.dev.vars` only to bindings declared as secrets, and `LOCAL_USER_EMAIL` and `LOCAL_USER_GROUPS` are plain text bindings. Local development signs in as `admin@example.test`; to try another address, change the two `bindings.text("")` defaults in `apps/web/cloudflare.config.ts` on your machine. The root `.dev.vars.example`, which listed variables that were ignored, is gone.
+- **Secrets command.** `cf workers secrets bulk` takes `--worker` and `--file <secrets.json>` (names to values; `null` deletes; keys left out are unchanged), not `--secrets @<file>` or standard input. Use `--dry-run` to check the value shape, and never `--body`, which puts values on the command line.
+- The baseline docs name `frame.assistant.origin`, not the older `frame.dockOrigin` (still read as a fallback). `NOTICE.md` names the `d.` tile. The Content Security Policy is described exactly: no inline `<style>` elements or scripts; inline `style` attributes are allowed for the Kumo components that set them.
+- Wrong pointers in the `new-app`, `align-app` and `release-baseline` skills and `packages/app-worker/README.md`; the destructive-button contradiction and a garbled sentence in the design-system doc; internal leftovers (private tool and repository names) removed from the docs, skills and `.gitignore`.
+
+### Migrating an app on 1.3.0
+
+1. `copier update --vcs-ref <tag>`, then set `baseline.version` in `service.yaml` to the release and run `vp run ready`.
+2. An app that kept the sample pages: the routes above moved. Update any link or bookmark that names an old path, and copy the new `apps/web/src/lib/site-map.ts` entries if you list pages there. Nothing redirects from the old paths.
+3. An app that removed the sample pages has nothing to do, except to take the new scripts if it wants the agent docs: add `agent-docs:generate` and `agent-docs:check` (from the root `package.json`) and put `vp run agent-docs:check` in `ready`. `preview:verify` now reads `brand.theme`: an overlay with its own theme needs no change.
+4. Delete the root `.dev.vars.example` if you copied it, and do not rely on `.dev.vars` for `LOCAL_USER_EMAIL`.
+5. If your own docs or scripts push secrets, replace `--secrets @<file>` with `--file <secrets.json>`.
+6. If you run `create-app:sync-template` in a copy that deployed the kit's own app, run it once more: the template's `deployment.json` becomes the placeholders.
+
+## 1.3.0 (2026-12-02)
+
+A theme can draw its favicon and its app icons differently, and describe its own colours.
+
+### Added
+
+- **The icon's purpose.** A theme's `brand.mjs` `icon(context)` hook now gets `context.purpose`: `"favicon"` for `favicon.svg`, `"app"` for the touch and PWA icons (which a phone fills behind), `"maskable"` and `"small"` (the 16 to 48 pixel favicons). A theme can, for example, place its mark on a clear ground in the browser tab and on white on a phone. A hook that ignores it draws what it drew before, so every existing icon is unchanged.
+- **A colour's use, from the theme.** A colour token in a theme's `tokens.json` may carry `usage`, as data tokens already do. For a kit colour it replaces the kit's wording in the design-system doc; a colour the theme adds gets its own row (interface colours in the interface table, `data-*` in the status table). A test fails when a theme adds an interface colour with no `usage`.
+
+### Changed
+
+- Copier leaves an overlay's `AGENTS.overlay.md` and `CHANGELOG.overlay.md` out of the apps it makes, as it already left out `kit-overlay.json`: they describe the overlay's own repository. An app that has them from an earlier update can delete them.
+- The type table in the design-system doc names each style's font from the theme's `type.families`, not from fixed names.
+
+### Migrating an app on 1.2.0
+
+1. `copier update --vcs-ref v1.3.0`, then set `baseline.version: 1.3.0` in `service.yaml` and run `vp run ready`. Nothing else changes.
+
 ## 1.2.0 (2026-12-01)
 
 For a code host with no CI runner: the ready check runs on a maintainer's machine and is recorded on the commit.
@@ -62,7 +135,7 @@ The first public release of the secretcity dev kit: a baseline for web apps on C
 - **Alchemy state in your account**, exported to a private R2 bucket before every deploy ([state](docs/state.md)).
 - **Checks.** `vp run ready` formats, lints, type-checks and tests the repository and runs `baseline-check`, which reports each baseline rule by id with the file, line and fix ([baseline](docs/baseline.md)).
 - **Agent skills** for common jobs (a new app, a page, a resource, shipping a change), indexed in [`AGENTS.md`](AGENTS.md).
-- **Docs** for [troubleshooting, costs and upgrades](docs/troubleshooting.md) and [how changes are made](docs/how-we-work.md).
+- **Docs** for [troubleshooting, costs and upgrades](docs/troubleshooting.md) and how changes are made (since folded into `AGENTS.md`).
 
 ### Upgrading a copy made before 1.0
 

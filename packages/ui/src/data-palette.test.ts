@@ -1,9 +1,13 @@
 import { expect, test } from "vite-plus/test";
 import { colorToken, MAX_SERIES, palette, slotFor } from "./data-palette.ts";
 
+// The series come from the selected theme's tokens, so the test reads them through the tokens rather
+// than pinning one theme's hex: an app on another theme (an overlay's) passes the same test.
 test("data tokens resolve per mode, and sequential ramps flip their anchor in dark", () => {
-  expect(palette.series(1, false)).toBe("#2a78d6");
-  expect(palette.series(1, true)).toBe("#3987e5");
+  for (const dark of [false, true]) {
+    expect(palette.series(1, dark)).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(palette.series(1, dark)).toBe(colorToken("data-1", dark));
+  }
   expect(palette.seq("blue", 100, true)).toBe(palette.seq("blue", 900, false));
 });
 

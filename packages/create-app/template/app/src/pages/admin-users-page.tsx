@@ -1,6 +1,5 @@
-import { InfoBadge } from "@secretcity/ui";
+import { EmptyState, InfoBadge } from "@secretcity/ui";
 import { useEffect, useState } from "react";
-import { Empty } from "@cloudflare/kumo/components/empty";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { Table } from "@cloudflare/kumo/components/table";
 import { Tabs } from "@cloudflare/kumo/components/tabs";
@@ -17,7 +16,7 @@ interface AdminUserRow {
   readonly role: AppUserRole;
 }
 
-const roleLabels: Readonly<Record<AppUserRole, string>> = {
+export const roleLabels: Readonly<Record<AppUserRole, string>> = {
   admin: "Administrator",
   member: "Member",
 };
@@ -89,14 +88,6 @@ export function AdminUsersPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-2">
-        <h2 className="text-2xl font-semibold tracking-tight text-ink">Users</h2>
-        <p className="max-w-2xl text-sm leading-6 text-ink-muted">
-          Everyone who has signed in, with the role the access lists give them. The lists live in
-          service.yaml; a change applies after the next deploy.
-        </p>
-      </section>
-
       <Tabs
         variant="underline"
         tabs={[
@@ -112,7 +103,12 @@ export function AdminUsersPage({
       {tab === "directory" ? (
         <LayerCard className="overflow-hidden p-0">
           {users.length > 0 ? (
-            <div className="overflow-x-auto">
+            <div
+              aria-label="User directory table"
+              className="overflow-x-auto"
+              role="region"
+              tabIndex={0}
+            >
               <Table>
                 <Table.Header>
                   <Table.Row>
@@ -140,7 +136,8 @@ export function AdminUsersPage({
             </div>
           ) : (
             <div className="p-6">
-              <Empty
+              <EmptyState
+                headingLevel={3}
                 title={
                   status === "Nobody has signed in yet." ? status : "User directory unavailable"
                 }

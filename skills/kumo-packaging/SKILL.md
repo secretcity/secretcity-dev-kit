@@ -26,28 +26,28 @@ App code never touches these files: no `!important`, no `.kumo-*` selector, no `
 
 ## Add a Kumo component
 
-1. Look at the `/kumo` pages and `docs/kumo.md` Per-component rules first; the theme may already cover it.
+1. Look at the `/kumo` page and `docs/kumo.md` Per-component rules first; the theme may already cover it.
 2. Import it per component (`@cloudflare/kumo/components/button`) to keep bundles small.
-3. Put it on a `/kumo` page in `apps/web/src/pages/` with the others, so the next upgrade checks it.
+3. Put it in a section of the `/kumo` page (`apps/web/src/pages/kumo-*-page.tsx`) with the others, so the next upgrade checks it.
 
 ## Upgrade Kumo
 
 1. Change the version in the catalog of `pnpm-workspace.yaml`, then run `vp install`.
 2. Run `vp run ready`. The variable-map test fails on a variable Kumo added or renamed.
-3. Open every `/kumo` page (`/kumo`, `/kumo/components`, `/kumo/structure`, `/kumo/navigation`, `/kumo/metrics`, `/kumo/themes`) in light and dark. Kumo can rename a class an override matches, and that fails silently.
+3. Open `/kumo` (its Structure, Navigation, Components and Graphics and metrics sections) and `/guides/colour` (the Kumo semantic tokens) in light and dark. Kumo can rename a class an override matches, and that fails silently.
 4. Reload each page with the policy in force and check the console: a new component may insert inline styles.
 5. Update the version note at the top of the override map.
 
-The `/kumo` pages are the regression check because the tests cannot see a selector that stopped matching; only a page that draws the component can.
+The `/kumo` page is the regression check because the tests cannot see a selector that stopped matching; only a page that draws the component can.
 
 ## Done when
 
 - `vp run ready` passes.
-- Every `/kumo` page looks right in light and dark, with no Content Security Policy error in the console.
+- The `/kumo` page looks right in light and dark, with no Content Security Policy error in the console.
 - Each new override has its row in `docs/kumo.md`.
 
 ## Never
 
 - Never use `!important`, a `.kumo-*` selector or a colour literal in app code or in the theme.
 - Never fix one app's page by editing `packages/ui`; the change is the kit's, with its table row.
-- Never upgrade Kumo without opening the `/kumo` pages.
+- Never upgrade Kumo without opening the `/kumo` page.

@@ -23,9 +23,9 @@ service.yaml         The app's identity: id, repository, brand, deployment owner
 
 ## Routing
 
-The app is a single-page app on [TanStack Router](https://tanstack.com/router) (baseline rule BL-407). Pages are files under `apps/web/src/routes`: `index.tsx` is `/`, `kumo.structure.tsx` is `/kumo/structure`, `admin.users.tsx` is `/admin/users`, and `__root.tsx` is the root layout that renders `AppFrame` around an `<Outlet />`. The Vite plugin (`@tanstack/router-plugin/vite`, in `apps/web/vite.config.ts`) turns the folder into `src/routeTree.gen.ts` on every dev start and build; that file is generated but committed, so type-checks work before a build. Each route splits its own chunk (`autoCodeSplitting`).
+The app is a single-page app on [TanStack Router](https://tanstack.com/router) (baseline rule BL-407). Pages are files under `apps/web/src/routes`: `index.tsx` is `/`, `patterns.charts.tsx` is `/patterns/charts`, `admin.users.tsx` is `/admin/users`, and `__root.tsx` is the root layout that renders `AppFrame` around an `<Outlet />`. The Vite plugin (`@tanstack/router-plugin/vite`, in `apps/web/vite.config.ts`) turns the folder into `src/routeTree.gen.ts` on every dev start and build; that file is generated but committed, so type-checks work before a build. Each route splits its own chunk (`autoCodeSplitting`).
 
-- **Page metadata.** A route declares `staticData: { page: { title, description, section? } }`; the root layout reads the deepest match for the heading, the document title and the section sub-navigation, so adding a page never touches the shell. The navigation lists themselves are in `src/lib/navigation.ts`.
+- **Page metadata.** A route declares `staticData: { page: pageFor("/path") }`, reading the one entry of `src/lib/site-map.ts` (path, title, description, section, frame, order); the root layout reads the deepest match for the heading, the document title and the section sub-navigation, so adding a page never touches the shell. The rail, top bar, footer and guides side navigation are derived from the site map in `src/lib/navigation.ts`, which adds the rail's icons by path.
 - **Typed search parameters.** A route validates its search with a Zod schema (`validateSearch`), so `Route.useSearch()` is typed and bad input falls back to a default: `/admin/users?tab=roles` and `/admin/theme?tab=preset` are the examples.
 - **Shared state.** Settings, the signed-in person and the colour mode load once in `AppStateProvider` (`src/lib/app-state.tsx`); pages read them with `useAppState()` instead of taking props from the shell.
 - **Links.** The shell takes a `renderLink`; `src/lib/router-link.tsx` renders anchors that navigate through the router's history without a page load. Modified clicks and absolute URLs keep the browser's behaviour.
@@ -53,7 +53,7 @@ Two checks, in order:
 
 The Worker does not trust Access alone, so a misconfigured route or policy cannot open the app. Roles are decided on every request by `authorizeAppRole` in `packages/app-worker/src/app-roles.ts`, from the lists in `service.yaml` `access`: an address in `adminEmails` is an admin, one in `memberEmails` a member, and anyone else is refused with a "not on the list" page. Groups from your identity provider are an optional second source (`adminGroups`, `memberGroups`). There is no first-user admin and no invitation; `/admin/users` lists who has signed in and their role, read-only. [Sign-in and roles](baseline.md#sign-in-and-roles) has the full rules.
 
-In local development (`vp run dev`, which runs `cf dev`), the Worker skips Access and signs you in as `admin@example.test`, or `LOCAL_USER_EMAIL` from `.dev.vars`, in the app's first admin group, or the groups in `LOCAL_USER_GROUPS`. That path exists only in development builds.
+In local development (`vp run dev`, which runs `cf dev`), the Worker skips Access and signs you in as `admin@example.test`, in the app's first admin group (an admin when the policy lists none). That path exists only in development builds. To try another address or groups, change the `LOCAL_USER_EMAIL` and `LOCAL_USER_GROUPS` defaults, the two `bindings.text("")` lines in `apps/web/cloudflare.config.ts`, on your machine and do not commit them. A value in `.dev.vars` does not reach them: `cf dev` applies `apps/web/.dev.vars` only to bindings declared as secrets.
 
 ## Data and Previews
 
@@ -64,8 +64,14 @@ In local development (`vp run dev`, which runs `cf dev`), the Worker skips Acces
 
 ## Browser security
 
-`apps/web/public/_headers` sets a strict Content Security Policy: same-origin scripts, styles, fonts, images and API calls only, no inline scripts or `<style>` elements, and no framing of the app (`frame-ancestors 'none'`; with a dock origin set, `frame-src` allows that one origin so the app can frame the chat). Fonts are self-hosted. HSTS, `nosniff`, a strict referrer policy and a cross-origin opener policy come with it. `preview-verify` loads the built app under this policy on every Preview and fails on a violation; [`kumo.md`](kumo.md) explains the one Base UI setting that makes that possible.
+`apps/web/public/_headers` sets a strict Content Security Policy: same-origin scripts, styles, fonts, images and API calls only, no inline scripts or `<style>` elements (inline `style` attributes only, `style-src-attr 'unsafe-inline'`, for the Kumo components that set them), and no framing of the app (`frame-ancestors 'none'`; with a dock origin set, `frame-src` allows that one origin so the app can frame the chat). Fonts are self-hosted. HSTS, `nosniff`, a strict referrer policy and a cross-origin opener policy come with it. `preview-verify` loads the built app under this policy on every Preview and fails on a violation; [`kumo.md`](kumo.md) explains the one Base UI setting that makes that possible.
 
 ## Taking kit updates
 
-Apps are created with Copier, which records the kit release in `.copier-answers.yml`. To take a newer release, on a clean branch run `copier update --vcs-ref <release>`, resolve the conflicts, if `service.yaml` has a `template` block, update its `version` to match (the kit's own `service.yaml` has none; leave it that way), and run `vp run ready`. Re-run `vp run tokens:generate` and `vp run brand:generate` after the update, since both generators may have changed.
+Copier records the kit release in `.copier-answers.yml`. To take a newer release, work on a clean branch, never `main`.
+
+1. `copier update --vcs-ref <tag>` merges the release and stops at each conflict. Resolve them. If `service.yaml` has a `template` block, set its `version` to match (the kit's own has none).
+2. Regenerate what a release may have changed: `vp run tokens:generate`, `vp run brand:generate`, `vp run baseline:sync-migrations`, and `vp run agent-docs:generate` if the app serves the agent docs.
+3. Set `baseline.version` in `service.yaml` to the release, then run `vp run ready`.
+4. If `baseline-check` names a rule, follow the "Migrating an app on x" list in the [CHANGELOG](../CHANGELOG.md) for each release since the app's version. The `align-app` skill walks through it.
+5. Open a pull request. A person merges it.

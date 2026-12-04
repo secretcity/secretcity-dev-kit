@@ -4,16 +4,16 @@ Part of the [baseline](baseline.md) (rules `BL-7xx`). One pathway for every app 
 
 ## Tools
 
-| Job                                                                               | Tool                                                                                                                                                                                                                                             | Never                                                                                                  |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| Develop, build, deploy, preview a Worker                                          | `cf` (`cf dev`, `cf build`, `cf deploy`, `cf previews deploy`), pinned in the workspace catalog and run as `pnpm exec cf`                                                                                                                        | Wrangler. It is deprecated here; `wrangler.jsonc` is replaced by `cloudflare.config.ts` (`cf migrate`) |
-| Supporting resources (D1, R2, KV, Queues, Access apps, zones, Pipelines, Logpush) | Alchemy stack beside the app, stage `prod` ([baseline §6](baseline.md#6-configuration-alchemy))                                                                                                                                                  | Creating a resource by CLI or dashboard "to adopt later"                                               |
-| D1 schema                                                                         | numbered files in `migrations/`, applied by the app's Alchemy stack (production) and by `cf d1 migrations apply` for previews and local                                                                                                          | Editing or renaming an applied migration ([immutable](#applied-migrations-are-immutable))              |
-| Secrets                                                                           | The ignored `.env` file, pushed with `cf workers secrets bulk` (a person runs it); a secret manager is optional ([Using a secret manager](#using-a-secret-manager))                                                                              | Secrets in `cloudflare.config.ts`, vars, `VITE_*`, Git, or Alchemy inputs that are not `Redacted`      |
-| Account reads (logs, metrics, state)                                              | `cf` read commands; logs through `cf observability telemetry query`                                                                                                                                                                              | Live log streaming tools that need Wrangler                                                            |
-| Workers Builds triggers                                                           | the repo's declarative builds file (`infra/builds/workers.json`, applied with `builds:apply`: monorepo only, not in this kit; a standalone app sets them in the dashboard, [first deploy](first-deploy.md#optional-workers-builds-and-previews)) | Editing triggers in the dashboard                                                                      |
+| Job                                                                               | Tool                                                                                                                                                                                                                                                                                       | Never                                                                                                  |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| Develop, build, deploy, preview a Worker                                          | `cf` (`cf dev`, `cf build`, `cf deploy`, `cf previews deploy`), pinned in the workspace catalog. It is a dependency of `apps/web`, so `pnpm exec cf` runs only from that folder (`cd apps/web && pnpm exec cf build`); the root `vp run dev`, `build` and `deploy` scripts do that for you | Wrangler. It is deprecated here; `wrangler.jsonc` is replaced by `cloudflare.config.ts` (`cf migrate`) |
+| Supporting resources (D1, R2, KV, Queues, Access apps, zones, Pipelines, Logpush) | Alchemy stack beside the app, stage `prod` ([baseline §6](baseline.md#6-configuration-alchemy))                                                                                                                                                                                            | Creating a resource by CLI or dashboard "to adopt later"                                               |
+| D1 schema                                                                         | numbered files in `migrations/`, applied by the app's Alchemy stack (production) and by `cf d1 migrations apply` for previews and local                                                                                                                                                    | Editing or renaming an applied migration ([immutable](#applied-migrations-are-immutable))              |
+| Secrets                                                                           | The ignored `.env` file, a person pushes them with `cf workers secrets bulk` ([Secrets](#secrets))                                                                                                                                                                                         | Secrets in `cloudflare.config.ts`, vars, `VITE_*`, Git, or Alchemy inputs that are not `Redacted`      |
+| Account reads (logs, metrics, state)                                              | `cf` read commands; logs through `cf observability telemetry query`                                                                                                                                                                                                                        | Live log streaming tools that need Wrangler                                                            |
+| Workers Builds triggers                                                           | the dashboard, for a standalone app ([first deploy](first-deploy.md#optional-workers-builds-and-previews)); a monorepo may keep them in its own trigger declaration                                                                                                                        | Editing triggers in the dashboard                                                                      |
 
-Commits come only from people and the agents working for them, through whoever manages the branches and the pull request queue. No tool commits, pushes or syncs on its own: turn off any auto-commit or auto-sync feature on every machine and repository.
+Commits come only from people and the agents working for them, through a pull request. No tool commits, pushes or syncs on its own: turn off any auto-commit or auto-sync feature on every machine and repository.
 
 ## State
 
@@ -67,12 +67,12 @@ flowchart LR
   prod --> post["post-deploy check"]
 ```
 
-1. **Branch.** One branch per change, named `<area>/<slug>`. Workstreams that must ship together use an integration branch (see [the PR queue](#the-pr-queue)).
+1. **Branch.** One branch per change, named `<area>/<slug>`.
 2. **Pull request.** The agent opens it with the template below. CI runs `vp run ready` (no Cloudflare credentials). Workers Builds builds a Preview for every app whose watch paths the change touches and posts the URLs.
 3. **Agent verification** on the Preview (skill `verify-preview`). All of:
    - **CLI:** `vp run ready` green in CI; `baseline-check` 0 errors for touched apps; `vp run infra:plan` output attached when the change touches a stack (plan only).
    - **Preview smoke:** `PREVIEW_URL=<preview URL> vp run preview:verify --pages <paths>` (the root script runs the app's `preview-verify`, [`packages/preview-verify`](../packages/preview-verify/README.md)) checks health (the app's health route), the signed-in shell, each changed page and API route, no console errors, no failed requests, and the contrast audit.
-   - **Visual inspection:** the same run captures light- and dark-mode screenshots of every changed page at 1280 and 390 px. The agent looks at them against [design-system.md](design-system.md) (one red per view, square, no shadows, tokens only, sentence case) and records what it checked.
+   - **Visual inspection:** the same run captures light- and dark-mode screenshots of every changed page at 1280 and 390 px: a desktop width, and a phone width that sits under the 640 and 768 px layout rules, so the narrow layout is looked at too. The agent looks at them against [design-system.md](design-system.md) (one red per view, square, no shadows, tokens only, sentence case) and records what it checked.
    - The agent posts one **verification report** comment on the PR: Preview URLs, commands and results, pages and screenshots reviewed, anything it could not verify. A PR without a passing report is not ready for review.
 4. **Review request.** Only then does the agent ask the person to review, linking the PR and the Preview. The person checks the Preview themselves.
 5. **Promotion.** The person approves and merges to `main`. Workers Builds deploys production. Agents never merge to `main`, never deploy, and never apply Alchemy, migrations or secrets; those are operator actions with prepared commands.
@@ -89,16 +89,6 @@ Depends on #
 ## Verification report: link to the comment
 ```
 
-## The PR queue
-
-Several workstreams finish at once. One person (or agent) owns the queue for each repository so the person reviews a short, ordered list instead of a pile:
-
-- **Collapse** related branches into one integration branch and one PR when they must ship together or touch the same app (for example, a kit release plus each app's alignment). Close the superseded PRs with a link to the integration PR.
-- **Order** PRs so that dependencies merge first (account stacks before app stacks, the baseline sync before apps that need it). Mark the order in each PR title prefix (`[1/3]`).
-- **Keep fresh**: rebase or merge `main` into queued branches after each merge, re-run CI and the Preview verification, and update the report.
-- **One ask**: the queue's owner sends the reviewer one review request per batch with the PRs in merge order, each with its Preview and report.
-- The queue state is visible with `vp run pr:queue` (monorepo only, not in this kit: open PRs, checks, Previews, verification status, conflicts, suggested order).
-
 ## Rules
 
 | Id     | Rule                                                                                                                                                                                                                                   |
@@ -111,6 +101,14 @@ Several workstreams finish at once. One person (or agent) owns the queue for eac
 | BL-706 | The app declares its Workers Builds trigger (watch paths, `cf build`/`cf deploy`/`cf previews deploy` commands) in the repo's trigger declaration                                                                                      |
 | BL-707 | A Preview binds its own Durable Object namespaces: a same-Worker class uses `ownDurableObject`, never `bindings.durableObject` with the Worker's own name. Error for apps that claim baseline 0.5.0 or newer, warning for older claims |
 
-## Using a secret manager
+## Secrets
 
-Optional. The default is an ignored `.env` file and `cf workers secrets bulk`, as in [first deploy](first-deploy.md#secrets-if-the-app-has-any). If you keep secret values in a manager such as Doppler instead, name its project in `service.yaml` `doppler: { project, config }` (names only, never a value), export the two Cloudflare variables from it in the shell that runs the deploy, and feed secret values to `cf workers secrets bulk` from standard input rather than a file or a command argument. Nothing in the kit needs a manager; the `doppler` key is read by the catalog validator and nothing else.
+The default is an ignored `.env` file for the two Cloudflare variables and Worker secrets for app values. A person pushes a secret; an agent never sees or writes a value ([first deploy](first-deploy.md#secrets-if-the-app-has-any) has the steps).
+
+```sh
+cf workers secrets bulk --worker <worker name> --file <secrets.json> --dry-run
+```
+
+- `--file` sends a JSON file as the request body: an object of secret names to values. Names left out are unchanged and `null` deletes one. Run `--dry-run` first to check the value shape. Keep the file out of Git (the ignored `.cloudflare/` folder is a good place) and delete it straight after.
+- Never use `--body`: it puts the values on the command line. The command has no standard-input form.
+- A secret manager such as Doppler is optional. Name its project in `service.yaml` `doppler: { project, config }` (names only, never a value), export the two Cloudflare variables from it in the shell that runs the deploy, and write the values to the short-lived file as above. The catalog validator reads the `doppler` key and nothing else does.

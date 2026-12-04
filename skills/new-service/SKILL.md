@@ -27,6 +27,6 @@ A service has no UI, so it skips the look-and-feel rules and keeps the identity,
 ## Never
 
 - Never leave a route unauthenticated "because it is internal"; fail closed on empty `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD`.
-- Never commit a service token, client secret or key; they reach the Worker as Worker secrets (`cf workers secrets bulk`) set by a person.
+- Never commit a service token, client secret or key; they reach the Worker as Worker secrets (`cf workers secrets bulk --worker <worker name> --file <secrets.json>`) set by a person.
 - Never create tokens or deploy; those are the person's actions.
 - Never rename the Worker, stack id or resource names after their first deploy.

@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { compactFigure, niceCeiling, tickIndices } from "./viz-scale.ts";
+import { axisCeiling, compactFigure, niceCeiling, tickDecimals, tickIndices } from "./viz-scale.ts";
 
 test("the axis maximum is the next round number", () => {
   expect(niceCeiling(0)).toBe(1);
@@ -24,4 +24,15 @@ test("tick indices include the first and last point", () => {
   expect(tickIndices(3, 5)).toEqual([0, 1, 2]);
   expect(tickIndices(1, 5)).toEqual([0]);
   expect(tickIndices(0, 5)).toEqual([]);
+});
+
+test("an axis maximum makes four round ticks", () => {
+  expect(axisCeiling(16.2)).toBe(20);
+  expect(axisCeiling(1.5)).toBe(1.6);
+  expect(axisCeiling(100)).toBe(100);
+  expect(axisCeiling(0)).toBe(4);
+  expect(tickDecimals(20)).toBe(0);
+  expect(tickDecimals(1.6)).toBe(1);
+  expect(tickDecimals(6)).toBe(1);
+  expect(tickDecimals(0.04)).toBe(2);
 });

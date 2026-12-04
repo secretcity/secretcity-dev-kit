@@ -8,7 +8,7 @@ import { WORLD_DOTS } from "./world-dots.ts";
 export type { MapPlace } from "./place-map.tsx";
 
 /**
- * Place and sequence, ported from the secretcity ops app.
+ * Place and sequence.
  *
  * Flow is information, so it moves in blue; a flow into something degraded turns yellow. Motion
  * stops under reduced motion. Labels are HTML over the drawing so they stay legible.
@@ -68,6 +68,8 @@ export interface Station {
   readonly role: string;
   readonly figure: string;
   readonly state: MarkState;
+  /** The state in words for the hover, when the health words do not fit (a step that waits for a person). */
+  readonly stateWord?: string;
   /** The link into this station: moving blue, moving yellow, or still. The first has none. */
   readonly beam?: "info" | "warn" | "off";
 }
@@ -90,7 +92,11 @@ export function StationChain({
       style={{ "--sc-chain-count": stations.length } as CSSProperties}
     >
       {stations.map((station, index) => (
-        <li key={station.name} {...dataTip(station.name, STATE_WORDS[station.state], station.role)}>
+        <li
+          key={station.name}
+          {...dataTip(station.name, station.stateWord ?? STATE_WORDS[station.state], station.role)}
+          role={undefined}
+        >
           {index > 0 ? (
             <span aria-hidden={true} className="sc-beam">
               <FlowField height={8} label="" stretch={true} width={100}>

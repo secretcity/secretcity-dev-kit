@@ -15,7 +15,25 @@ import { parseDocument } from "yaml";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 // Only template/app is generated; template/service is hand-written.
 const templateRoot = join(root, "packages/create-app/template/app");
-const skipped = new Set(["node_modules", ".cloudflare", ".wrangler", "dist", ".alchemy"]);
+const skipped = new Set([
+  "node_modules",
+  ".cloudflare",
+  ".wrangler",
+  "dist",
+  ".alchemy",
+  ".tanstack",
+]);
+
+/** apps/web/deployment.json as a new app has it before its first deploy (BL-603 warns until then). */
+export const PLACEHOLDER_DEPLOYMENT_RECORD = `${JSON.stringify(
+  {
+    productionDatabaseId: "00000000-0000-4000-8000-000000000001",
+    previewDatabaseId: "00000000-0000-4000-8000-000000000002",
+    accessAudience: "",
+  },
+  null,
+  2,
+)}\n`;
 
 /** Every file under `directory` as a path relative to it, with forward slashes. */
 function listFiles(directory) {
@@ -29,9 +47,14 @@ function listFiles(directory) {
   return found.sort((left, right) => left.localeCompare(right));
 }
 
+/** One app file as the template carries it: deployment.json becomes the placeholder record. */
+export function templateBytes(file, bytes) {
+  return file === "deployment.json" ? Buffer.from(PLACEHOLDER_DEPLOYMENT_RECORD) : bytes;
+}
+
 /**
  * service.yaml with the `access` values of this app emptied (the team domain, the people, the
- * groups and the login method), comments kept, so the template never carries one app's sign-in.
+ * groups, the address domains and the login method), comments kept, so the template never carries one app's sign-in.
  */
 export function withoutSignInSettings(source) {
   const document = parseDocument(source, { uniqueKeys: true });
@@ -44,7 +67,13 @@ export function withoutSignInSettings(source) {
   for (const key of ["teamDomain", "loginMethod"]) {
     if (document.hasIn(["access", key])) document.setIn(["access", key], "");
   }
-  for (const key of ["adminEmails", "memberEmails", "adminGroups", "memberGroups"]) {
+  for (const key of [
+    "adminEmails",
+    "memberEmails",
+    "adminGroups",
+    "memberGroups",
+    "emailDomains",
+  ]) {
     if (document.hasIn(["access", key])) {
       const empty = document.createNode([]);
       empty.flow = true;
@@ -94,7 +123,9 @@ export function computeTemplate() {
   const files = new Map();
   const appFolder = join(root, "apps/web");
   for (const file of listFiles(appFolder)) {
-    files.set(file, readFileSync(join(appFolder, file)));
+    // The deployment record holds this app's deployed ids: the template keeps the placeholders
+    // a new app starts with, which its own first deploy replaces.
+    files.set(file, templateBytes(file, readFileSync(join(appFolder, file))));
   }
   files.set("alchemy.run.ts", readFileSync(join(root, "alchemy.run.ts")));
   // The identity record: the generator rewrites its identity fields and keeps `baseline.version`.

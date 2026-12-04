@@ -115,6 +115,8 @@ export interface SampleService {
     | { readonly kind: "step"; readonly to: string }
     | { readonly kind: "new" };
   readonly updated: string;
+  /** The same moment as `updated`, in minutes ago, so a table sorts by real time. */
+  readonly updatedMinutes: number;
 }
 
 export const SERVICES: readonly SampleService[] = [
@@ -129,10 +131,11 @@ export const SERVICES: readonly SampleService[] = [
     version: "v4",
     change: { kind: "rollout", share: 40, to: "v5" },
     updated: "2 min ago",
+    updatedMinutes: 2,
   },
   {
     name: "Service B",
-    detail: "Writes and updates",
+    detail: "Writes",
     region: "Region north",
     state: "good",
     requests: 268_000,
@@ -140,6 +143,7 @@ export const SERVICES: readonly SampleService[] = [
     errors: 0.12,
     version: "v7",
     updated: "5 min ago",
+    updatedMinutes: 5,
   },
   {
     name: "Service C",
@@ -151,6 +155,7 @@ export const SERVICES: readonly SampleService[] = [
     errors: 0.1,
     version: "v3",
     updated: "1 h ago",
+    updatedMinutes: 60,
   },
   {
     name: "Service D",
@@ -162,6 +167,7 @@ export const SERVICES: readonly SampleService[] = [
     errors: 0.41,
     version: "v2",
     updated: "38 min ago",
+    updatedMinutes: 38,
   },
   {
     name: "Service E",
@@ -174,6 +180,7 @@ export const SERVICES: readonly SampleService[] = [
     version: "v9",
     change: { kind: "step", to: "v10" },
     updated: "3 h ago",
+    updatedMinutes: 180,
   },
   {
     name: "Service F",
@@ -185,6 +192,7 @@ export const SERVICES: readonly SampleService[] = [
     errors: 0.05,
     version: "v6",
     updated: "Yesterday",
+    updatedMinutes: 1440,
   },
   {
     name: "Service G",
@@ -196,6 +204,7 @@ export const SERVICES: readonly SampleService[] = [
     errors: 6.8,
     version: "v1",
     updated: "18 min ago",
+    updatedMinutes: 18,
   },
   {
     name: "Service H",
@@ -208,6 +217,7 @@ export const SERVICES: readonly SampleService[] = [
     version: "v1",
     change: { kind: "new" },
     updated: "Today",
+    updatedMinutes: 300,
   },
   {
     name: "Service J",
@@ -219,6 +229,7 @@ export const SERVICES: readonly SampleService[] = [
     errors: 0.09,
     version: "v5",
     updated: "4 h ago",
+    updatedMinutes: 240,
   },
   {
     name: "Service K",
@@ -230,6 +241,7 @@ export const SERVICES: readonly SampleService[] = [
     errors: 0.04,
     version: "v8",
     updated: "2 d ago",
+    updatedMinutes: 2880,
   },
   {
     name: "Service L",
@@ -241,6 +253,7 @@ export const SERVICES: readonly SampleService[] = [
     errors: 0.21,
     version: "v3",
     updated: "6 h ago",
+    updatedMinutes: 360,
   },
   {
     name: "Service M",
@@ -252,6 +265,7 @@ export const SERVICES: readonly SampleService[] = [
     errors: 0.01,
     version: "v2",
     updated: "1 w ago",
+    updatedMinutes: 10080,
   },
 ];
 
@@ -304,7 +318,7 @@ export const SOURCE: MapSource = {
   sub: "last 24 hours",
   figures: [
     { label: "served", value: "1.11M", state: "good" },
-    { label: "turned away", value: "9.4k", state: "crit" },
+    { label: "turned away", value: "9.4k", state: "warn" },
   ],
 };
 
@@ -332,9 +346,26 @@ export const GLOBE_PLACES: readonly GlobePlace[] = [
     value: (region.value ?? 0) * 60,
     state: region.state,
     detail: `${region.rate} to the hub`,
+    ...(region.code === "N" ? { labelSide: "left" as const } : {}),
+    ...(region.code === "E" ? { labelSide: "right" as const } : {}),
   })),
-  { id: "NE", name: "Region north-east", lat: 55, lon: 83, value: 61_000, state: "good" },
-  { id: "SE", name: "Region south-east", lat: 1, lon: 104, value: 132_000, state: "good" },
+  {
+    id: "NE",
+    name: "Region north-east",
+    lat: 55,
+    lon: 83,
+    value: 61_000,
+    state: "good",
+    labelSide: "right",
+  },
+  {
+    id: "SE",
+    name: "Region south-east",
+    lat: 1,
+    lon: 104,
+    value: 132_000,
+    state: "good",
+  },
   { id: "H", name: "Hub", lat: HUB.lat, lon: HUB.lon, kind: "origin", detail: HUB.detail },
 ];
 
@@ -348,10 +379,10 @@ export const GLOBE_FLOWS: readonly GlobeFlow[] = GLOBE_PLACES.filter(
   pulses: place.state === "crit" ? 0 : 1,
 }));
 
-/** A sample pipeline: four sources into intake, kept, served, read by three consumers. */
+/** A sample pipeline: three sources into intake, kept, served, read by three consumers. */
 export const PIPELINE: PipelineFlowProps = {
   label:
-    "Pipeline, today: 3 of 4 sources sent items; intake received 1.42M, 99.3% accepted, and set 9.9k aside. 22 tables kept. Served hourly, typical answer in 0.2 s. Read by search, reports and exports.",
+    "Pipeline, today: all 3 sources sent items, one of them degraded; intake received 1.42M, 99.3% accepted, and set 9.9k aside. 22 tables kept. Served hourly, typical answer in 0.2 s. Read by search, reports and exports.",
   sources: [
     {
       id: "a",
@@ -377,14 +408,7 @@ export const PIPELINE: PipelineFlowProps = {
       figure: "212k",
       value: 212_000,
       state: "warn",
-      word: "Thin",
-    },
-    {
-      id: "d",
-      name: "Source D",
-      sub: "planned · lights when a feed sends",
-      state: "none",
-      inactive: true,
+      word: "Degraded",
     },
   ],
   consumers: [

@@ -82,8 +82,10 @@ test("an asset reference links its name, in bold ink, to its asset register entr
   const html = inFrame(<AssetRef entryId="node/paris-new" kindLabel="node" name="paris-new" />);
   expect(html).toContain('href="https://atlas.example.test/entries/node%2Fparis-new"');
   expect(html).toContain('data-atlas-entry="node/paris-new"');
-  expect(html).toMatch(/<a class="truncate font-bold text-ink underline[^"]*"[^>]*>paris-new<\/a>/);
-  expect(html).toContain('<span class="shrink-0 font-normal text-ink-muted">node</span>');
+  expect(html).toMatch(
+    /<a class="shrink-0 whitespace-nowrap font-bold text-ink underline[^"]*"[^>]*>paris-new<\/a>/,
+  );
+  expect(html).toContain('<span class="min-w-0 font-normal text-ink-muted">node</span>');
 });
 
 test("with no entry id, or no asset register address, the name renders the same way without the link", () => {
@@ -94,7 +96,9 @@ test("with no entry id, or no asset register address, the name renders the same 
   });
   for (const html of [noEntry, noAtlas]) {
     expect(html).not.toContain("<a ");
-    expect(html).toContain('<span class="truncate font-bold text-ink">paris-new</span>');
+    expect(html).toContain(
+      '<span class="shrink-0 whitespace-nowrap font-bold text-ink">paris-new</span>',
+    );
   }
   // Outside any frame there are no settings, so there is no link either.
   expect(

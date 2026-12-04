@@ -8,7 +8,6 @@ test("the users page is read-only: no invitations, no role edits, no removal", (
     <AdminUsersPage tab="directory" onTabChange={() => undefined} />,
   );
 
-  expect(markup).toContain("The lists live in service.yaml");
   expect(markup).toContain("Directory");
   expect(markup).toContain("Roles");
   expect(markup).not.toContain("Add a user");

@@ -10,7 +10,7 @@ import {
   renderTokensCss,
   sourcePath,
 } from "./generate-tokens.mjs";
-import { readTheme, readThemeId } from "./theme.mjs";
+import { readTheme, readThemeId, themeIds } from "./theme.mjs";
 
 const tokens = JSON.parse(readFileSync(sourcePath, "utf8"));
 
@@ -47,6 +47,33 @@ test("every interface colour has a stated use, and no use names a missing token"
     .map((token) => token.name)
     .filter((name) => !name.startsWith("data-"));
   expect(Object.keys(COLOUR_USE).sort()).toEqual(interfaceNames.sort());
+});
+
+test("every theme states a use for each colour it adds, so each reaches the doc", () => {
+  for (const id of themeIds()) {
+    const theme = readTheme(id);
+    for (const token of theme.tokens.color.tokens) {
+      if (Object.hasOwn(COLOUR_USE, token.name) || token.name.startsWith("data-")) continue;
+      expect(typeof token.usage, `${id}: ${token.name} needs a usage`).toBe("string");
+    }
+  }
+});
+
+test("a theme's own usage replaces the kit's wording and gives an added colour its row", () => {
+  const themed = structuredClone(tokens);
+  themed.color.tokens.find((token) => token.name === "red").usage = "Needs you, in magenta";
+  themed.color.tokens.push(
+    { name: "joint-1", value: "#ffcc00", usage: "The spectrum's first stop" },
+    { name: "data-yellow", value: "#ffcc00", usage: "A single-colour yellow mark" },
+  );
+  const tables = renderDocTables(themed);
+  expect(tables).toContain("| Needs you, in magenta |");
+  expect(tables).toContain(
+    "| `joint-1` | `joint-1` | `#ffcc00` | `#ffcc00` | The spectrum's first stop |",
+  );
+  expect(tables).toContain(
+    "| `data-yellow` | `#ffcc00` | `#ffcc00` | A single-colour yellow mark |",
+  );
 });
 
 test("the design-system doc carries the generated tables and rejects a missing marker", () => {

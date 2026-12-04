@@ -17,36 +17,36 @@ The kit's own pages are the patterns. They are built from `@secretcity/ui` with 
 
 ## App frame patterns
 
-| Building                                                                 | Open                           | Page file                                             |
-| ------------------------------------------------------------------------ | ------------------------------ | ----------------------------------------------------- |
-| Overview dashboard with needs-you strip and figures                      | `/patterns`                    | `apps/web/src/pages/patterns-overview-page.tsx`       |
-| Charts: line, bars, donut, meters, small multiples                       | `/patterns/charts`             | `apps/web/src/pages/patterns-charts-page.tsx`         |
-| Status lines, activity grid, timeline, stepper                           | `/patterns/status`             | `apps/web/src/pages/patterns-status-page.tsx`         |
-| Dense sortable table with filter and sparklines                          | `/patterns/services`           | `apps/web/src/pages/patterns-services-page.tsx`       |
-| Map with flows, station chain                                            | `/patterns/flows`              | `apps/web/src/pages/patterns-flows-page.tsx`          |
-| Detail view with header, figures, history                                | `/patterns/services/service-a` | `apps/web/src/pages/patterns-service-detail-page.tsx` |
-| Every badge, the standard forms, a form with validation, the asset table | `/components`                  | `apps/web/src/pages/components-page.tsx`              |
+| Building                                                                 | Open                   | Page file                                       |
+| ------------------------------------------------------------------------ | ---------------------- | ----------------------------------------------- |
+| Overview dashboard with needs-you strip and figures                      | `/patterns`            | `apps/web/src/pages/patterns-overview-page.tsx` |
+| Charts: line, bars, donut, meters, small multiples                       | `/patterns/charts`     | `apps/web/src/pages/patterns-charts-page.tsx`   |
+| Status lines, activity grid, timeline, stepper                           | `/patterns/status`     | `apps/web/src/pages/patterns-status-page.tsx`   |
+| Dense sortable table with filter and sparklines                          | `/patterns/tables`     | `apps/web/src/pages/patterns-tables-page.tsx`   |
+| Map with flows, station chain                                            | `/patterns/flows`      | `apps/web/src/pages/patterns-flows-page.tsx`    |
+| Detail view with header, figures, history                                | `/patterns/detail`     | `apps/web/src/pages/patterns-detail-page.tsx`   |
+| Every badge, the standard forms, a form with validation, the asset table | `/patterns/components` | `apps/web/src/pages/components-page.tsx`        |
 
 ## Kumo and shell patterns
 
-| Building                                | Open               | Page file                                     |
-| --------------------------------------- | ------------------ | --------------------------------------------- |
-| Actions, status, forms, tables          | `/kumo/components` | `apps/web/src/pages/kumo-components-page.tsx` |
-| Grids and cards                         | `/kumo/structure`  | `apps/web/src/pages/kumo-structure-page.tsx`  |
-| Tabs, breadcrumbs, menus                | `/kumo/navigation` | `apps/web/src/pages/kumo-navigation-page.tsx` |
-| Metrics and charts on Kumo              | `/kumo/metrics`    | `apps/web/src/pages/kumo-metrics-page.tsx`    |
-| Shell, avatars, `EmptyState`, `Callout` | `/shell`           | `apps/web/src/pages/shell-page.tsx`           |
-| Admin tabs and settings                 | `/admin/theme`     | `apps/web/src/pages/admin-theme-page.tsx`     |
+| Building                         | Open              | Page file                                     |
+| -------------------------------- | ----------------- | --------------------------------------------- |
+| Actions, status, forms, tables   | `/kumo`           | `apps/web/src/pages/kumo-components-page.tsx` |
+| Grids and cards                  | `/kumo`           | `apps/web/src/pages/kumo-structure-page.tsx`  |
+| Tabs, breadcrumbs, menus         | `/kumo`           | `apps/web/src/pages/kumo-navigation-page.tsx` |
+| Metrics and charts on Kumo       | `/kumo`           | `apps/web/src/pages/kumo-metrics-page.tsx`    |
+| Avatars, `EmptyState`, `Callout` | `/patterns/shell` | `apps/web/src/pages/shell-page.tsx`           |
+| Admin tabs and settings          | `/admin/theme`    | `apps/web/src/pages/admin-theme-page.tsx`     |
 
 ## Site frame patterns
 
 Reading pages (top to bottom) use `SiteFrame` and `DocsLayout`, chosen with `staticData.page.frame: "site"` in the route. Never mix both frames on one page.
 
-| Building                                         | Open      | Page file                             |
-| ------------------------------------------------ | --------- | ------------------------------------- |
-| Landing page with hero map                       | `/`       | `apps/web/src/pages/landing-page.tsx` |
-| Guide section and sub-pages with side navigation | `/guides` | `apps/web/src/pages/guides-pages.tsx` |
-| Colour reference                                 | `/colour` | `apps/web/src/pages/colour-page.tsx`  |
+| Building                                      | Open             | Page file                             |
+| --------------------------------------------- | ---------------- | ------------------------------------- |
+| Explainer home: rules, prompts, skills, cards | `/`              | `apps/web/src/pages/home-page.tsx`    |
+| Guide section and pages with side navigation  | `/guides`        | `apps/web/src/pages/guides-pages.tsx` |
+| Colour reference                              | `/guides/colour` | `apps/web/src/pages/colour-page.tsx`  |
 
 Routes sit in `apps/web/src/routes`, one file per path (`patterns.charts.tsx` is `/patterns/charts`).
 

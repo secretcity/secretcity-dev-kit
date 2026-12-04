@@ -1,8 +1,15 @@
-import { useState, type ReactNode } from "react";
-import { AbsentBadge, HealthBadge, healthOfMark, type MarkState } from "@secretcity/ui";
+import { type ReactNode } from "react";
+import {
+  AbsentBadge,
+  DonutChart,
+  HealthBadge,
+  healthOfMark,
+  seriesColour,
+  type MarkState,
+} from "@secretcity/ui";
 
 /**
- * Small pieces the pattern pages share: a card with a heading, a period switch and a state badge.
+ * Small pieces the pattern pages share: a card with a heading and a state badge.
  * The visual components themselves live in `@secretcity/ui`.
  */
 
@@ -31,8 +38,7 @@ export function PatternCard({
   title,
 }: PatternCardProps) {
   return (
-    <section
-      aria-label={title}
+    <div
       className={`sc-card${flush ? " sc-flush" : ""}${className ? ` ${className}` : ""}`}
       id={id}
     >
@@ -44,30 +50,6 @@ export function PatternCard({
         {right ? <div className="flex flex-wrap items-center gap-2">{right}</div> : null}
       </div>
       {children}
-    </section>
-  );
-}
-
-const PERIODS = ["24 hours", "7 days", "30 days"] as const;
-
-/** The period a surface shows. The sample data does not change with it; an app's would. */
-export function PeriodSwitch({ initial = 0 }: { readonly initial?: number }) {
-  const [chosen, setChosen] = useState(initial);
-  return (
-    <div aria-label="Period" className="inline-flex border border-line-strong" role="group">
-      {PERIODS.map((period, index) => (
-        <button
-          aria-pressed={index === chosen}
-          className={`small cursor-pointer border-0 px-3 py-1 ${
-            index === chosen ? "bg-inverse text-on-inverse" : "bg-surface text-ink"
-          }`}
-          key={period}
-          onClick={() => setChosen(index)}
-          type="button"
-        >
-          {period}
-        </button>
-      ))}
     </div>
   );
 }
@@ -97,5 +79,23 @@ export function PageTools({
       <span className="small text-ink-muted">{note}</span>
       <div className="flex flex-wrap items-center gap-3">{children}</div>
     </div>
+  );
+}
+
+/** Requests by service as a donut: four services and Other. */
+export function ShareDonut() {
+  return (
+    <DonutChart
+      caption="requests"
+      slices={[
+        { name: "Service A", value: 412, colour: seriesColour(0) },
+        { name: "Service B", value: 268, colour: seriesColour(1) },
+        { name: "Service C", value: 198, colour: seriesColour(2) },
+        { name: "Service J", value: 141, colour: seriesColour(3) },
+        { name: "Other", value: 383, colour: "var(--data-other)" },
+      ]}
+      total="1.40M"
+      unit="k"
+    />
   );
 }

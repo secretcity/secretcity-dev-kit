@@ -1,0 +1,947 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Executive brief: review of the kit explainer redesign</title>
+    <style>
+      :root {
+        --bg: #ffffff;
+        --surface: #f4f5f7;
+        --ink: #14181f;
+        --muted: #4a5260;
+        --line: #c9ced8;
+        --accent: #1b4fd8;
+        --accent-bg: #e6edfd;
+        --ok: #17612f;
+        --ok-bg: #e2f4e8;
+        --warn: #8a4b00;
+        --warn-bg: #fdf0dc;
+        --bad: #9c1c1c;
+        --bad-bg: #fbe4e4;
+        --old: #6a7180;
+        --font:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-mode="light"]) {
+          --bg: #0f1218;
+          --surface: #181c25;
+          --ink: #eceff4;
+          --muted: #aab2c0;
+          --line: #394150;
+          --accent: #8fb0ff;
+          --accent-bg: #1c2744;
+          --ok: #7fd89b;
+          --ok-bg: #14301f;
+          --warn: #f2bf72;
+          --warn-bg: #36280f;
+          --bad: #ff9d9d;
+          --bad-bg: #3a1a1a;
+          --old: #98a1b1;
+        }
+      }
+      :root[data-mode="dark"] {
+        --bg: #0f1218;
+        --surface: #181c25;
+        --ink: #eceff4;
+        --muted: #aab2c0;
+        --line: #394150;
+        --accent: #8fb0ff;
+        --accent-bg: #1c2744;
+        --ok: #7fd89b;
+        --ok-bg: #14301f;
+        --warn: #f2bf72;
+        --warn-bg: #36280f;
+        --bad: #ff9d9d;
+        --bad-bg: #3a1a1a;
+        --old: #98a1b1;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 16px/1.55 var(--font);
+      }
+      main {
+        max-width: 62rem;
+        margin: 0 auto;
+        padding: 2rem 1.25rem 3rem;
+      }
+      h1 {
+        font-size: 1.9rem;
+        line-height: 1.2;
+        margin: 0.25rem 0 0.75rem;
+      }
+      h2 {
+        font-size: 1.3rem;
+        margin: 2.25rem 0 0.6rem;
+        padding-top: 0.5rem;
+        border-top: 2px solid var(--line);
+      }
+      h3 {
+        font-size: 1rem;
+        margin: 1.25rem 0 0.4rem;
+      }
+      p {
+        margin: 0.5rem 0;
+        max-width: 46rem;
+      }
+      a {
+        color: var(--accent);
+      }
+      code {
+        font-family: var(--mono);
+        font-size: 0.88em;
+        background: var(--surface);
+        padding: 0.05em 0.3em;
+        border-radius: 3px;
+      }
+      .meta {
+        color: var(--muted);
+        font-size: 0.9rem;
+        margin: 0;
+      }
+      .ask {
+        background: var(--accent-bg);
+        border: 1px solid var(--accent);
+        border-left-width: 6px;
+        border-radius: 4px;
+        padding: 1rem 1.25rem;
+        margin: 1rem 0;
+      }
+      .ask h2 {
+        border: 0;
+        margin: 0 0 0.4rem;
+        padding: 0;
+        font-size: 1.1rem;
+      }
+      .ask ol {
+        margin: 0.4rem 0 0;
+        padding-left: 1.3rem;
+      }
+      .tiles {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+        gap: 0.75rem;
+        margin: 1rem 0;
+      }
+      .tile {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 0.75rem 0.9rem;
+      }
+      .tile .k {
+        color: var(--muted);
+        font-size: 0.8rem;
+      }
+      .tile .v {
+        font-size: 1.5rem;
+        font-weight: 700;
+        line-height: 1.25;
+      }
+      .tile .v small {
+        font-size: 0.8rem;
+        font-weight: 400;
+        color: var(--muted);
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        margin: 0.75rem 0;
+        font-size: 0.93rem;
+      }
+      th,
+      td {
+        text-align: left;
+        vertical-align: top;
+        padding: 0.5rem 0.65rem;
+        border-bottom: 1px solid var(--line);
+      }
+      th {
+        background: var(--surface);
+        font-weight: 600;
+      }
+      .badge {
+        display: inline-block;
+        font-size: 0.78rem;
+        font-weight: 600;
+        padding: 0.05rem 0.5rem;
+        border-radius: 999px;
+        border: 1px solid currentColor;
+        white-space: nowrap;
+      }
+      .b-ok {
+        color: var(--ok);
+        background: var(--ok-bg);
+      }
+      .b-warn {
+        color: var(--warn);
+        background: var(--warn-bg);
+      }
+      .b-bad {
+        color: var(--bad);
+        background: var(--bad-bg);
+      }
+      .b-info {
+        color: var(--accent);
+        background: var(--accent-bg);
+      }
+      figure {
+        margin: 1rem 0;
+      }
+      figcaption {
+        color: var(--muted);
+        font-size: 0.88rem;
+        margin-top: 0.3rem;
+      }
+      svg {
+        width: 100%;
+        height: auto;
+        display: block;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+      }
+      svg text {
+        font-family: var(--font);
+        fill: var(--ink);
+        font-size: 13px;
+      }
+      svg .m {
+        fill: var(--muted);
+        font-size: 12px;
+      }
+      svg .t {
+        font-weight: 700;
+        font-size: 14px;
+      }
+      svg .box {
+        fill: var(--surface);
+        stroke: var(--line);
+        stroke-width: 1.5;
+      }
+      svg .old {
+        fill: var(--surface);
+        stroke: var(--old);
+        stroke-width: 1.5;
+        stroke-dasharray: 4 3;
+      }
+      svg .new {
+        fill: var(--accent-bg);
+        stroke: var(--accent);
+        stroke-width: 1.5;
+      }
+      svg .ok {
+        fill: var(--ok-bg);
+        stroke: var(--ok);
+        stroke-width: 1.5;
+      }
+      svg .warn {
+        fill: var(--warn-bg);
+        stroke: var(--warn);
+        stroke-width: 1.5;
+      }
+      svg .ln {
+        stroke: var(--muted);
+        stroke-width: 1.5;
+        fill: none;
+      }
+      svg .arrow {
+        fill: var(--muted);
+      }
+      svg .wall {
+        fill: none;
+        stroke: var(--accent);
+        stroke-width: 2;
+        stroke-dasharray: 7 4;
+      }
+      .legend {
+        font-size: 0.85rem;
+        color: var(--muted);
+      }
+      .foot {
+        margin-top: 2.5rem;
+        padding-top: 0.75rem;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      @media (max-width: 40rem) {
+        table {
+          display: block;
+          overflow-x: auto;
+        }
+        td:nth-child(5) {
+          min-width: 14rem;
+        }
+      }
+      @media print {
+        :root,
+        :root[data-mode="dark"],
+        :root[data-mode="light"] {
+          --ok: #17612f;
+          --warn: #8a4b00;
+          --bad: #9c1c1c;
+          --old: #6a7180;
+          --bg: #fff;
+          --surface: #fff;
+          --ink: #000;
+          --muted: #333;
+          --line: #888;
+          --accent: #0a2f9c;
+          --accent-bg: #fff;
+          --ok-bg: #fff;
+          --warn-bg: #fff;
+          --bad-bg: #fff;
+        }
+        body {
+          background: #fff;
+          color: #000;
+          font-size: 11pt;
+        }
+        * {
+          box-shadow: none !important;
+          text-shadow: none !important;
+        }
+        main {
+          max-width: none;
+          padding: 0;
+        }
+        h2,
+        h3 {
+          break-after: avoid;
+        }
+        figure,
+        table,
+        .tile,
+        .ask,
+        tr {
+          break-inside: avoid;
+        }
+        svg {
+          background: #fff;
+        }
+        a {
+          color: #000;
+        }
+        a[href]::after {
+          content: " (" attr(href) ")";
+          font-size: 0.85em;
+          word-break: break-all;
+        }
+        @page {
+          margin: 1.6cm;
+        }
+      }
+
+      svg .bar {
+        fill: var(--accent-bg);
+        stroke: var(--accent);
+        stroke-width: 1.5;
+      }
+      svg .bar-run {
+        fill: none;
+        stroke: var(--warn);
+        stroke-width: 1.5;
+        stroke-dasharray: 5 4;
+      }
+      svg .n {
+        font-weight: 700;
+        font-size: 15px;
+      }
+      .b-run {
+        color: var(--warn);
+        background: var(--warn-bg);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="meta">
+        Executive brief for CTO review. Date: 4 December 2026. Branch:
+        <code>core/kit-explainer-redesign</code>. Pair of
+        <a href="kit-explainer-redesign-brief.html">the redesign brief</a>.
+      </p>
+      <h1>Review of the kit explainer redesign</h1>
+
+      <section class="ask" aria-labelledby="ask">
+        <h2 id="ask">Decision asked for</h2>
+        <p>
+          <strong>Approve the branch</strong> for the owner's review and merge, then a kit release
+          through <code>release-baseline</code>.
+        </p>
+        <p>
+          <strong>Status:</strong> <span class="badge b-ok">Done</span> seven review passes, no
+          blocker since pass 1, no major since pass 5, and the last pass found nothing above nit.
+          <span class="badge b-warn">Not verified</span> on a real deploy: see the last table.
+        </p>
+      </section>
+
+      <div class="tiles" role="list">
+        <div class="tile" role="listitem">
+          <div class="k">Passes run</div>
+          <div class="v">7 <small>the last found nothing above nit</small></div>
+        </div>
+        <div class="tile" role="listitem">
+          <div class="k">Reviewers</div>
+          <div class="v">23 <small>across 7 passes</small></div>
+        </div>
+        <div class="tile" role="listitem">
+          <div class="k">Blockers found and fixed</div>
+          <div class="v">2 <small>of 2, both in pass 1</small></div>
+        </div>
+        <div class="tile" role="listitem">
+          <div class="k">Majors per pass</div>
+          <div class="v">31 &rarr; 0 <small>over seven passes</small></div>
+        </div>
+      </div>
+
+      <h2>The problem</h2>
+      <p>
+        The redesign turns the kit app into a kit explainer. It puts the six pattern pages and the
+        guides in front of every reader, and every coding agent. A defect on those pages is now the
+        kit's first impression.
+      </p>
+      <p>
+        The review was there to find those defects before a release: layout, accessibility, copy and
+        accuracy. It also drew the same pages under a downstream overlay's dashboard theme, to find
+        what a theme cannot change without editing the core kit.
+      </p>
+
+      <h2>The result</h2>
+      <p>
+        Each pass found fewer majors than the last. Pass 5 found one, a layout rule on one page at
+        one width; passes 6 and 7 found none, and pass 7 found nothing above nit. Every blocker,
+        major and contrast failure found so far is fixed. The last accessibility re-run is clean on
+        all 18 pages, in light and dark, under both themes.
+      </p>
+
+      <figure>
+        <svg viewBox="0 0 900 320" role="img" aria-labelledby="c1t c1d">
+          <title id="c1t">Majors found per review pass</title>
+          <desc id="c1d">
+            Pass 1: 31 majors, 8 reviewers. Pass 2: 13, 4 reviewers. Pass 3: 9, 3 reviewers. Pass 4:
+            5, 4 reviewers. Pass 5: 1, 2 reviewers. Pass 6: 0, 1 reviewer. Pass 7: 0, 1 reviewer,
+            nothing above nit.
+          </desc>
+          <text class="t" x="20" y="26">Majors found per pass (fewer is better)</text>
+          <path class="ln" d="M60 250 H880" />
+          <path class="ln" d="M60 40 V250" />
+          <text class="m" x="20" y="254">0</text>
+          <text class="m" x="14" y="74">30</text>
+          <path d="M60 78 H880" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 4" />
+
+          <rect class="bar" x="85" y="69" width="70" height="181" rx="3" />
+          <text class="n" x="120" y="62" text-anchor="middle">31</text>
+          <text x="120" y="272" text-anchor="middle">Pass 1</text>
+          <text class="m" x="120" y="290" text-anchor="middle">8 reviewers</text>
+
+          <rect class="bar" x="200" y="174" width="70" height="76" rx="3" />
+          <text class="n" x="235" y="167" text-anchor="middle">13</text>
+          <text x="235" y="272" text-anchor="middle">Pass 2</text>
+          <text class="m" x="235" y="290" text-anchor="middle">4 reviewers</text>
+
+          <rect class="bar" x="315" y="197" width="70" height="53" rx="3" />
+          <text class="n" x="350" y="190" text-anchor="middle">9</text>
+          <text x="350" y="272" text-anchor="middle">Pass 3</text>
+          <text class="m" x="350" y="290" text-anchor="middle">3 reviewers</text>
+
+          <rect class="bar" x="430" y="221" width="70" height="29" rx="3" />
+          <text class="n" x="465" y="214" text-anchor="middle">5</text>
+          <text x="465" y="272" text-anchor="middle">Pass 4</text>
+          <text class="m" x="465" y="290" text-anchor="middle">4 reviewers</text>
+
+          <rect class="bar" x="545" y="244" width="70" height="6" rx="3" />
+          <text class="n" x="580" y="237" text-anchor="middle">1</text>
+          <text x="580" y="272" text-anchor="middle">Pass 5</text>
+          <text class="m" x="580" y="290" text-anchor="middle">2 reviewers</text>
+
+          <path d="M660 249 H730" stroke="currentColor" stroke-width="2" />
+          <text class="n" x="695" y="240" text-anchor="middle">0</text>
+          <text x="695" y="272" text-anchor="middle">Pass 6</text>
+          <text class="m" x="695" y="290" text-anchor="middle">1 reviewer</text>
+
+          <path d="M775 249 H845" stroke="currentColor" stroke-width="2" />
+          <text class="n" x="810" y="240" text-anchor="middle">0</text>
+          <text x="810" y="272" text-anchor="middle">Pass 7</text>
+          <text class="m" x="810" y="290" text-anchor="middle">1 reviewer</text>
+        </svg>
+        <figcaption>
+          Figure 1. Majors per pass: 31, 13, 9, 5, 1, 0, 0. Pass 7 found nothing above nit. Each
+          pass looks at what the last pass changed.
+        </figcaption>
+      </figure>
+
+      <h3>What the review changed</h3>
+      <figure>
+        <svg viewBox="0 0 900 400" role="img" aria-labelledby="c2t c2d">
+          <title id="c2t">What the review changed, before and after</title>
+          <desc id="c2d">
+            Five themes of change. Layout and fit: charts, tables and maps overprinted or clipped,
+            now fitted. Accessibility: no skip link and hundreds of nameless tab stops, now a skip
+            link and one tab stop per chart group. Theme-neutral copy: hue names in the guides, now
+            roles and tokens. Content accuracy: claims the code did not meet, now corrected. Agent
+            editions: one copied component list, now each edition lists its own.
+          </desc>
+          <text class="t" x="20" y="28">Before the review</text>
+          <text class="t" x="490" y="28">After the review</text>
+          <text class="m" x="20" y="46">Dashed boxes: the defect as first built.</text>
+          <text class="m" x="490" y="46">Green boxes: the state on the branch.</text>
+
+          <rect class="old" x="20" y="58" width="420" height="58" rx="4" />
+          <text class="t" x="32" y="80">Layout and fit</text>
+          <text class="m" x="32" y="100">
+            Axis labels overprinted, tables wider than cards, maps clipped
+          </text>
+          <rect class="ok" x="490" y="58" width="390" height="58" rx="4" />
+          <text class="t" x="502" y="80">Layout and fit: fixed</text>
+          <text class="m" x="502" y="100">
+            Label gutter, tables fit, maps fit their cards at every width
+          </text>
+          <path class="ln" d="M440 87 H478" />
+          <path class="arrow" d="M478 81 L488 87 L478 93 Z" />
+
+          <rect class="old" x="20" y="130" width="420" height="58" rx="4" />
+          <text class="t" x="32" y="152">Accessibility</text>
+          <text class="m" x="32" y="172">
+            No skip link on one frame; 271 nameless tab stops on a page
+          </text>
+          <rect class="ok" x="490" y="130" width="390" height="58" rx="4" />
+          <text class="t" x="502" y="152">Accessibility: fixed</text>
+          <text class="m" x="502" y="172">
+            Skip link on every page; 11 tab stops, each mark named
+          </text>
+          <path class="ln" d="M440 159 H478" />
+          <path class="arrow" d="M478 153 L488 159 L478 165 Z" />
+
+          <rect class="old" x="20" y="202" width="420" height="58" rx="4" />
+          <text class="t" x="32" y="224">Theme-neutral copy</text>
+          <text class="m" x="32" y="244">Guides name hues ("blue trend") a theme may not draw</text>
+          <rect class="ok" x="490" y="202" width="390" height="58" rx="4" />
+          <text class="t" x="502" y="224">Theme-neutral copy: fixed</text>
+          <text class="m" x="502" y="244">Copy names the token or the role, not the hue</text>
+          <path class="ln" d="M440 231 H478" />
+          <path class="arrow" d="M478 225 L488 231 L478 237 Z" />
+
+          <rect class="old" x="20" y="274" width="420" height="58" rx="4" />
+          <text class="t" x="32" y="296">Content accuracy</text>
+          <text class="m" x="32" y="316">
+            Rules "checked" that are not; "18 pages in the footer" (14)
+          </text>
+          <rect class="ok" x="490" y="274" width="390" height="58" rx="4" />
+          <text class="t" x="502" y="296">Content accuracy: fixed</text>
+          <text class="m" x="502" y="316">
+            Honest checked-by column; counts come from the footer
+          </text>
+          <path class="ln" d="M440 303 H478" />
+          <path class="arrow" d="M478 297 L488 303 L478 309 Z" />
+
+          <rect class="old" x="20" y="346" width="420" height="48" rx="4" />
+          <text class="t" x="32" y="368">Agent editions</text>
+          <text class="m" x="32" y="386">
+            One identical component list and rule bullets in every edition
+          </text>
+          <rect class="ok" x="490" y="346" width="390" height="48" rx="4" />
+          <text class="t" x="502" y="368">Agent editions: fixed</text>
+          <text class="m" x="502" y="386">
+            Each lists its own components; rules link to one source
+          </text>
+          <path class="ln" d="M440 370 H478" />
+          <path class="arrow" d="M478 364 L488 370 L478 376 Z" />
+        </svg>
+        <figcaption>
+          Figure 2. Five themes of fix. Most visual findings were already in the pattern pages at
+          the base release; the redesign makes them the pages every reader sees.
+        </figcaption>
+      </figure>
+
+      <h3>How the review ran</h3>
+      <figure>
+        <svg viewBox="0 0 900 250" role="img" aria-labelledby="c3t c3d">
+          <title id="c3t">The review loop</title>
+          <desc id="c3d">
+            Screens in two themes, two modes and three widths go to reviewers, who report findings
+            with file and line and fix nothing. Triage fixes the real ones. The next pass looks at
+            what changed. The loop stops when a pass finds nothing above nit.
+          </desc>
+          <rect class="new" x="10" y="30" width="150" height="86" rx="4" />
+          <text class="t" x="20" y="52">Screens</text>
+          <text class="m" x="20" y="72">2 themes</text>
+          <text class="m" x="20" y="88">&times; 2 modes</text>
+          <text class="m" x="20" y="104">&times; 3 widths</text>
+
+          <rect class="box" x="190" y="30" width="150" height="86" rx="4" />
+          <text class="t" x="200" y="52">Reviewers report</text>
+          <text class="m" x="200" y="72">File and line.</text>
+          <text class="m" x="200" y="88">They fix</text>
+          <text class="m" x="200" y="104">nothing.</text>
+
+          <rect class="box" x="370" y="30" width="150" height="86" rx="4" />
+          <text class="t" x="380" y="52">Triage</text>
+          <text class="m" x="380" y="72">Real, accepted,</text>
+          <text class="m" x="380" y="88">or a core-kit</text>
+          <text class="m" x="380" y="104">option.</text>
+
+          <rect class="box" x="550" y="30" width="150" height="86" rx="4" />
+          <text class="t" x="560" y="52">Fix</text>
+          <text class="m" x="560" y="72">Everything above</text>
+          <text class="m" x="560" y="88">nit, on the</text>
+          <text class="m" x="560" y="104">branch.</text>
+
+          <rect class="ok" x="730" y="30" width="150" height="86" rx="4" />
+          <text class="t" x="740" y="52">Stop</text>
+          <text class="m" x="740" y="72">A pass finds</text>
+          <text class="m" x="740" y="88">nothing above</text>
+          <text class="m" x="740" y="104">nit.</text>
+
+          <path class="ln" d="M160 73 H178" />
+          <path class="arrow" d="M178 67 L188 73 L178 79 Z" />
+          <path class="ln" d="M340 73 H358" />
+          <path class="arrow" d="M358 67 L368 73 L358 79 Z" />
+          <path class="ln" d="M520 73 H538" />
+          <path class="arrow" d="M538 67 L548 73 L538 79 Z" />
+          <path class="ln" d="M700 73 H718" />
+          <path class="arrow" d="M718 67 L728 73 L718 79 Z" />
+
+          <path class="ln" d="M625 116 V170 H85 V128" />
+          <path class="arrow" d="M79 128 L85 118 L91 128 Z" />
+          <text class="m" x="100" y="190">
+            Next pass: only the pages that changed. Repeat until stop.
+          </text>
+          <text class="m" x="100" y="210">Seven passes; the seventh found nothing above nit.</text>
+        </svg>
+        <figcaption>
+          Figure 3. The review loop. Reviewers look at the running app and the source. They report;
+          they do not fix.
+        </figcaption>
+      </figure>
+
+      <h3>What each pass found and fixed</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Pass</th>
+            <th>Reviewers</th>
+            <th>Blockers</th>
+            <th>Majors</th>
+            <th>Found, and fixed</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1</td>
+            <td>8</td>
+            <td>2</td>
+            <td>31</td>
+            <td>
+              Two blockers: no skip link on the site frame; every chart mark a nameless tab stop.
+              Majors: contrast, tables too wide, overprinted axes, repeated titles, copy that
+              overstated checks, copied agent lists, hard-coded headings.
+            </td>
+            <td><span class="badge b-ok">Fixed</span></td>
+          </tr>
+          <tr>
+            <td>2</td>
+            <td>4</td>
+            <td>0</td>
+            <td>13</td>
+            <td>
+              Three regressions from pass 1 (axis halo, flows map, swatch names). Stepper, meter
+              wording, globe labels, card heights, table columns, hue words in the guides.
+            </td>
+            <td><span class="badge b-ok">Fixed</span></td>
+          </tr>
+          <tr>
+            <td>3</td>
+            <td>3</td>
+            <td>0</td>
+            <td>9</td>
+            <td>
+              Meter read "free free", pipeline connectors, services table 46 px too wide, small
+              multiples without titles, card in card, asset table at 375. Dashboard theme judged
+              from source only: its server hung.
+            </td>
+            <td><span class="badge b-ok">Fixed</span></td>
+          </tr>
+          <tr>
+            <td>4</td>
+            <td>4</td>
+            <td>0</td>
+            <td>5</td>
+            <td>
+              Target label on the line, agent links that looked like text, a false page count, blank
+              blocks in pattern cards, a colour claim wrong under another theme. Dashboard theme
+              checked live.
+            </td>
+            <td><span class="badge b-ok">Fixed</span></td>
+          </tr>
+          <tr>
+            <td>5</td>
+            <td>2</td>
+            <td>0</td>
+            <td>1</td>
+            <td>
+              Flows at 768: lists split by viewport width, so names overlapped. Both lists now
+              follow the content column. Nine minors fixed with it.
+            </td>
+            <td><span class="badge b-ok">Fixed</span></td>
+          </tr>
+          <tr>
+            <td>6</td>
+            <td>1</td>
+            <td>0</td>
+            <td>0</td>
+            <td>
+              Flows fix confirmed at five widths under both themes. Three minors: tokens broken at a
+              hyphen, short figures at the top of tall wells, one uneven table row. All fixed.
+            </td>
+            <td><span class="badge b-ok">Fixed</span></td>
+          </tr>
+          <tr>
+            <td>7</td>
+            <td>1</td>
+            <td>0</td>
+            <td>0</td>
+            <td>
+              The three minors confirmed fixed under both themes. Two nits, no change. The review
+              stops.
+            </td>
+            <td><span class="badge b-ok">Clean</span></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Accepted, and why</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Accepted</th>
+            <th>Why</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              Every starter prompt ends with the same two sentences (run the check, never deploy or
+              merge).
+            </td>
+            <td>Each prompt is copied alone, so each carries the rules it needs.</td>
+            <td><span class="badge b-warn">Accepted</span></td>
+          </tr>
+          <tr>
+            <td>A critical posture banner keeps <code>role="alert"</code>.</td>
+            <td>It is the component's contract for a live critical state.</td>
+            <td><span class="badge b-warn">Accepted</span></td>
+          </tr>
+          <tr>
+            <td>Two stacked bars on the admin pages.</td>
+            <td>They are the kit's two levels of navigation.</td>
+            <td><span class="badge b-warn">Accepted</span></td>
+          </tr>
+          <tr>
+            <td>The overview's 30-day strips beside "last 24 hours" figures.</td>
+            <td>Different measures, each labelled.</td>
+            <td><span class="badge b-warn">Accepted</span></td>
+          </tr>
+          <tr>
+            <td>"The theme red" stays as the name of the <code>red</code> token.</td>
+            <td>The neutral alias is a core-kit option, listed below.</td>
+            <td><span class="badge b-warn">Accepted</span></td>
+          </tr>
+          <tr>
+            <td>The colour table scrolls in a named region at 375.</td>
+            <td>Four columns of reference need their width.</td>
+            <td><span class="badge b-warn">Accepted</span></td>
+          </tr>
+          <tr>
+            <td>Chart groups on the charts pages carry no group label.</td>
+            <td>Every mark is named; a group label needs a change inside the chart components.</td>
+            <td><span class="badge b-warn">Accepted</span></td>
+          </tr>
+          <tr>
+            <td>The Home h1 names "secretcity dev kit" under every theme.</td>
+            <td>
+              It names the kit the page explains. The app name in the header comes from the brand.
+            </td>
+            <td><span class="badge b-warn">Accepted</span></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>Cost and risk</h2>
+      <p>
+        The cost is review time: 23 reviewer runs over seven passes. No fix changes the kit's rules.
+        The Worker still verifies the Access JWT and fails closed, the content security policy stays
+        same-origin, and a person still deploys. The review adds no third-party script, font or
+        request.
+      </p>
+      <p>
+        The main risk is what a local review cannot see. It covers the running app in local
+        development and the source, not a deploy.
+      </p>
+
+      <h3>Not verified</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Item</th>
+            <th>Why it is open</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Copy as Markdown on a real deploy</td>
+            <td>
+              Equal to the file, byte for byte, in local development. Clipboard rules on a deployed
+              origin are untested.
+            </td>
+            <td><span class="badge b-warn">Not verified</span></td>
+          </tr>
+          <tr>
+            <td>The <code>cf workers secrets bulk</code> value shape</td>
+            <td>Not run against an account.</td>
+            <td><span class="badge b-warn">Not verified</span></td>
+          </tr>
+          <tr>
+            <td>Access and Preview behaviour</td>
+            <td>No Preview exists yet for this branch.</td>
+            <td><span class="badge b-warn">Not verified</span></td>
+          </tr>
+          <tr>
+            <td><code>cf dev</code> header behaviour for the Markdown files</td>
+            <td>Local development and the platform may differ.</td>
+            <td><span class="badge b-warn">Not verified</span></td>
+          </tr>
+          <tr>
+            <td>The dashboard theme's dark mode on pages outside the ten checked</td>
+            <td>Pass 4 and pass 5 checked the 10 main pages and the seven changed ones.</td>
+            <td><span class="badge b-warn">Not verified</span></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Core-kit options found by the dashboard theme</h3>
+      <p>
+        The overlay's theme cannot reach these, and an overlay may not edit kit files. Two were
+        added on this branch: the data-palette test reads the selected theme, and page headings use
+        type tokens. The rest are options for a later release.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Gap</th>
+            <th>Option</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Chart categories beside health fixed to slots 1, 2, 5 and 13</td>
+            <td>A theme-declared slot list in <code>tokens.json</code></td>
+            <td><span class="badge b-info">Proposed</span></td>
+          </tr>
+          <tr>
+            <td>Radius tokens named by value; overrides force square cards and controls</td>
+            <td>Role-named radii and a square-cards option</td>
+            <td><span class="badge b-info">Proposed</span></td>
+          </tr>
+          <tr>
+            <td>No shadow on anything</td>
+            <td>A floating-layer shadow token</td>
+            <td><span class="badge b-info">Proposed</span></td>
+          </tr>
+          <tr>
+            <td>Focus ring width and offset fixed</td>
+            <td>Focus width and offset tokens</td>
+            <td><span class="badge b-info">Proposed</span></td>
+          </tr>
+          <tr>
+            <td>Header height, rail width, nav and table row heights fixed</td>
+            <td>Shell metrics in the layout tokens</td>
+            <td><span class="badge b-info">Proposed</span></td>
+          </tr>
+          <tr>
+            <td>Nav type fixed in the overrides</td>
+            <td>A nav type token</td>
+            <td><span class="badge b-info">Proposed</span></td>
+          </tr>
+          <tr>
+            <td>No slot for an account switcher or breadcrumbs in the header</td>
+            <td>A header-start slot and a breadcrumbs prop</td>
+            <td><span class="badge b-info">Proposed</span></td>
+          </tr>
+          <tr>
+            <td>No page header with a primary action</td>
+            <td>A <code>PageHeader</code> component</td>
+            <td><span class="badge b-info">Proposed</span></td>
+          </tr>
+          <tr>
+            <td>Segmented control, switch and tab shapes forced square</td>
+            <td>Control shape tokens</td>
+            <td><span class="badge b-info">Proposed</span></td>
+          </tr>
+          <tr>
+            <td>
+              The accent token is named <code>red</code>, and the docs say "the theme red"; the
+              words are wrong under a theme with an orange accent
+            </td>
+            <td>A role-named alias (<code>accent</code>) and "the accent" in the docs</td>
+            <td><span class="badge b-info">Proposed</span></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>Decisions needed</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Decision</th>
+            <th>Recommendation</th>
+            <th>Why</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1. Approve the branch for the owner's review and merge.</td>
+            <td><strong>Approve.</strong></td>
+            <td>
+              Every blocker, major and minor found is fixed; the last pass found nothing above nit.
+            </td>
+          </tr>
+          <tr>
+            <td>2. Release through <code>release-baseline</code> after the merge.</td>
+            <td><strong>Release.</strong></td>
+            <td>The release skill runs the full ready check and tags.</td>
+          </tr>
+          <tr>
+            <td>3. Check the open items on a real Preview before the release.</td>
+            <td><strong>Check.</strong></td>
+            <td>The five items in "Not verified" can only be tested on a deploy.</td>
+          </tr>
+          <tr>
+            <td>4. The core-kit options.</td>
+            <td><strong>Later release.</strong></td>
+            <td>They add tokens and components. They are not defects in this branch.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p class="foot">
+        Detail is in <a href="kit-explainer-review.md">kit-explainer-review.md</a>. The redesign is
+        in <a href="kit-explainer-redesign.md">kit-explainer-redesign.md</a> and its brief,
+        <a href="kit-explainer-redesign-brief.html">kit-explainer-redesign-brief.html</a>. Nothing
+        in this brief is sent to an outside service.
+      </p>
+    </main>
+  </body>
+</html>

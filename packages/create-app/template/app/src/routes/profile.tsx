@@ -1,14 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useAppState } from "../lib/app-state.tsx";
 import { AppProfilePage } from "../pages/app-profile-page.tsx";
+import { pageFor } from "../lib/site-map.ts";
 
 export const Route = createFileRoute("/profile")({
-  staticData: {
-    page: {
-      title: "Your profile",
-      description: "Manage your app display name and personal settings.",
-    },
-  },
+  staticData: { page: pageFor("/profile") },
   component: ProfileRoute,
 });
 

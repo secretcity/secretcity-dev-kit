@@ -1,7 +1,6 @@
 /**
  * The dotted globe's geometry: an orthographic projection as pure functions, the far side hidden.
- * No clock, no DOM; the component passes the rotation it wants. Ported from the
- * secretcity ops app; the views are the caller's, not fixed regions.
+ * No clock, no DOM; the component passes the rotation it wants; the views are the caller's, not fixed regions.
  */
 
 /** Where the globe looks: the point at its middle. */

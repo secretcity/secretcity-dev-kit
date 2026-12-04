@@ -1,4 +1,4 @@
-import { KindBadge } from "@secretcity/ui";
+import { CodeBlock } from "@secretcity/ui";
 import { useState } from "react";
 import { Breadcrumbs } from "@cloudflare/kumo/components/breadcrumbs";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
@@ -15,14 +15,16 @@ export function KumoNavigationPage() {
   const [activeTab, setActiveTab] = useState("overview");
 
   return (
-    <div className="flex flex-col gap-8">
-      <section className="flex flex-col gap-2">
-        <h2 className="text-2xl font-semibold tracking-tight text-ink">Navigation patterns</h2>
+    <section aria-labelledby="kumo-navigation" className="flex flex-col gap-8">
+      <div className="flex flex-col gap-2">
+        <h2 className="text-h2 text-ink" id="kumo-navigation">
+          Navigation
+        </h2>
         <p className="max-w-3xl text-sm leading-6 text-ink-muted">
-          The base uses Kumo Sidebar menus for nested routes, Kumo Tabs with link rendering for
+          The kit uses Kumo Sidebar menus for nested routes, Kumo Tabs with link rendering for
           horizontal section navigation, and local tabs or breadcrumbs inside a page.
         </p>
-      </section>
+      </div>
 
       <LayerCard className="flex flex-col gap-4 p-5">
         <div>
@@ -34,35 +36,38 @@ export function KumoNavigationPage() {
         <Breadcrumbs size="sm">
           <Breadcrumbs.Link href="/">Workspace</Breadcrumbs.Link>
           <Breadcrumbs.Separator />
-          <Breadcrumbs.Link href="/kumo">Kumo</Breadcrumbs.Link>
+          <Breadcrumbs.Link href="/patterns">Patterns</Breadcrumbs.Link>
           <Breadcrumbs.Separator />
-          <Breadcrumbs.Current>Navigation</Breadcrumbs.Current>
+          <Breadcrumbs.Current>Tables</Breadcrumbs.Current>
         </Breadcrumbs>
       </LayerCard>
 
-      <LayerCard className="flex flex-col gap-3 p-5">
-        <div>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-1">
           <h3 className="font-semibold text-ink">Link-based section tabs</h3>
           <p className="text-sm leading-6 text-ink-muted">
-            The horizontal bar above uses Kumo Tabs with `nativeButton: false` and a custom anchor
-            render. Each tab is a real route and the current route selects the underline.
+            The horizontal bar on the admin pages uses Kumo Tabs with `nativeButton: false` and a
+            custom anchor render. Each tab is a real route and the current route selects the
+            underline.
           </p>
         </div>
-        <pre className="overflow-x-auto rounded-none bg-surface-raised p-4 text-xs text-ink">
-          <code>{`<Tabs
+        <CodeBlock
+          code={`<Tabs
   variant="underline"
   selectedValue={currentPath}
   tabs={[
     {
-      value: "/kumo",
-      label: "Overview",
+      value: "/admin/users",
+      label: "Users",
       nativeButton: false,
-      render: (props) => <a {...props} href="/kumo" />,
+      render: (props) => <a {...props} href="/admin/users" />,
     },
   ]}
-/>`}</code>
-        </pre>
-      </LayerCard>
+/>`}
+          label="link tabs"
+          language="tsx"
+        />
+      </div>
 
       <LayerCard className="flex flex-col gap-4 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -72,7 +77,9 @@ export function KumoNavigationPage() {
               Use tabs for related panels that belong to the same route.
             </p>
           </div>
-          <KindBadge>{activeTab}</KindBadge>
+          <span className="small text-ink-muted">
+            Selected: {exampleTabs.find((tab) => tab.value === activeTab)?.label}
+          </span>
         </div>
         <Tabs
           variant="underline"
@@ -87,22 +94,24 @@ export function KumoNavigationPage() {
         </div>
       </LayerCard>
 
-      <LayerCard className="flex flex-col gap-3 p-5">
+      <div className="flex flex-col gap-3">
         <h3 className="font-semibold text-ink">Nested sidebar shape</h3>
         <p className="text-sm leading-6 text-ink-muted">
           The live sidebar at left uses Kumo MenuItem and MenuSub primitives to keep route hierarchy
           visible while preserving normal link behavior.
         </p>
-        <pre className="overflow-x-auto rounded-none bg-surface-raised p-4 text-xs text-ink">
-          <code>{`<Sidebar.MenuItem>
-  <Sidebar.MenuButton href="/kumo">Kumo</Sidebar.MenuButton>
+        <CodeBlock
+          code={`<Sidebar.MenuItem>
+  <Sidebar.MenuButton href="/patterns">Patterns</Sidebar.MenuButton>
   <Sidebar.MenuSub>
-    <Sidebar.MenuSubButton href="/kumo/structure">Structure</Sidebar.MenuSubButton>
-    <Sidebar.MenuSubButton href="/kumo/components">Components</Sidebar.MenuSubButton>
+    <Sidebar.MenuSubButton href="/patterns/charts">Charts</Sidebar.MenuSubButton>
+    <Sidebar.MenuSubButton href="/patterns/tables">Tables</Sidebar.MenuSubButton>
   </Sidebar.MenuSub>
-</Sidebar.MenuItem>`}</code>
-        </pre>
-      </LayerCard>
-    </div>
+</Sidebar.MenuItem>`}
+          label="sidebar shape"
+          language="tsx"
+        />
+      </div>
+    </section>
   );
 }

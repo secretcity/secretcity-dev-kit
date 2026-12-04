@@ -23,7 +23,7 @@ import { plainNavLink, type NavLinkRenderer } from "./nav-link.tsx";
 import { Sparkline } from "./viz-charts.tsx";
 
 /**
- * Figures, banners and status lines, ported from the secretcity ops app.
+ * Figures, banners and status lines.
  */
 
 /** The health of a mark state, for its badge. */
@@ -232,6 +232,8 @@ export interface StatusStripProps {
   readonly unit?: string;
   /** The popover words per state. Default {@link DAY_STATE_WORDS}. */
   readonly words?: Readonly<Record<MarkState, string>>;
+  /** What the strip is of, put before each label in a popover: "Service A, 30 Oct". */
+  readonly subject?: string;
 }
 
 /** History as a row of cells in health colours; no data is an outline. */
@@ -239,12 +241,13 @@ export function StatusStrip({
   height = 28,
   labels,
   states,
+  subject,
   unit = "day",
   words = DAY_STATE_WORDS,
 }: StatusStripProps) {
   return (
     <div
-      aria-label={`State per ${unit}, ${states.length} ${unit}s`}
+      aria-label={`${subject ? `${subject}, state` : "State"} per ${unit}, ${states.length} ${unit}s`}
       className="sc-strip"
       role="img"
       style={{ height }}
@@ -253,7 +256,10 @@ export function StatusStrip({
         <i
           className={`sc-c-${state}`}
           key={index}
-          {...dataTip(labels[index] ?? "", words[state])}
+          {...dataTip(
+            subject ? `${subject}, ${labels[index] ?? ""}` : (labels[index] ?? ""),
+            words[state],
+          )}
         />
       ))}
     </div>
@@ -329,6 +335,12 @@ export function HeatGrid({
   );
 }
 
+/** A unit with a scale prefix joins its number ("6k items"); any other unit follows a space. */
+function heatUnit(unit: string): string {
+  if (!unit) return "";
+  return /^[kMB]( |$)/.test(unit) ? unit : ` ${unit}`;
+}
+
 function HeatGridRow({
   columns,
   max,
@@ -360,7 +372,7 @@ function HeatGridRow({
                 key={index}
                 {...dataTip(
                   `${row.name}, ${columns[index] ?? ""}`,
-                  `*${Math.round(value)}${unit ? ` ${unit}` : ""}*`,
+                  `*${Math.round(value)}${heatUnit(unit)}*`,
                 )}
               />
             ))}
@@ -436,7 +448,7 @@ export function StatusLines({ headings, labels, rows }: StatusLinesProps) {
             )}
           </div>
           <div className="sc-sline-strip">
-            <StatusStrip height={24} labels={labels} states={row.history} />
+            <StatusStrip height={24} labels={labels} states={row.history} subject={row.name} />
           </div>
           <div className="sc-sline-pct">{row.uptime ?? "–"}</div>
           <div className="sc-sline-lat">
@@ -499,19 +511,21 @@ export interface StepperProps {
  */
 export function Stepper({ current, label = "Lifecycle", steps }: StepperProps) {
   return (
-    <ol aria-label={label} className="sc-stepper">
-      {steps.map((step, index) => (
-        <li aria-current={index === current ? "step" : undefined} key={step}>
-          {index < current ? (
-            <InfoBadge>{step}</InfoBadge>
-          ) : index === current ? (
-            <InfoBadge current={true}>{step}</InfoBadge>
-          ) : (
-            <AbsentBadge>{step}</AbsentBadge>
-          )}
-        </li>
-      ))}
-    </ol>
+    <div className="sc-stepper-w">
+      <ol aria-label={label} className="sc-stepper">
+        {steps.map((step, index) => (
+          <li aria-current={index === current ? "step" : undefined} key={step}>
+            {index < current ? (
+              <InfoBadge>{step}</InfoBadge>
+            ) : index === current ? (
+              <InfoBadge current={true}>{step}</InfoBadge>
+            ) : (
+              <AbsentBadge>{step}</AbsentBadge>
+            )}
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 

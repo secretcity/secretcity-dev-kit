@@ -1,0 +1,929 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Executive brief: the kit app as a kit explainer</title>
+    <style>
+      :root {
+        --bg: #ffffff;
+        --surface: #f4f5f7;
+        --ink: #14181f;
+        --muted: #4a5260;
+        --line: #c9ced8;
+        --accent: #1b4fd8;
+        --accent-bg: #e6edfd;
+        --ok: #17612f;
+        --ok-bg: #e2f4e8;
+        --warn: #8a4b00;
+        --warn-bg: #fdf0dc;
+        --bad: #9c1c1c;
+        --bad-bg: #fbe4e4;
+        --old: #6a7180;
+        --font:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-mode="light"]) {
+          --bg: #0f1218;
+          --surface: #181c25;
+          --ink: #eceff4;
+          --muted: #aab2c0;
+          --line: #394150;
+          --accent: #8fb0ff;
+          --accent-bg: #1c2744;
+          --ok: #7fd89b;
+          --ok-bg: #14301f;
+          --warn: #f2bf72;
+          --warn-bg: #36280f;
+          --bad: #ff9d9d;
+          --bad-bg: #3a1a1a;
+          --old: #98a1b1;
+        }
+      }
+      :root[data-mode="dark"] {
+        --bg: #0f1218;
+        --surface: #181c25;
+        --ink: #eceff4;
+        --muted: #aab2c0;
+        --line: #394150;
+        --accent: #8fb0ff;
+        --accent-bg: #1c2744;
+        --ok: #7fd89b;
+        --ok-bg: #14301f;
+        --warn: #f2bf72;
+        --warn-bg: #36280f;
+        --bad: #ff9d9d;
+        --bad-bg: #3a1a1a;
+        --old: #98a1b1;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 16px/1.55 var(--font);
+      }
+      main {
+        max-width: 62rem;
+        margin: 0 auto;
+        padding: 2rem 1.25rem 3rem;
+      }
+      h1 {
+        font-size: 1.9rem;
+        line-height: 1.2;
+        margin: 0.25rem 0 0.75rem;
+      }
+      h2 {
+        font-size: 1.3rem;
+        margin: 2.25rem 0 0.6rem;
+        padding-top: 0.5rem;
+        border-top: 2px solid var(--line);
+      }
+      h3 {
+        font-size: 1rem;
+        margin: 1.25rem 0 0.4rem;
+      }
+      p {
+        margin: 0.5rem 0;
+        max-width: 46rem;
+      }
+      a {
+        color: var(--accent);
+      }
+      code {
+        font-family: var(--mono);
+        font-size: 0.88em;
+        background: var(--surface);
+        padding: 0.05em 0.3em;
+        border-radius: 3px;
+      }
+      .meta {
+        color: var(--muted);
+        font-size: 0.9rem;
+        margin: 0;
+      }
+      .ask {
+        background: var(--accent-bg);
+        border: 1px solid var(--accent);
+        border-left-width: 6px;
+        border-radius: 4px;
+        padding: 1rem 1.25rem;
+        margin: 1rem 0;
+      }
+      .ask h2 {
+        border: 0;
+        margin: 0 0 0.4rem;
+        padding: 0;
+        font-size: 1.1rem;
+      }
+      .ask ol {
+        margin: 0.4rem 0 0;
+        padding-left: 1.3rem;
+      }
+      .tiles {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+        gap: 0.75rem;
+        margin: 1rem 0;
+      }
+      .tile {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 0.75rem 0.9rem;
+      }
+      .tile .k {
+        color: var(--muted);
+        font-size: 0.8rem;
+      }
+      .tile .v {
+        font-size: 1.5rem;
+        font-weight: 700;
+        line-height: 1.25;
+      }
+      .tile .v small {
+        font-size: 0.8rem;
+        font-weight: 400;
+        color: var(--muted);
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        margin: 0.75rem 0;
+        font-size: 0.93rem;
+      }
+      th,
+      td {
+        text-align: left;
+        vertical-align: top;
+        padding: 0.5rem 0.65rem;
+        border-bottom: 1px solid var(--line);
+      }
+      th {
+        background: var(--surface);
+        font-weight: 600;
+      }
+      .badge {
+        display: inline-block;
+        font-size: 0.78rem;
+        font-weight: 600;
+        padding: 0.05rem 0.5rem;
+        border-radius: 999px;
+        border: 1px solid currentColor;
+        white-space: nowrap;
+      }
+      .b-ok {
+        color: var(--ok);
+        background: var(--ok-bg);
+      }
+      .b-warn {
+        color: var(--warn);
+        background: var(--warn-bg);
+      }
+      .b-bad {
+        color: var(--bad);
+        background: var(--bad-bg);
+      }
+      .b-info {
+        color: var(--accent);
+        background: var(--accent-bg);
+      }
+      figure {
+        margin: 1rem 0;
+      }
+      figcaption {
+        color: var(--muted);
+        font-size: 0.88rem;
+        margin-top: 0.3rem;
+      }
+      svg {
+        width: 100%;
+        height: auto;
+        display: block;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+      }
+      svg text {
+        font-family: var(--font);
+        fill: var(--ink);
+        font-size: 13px;
+      }
+      svg .m {
+        fill: var(--muted);
+        font-size: 12px;
+      }
+      svg .t {
+        font-weight: 700;
+        font-size: 14px;
+      }
+      svg .box {
+        fill: var(--surface);
+        stroke: var(--line);
+        stroke-width: 1.5;
+      }
+      svg .old {
+        fill: var(--surface);
+        stroke: var(--old);
+        stroke-width: 1.5;
+        stroke-dasharray: 4 3;
+      }
+      svg .new {
+        fill: var(--accent-bg);
+        stroke: var(--accent);
+        stroke-width: 1.5;
+      }
+      svg .ok {
+        fill: var(--ok-bg);
+        stroke: var(--ok);
+        stroke-width: 1.5;
+      }
+      svg .warn {
+        fill: var(--warn-bg);
+        stroke: var(--warn);
+        stroke-width: 1.5;
+      }
+      svg .ln {
+        stroke: var(--muted);
+        stroke-width: 1.5;
+        fill: none;
+      }
+      svg .arrow {
+        fill: var(--muted);
+      }
+      svg .wall {
+        fill: none;
+        stroke: var(--accent);
+        stroke-width: 2;
+        stroke-dasharray: 7 4;
+      }
+      .legend {
+        font-size: 0.85rem;
+        color: var(--muted);
+      }
+      .foot {
+        margin-top: 2.5rem;
+        padding-top: 0.75rem;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      @media (max-width: 40rem) {
+        table {
+          display: block;
+          overflow-x: auto;
+        }
+      }
+      @media print {
+        :root,
+        :root[data-mode="dark"],
+        :root[data-mode="light"] {
+          --ok: #17612f;
+          --warn: #8a4b00;
+          --bad: #9c1c1c;
+          --old: #6a7180;
+          --bg: #fff;
+          --surface: #fff;
+          --ink: #000;
+          --muted: #333;
+          --line: #888;
+          --accent: #0a2f9c;
+          --accent-bg: #fff;
+          --ok-bg: #fff;
+          --warn-bg: #fff;
+          --bad-bg: #fff;
+        }
+        body {
+          background: #fff;
+          color: #000;
+          font-size: 11pt;
+        }
+        * {
+          box-shadow: none !important;
+          text-shadow: none !important;
+        }
+        main {
+          max-width: none;
+          padding: 0;
+        }
+        h2,
+        h3 {
+          break-after: avoid;
+        }
+        figure,
+        table,
+        .tile,
+        .ask,
+        tr {
+          break-inside: avoid;
+        }
+        svg {
+          background: #fff;
+        }
+        a {
+          color: #000;
+        }
+        a[href]::after {
+          content: " (" attr(href) ")";
+          font-size: 0.85em;
+          word-break: break-all;
+        }
+        @page {
+          margin: 1.6cm;
+        }
+      }
+      .b-run {
+        color: var(--warn);
+        background: var(--warn-bg);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="meta">
+        Executive brief for CTO review. Date: 4 December 2026. Base: tag <code>v1.3.0</code>.
+        Branch: <code>core/kit-explainer-redesign</code>.
+      </p>
+      <h1>Turn the kit app into a kit explainer</h1>
+
+      <section class="ask" aria-labelledby="ask">
+        <h2 id="ask">Decision asked for</h2>
+        <p>Two approvals:</p>
+        <ol>
+          <li>
+            <strong>Approve the restructure</strong> of the kit app into a kit explainer: one site
+            map, 18 pages in five sections, and a Markdown layer for agents.
+          </li>
+          <li>
+            <strong>Merge branch <code>core/kit-explainer-redesign</code></strong> for the next kit
+            release, after review.
+          </li>
+        </ol>
+        <p>
+          <strong>Status:</strong> <span class="badge b-ok">Built</span> on the branch. The docs
+          audit (Task D) is <span class="badge b-ok">Done</span>. The review swarm is
+          <span class="badge b-ok">Done</span>: seven passes, the last of which found nothing above
+          nit; see <a href="kit-explainer-review-brief.html">the review brief</a>.
+          <span class="badge b-warn">Pending</span>: the owner's review, the merge, the release
+          through <code>release-baseline</code>, and taking the release into the downstream overlay.
+        </p>
+      </section>
+
+      <div class="tiles" role="list">
+        <div class="tile" role="listitem">
+          <div class="k">Routes</div>
+          <div class="v">24 <small>before</small> &rarr; 18 <small>after</small></div>
+        </div>
+        <div class="tile" role="listitem">
+          <div class="k">Hand-kept nav lists</div>
+          <div class="v">4 <small>before</small> &rarr; 1 <small>site map</small></div>
+        </div>
+        <div class="tile" role="listitem">
+          <div class="k">Guide depth</div>
+          <div class="v">3 <small>levels</small> &rarr; 2 <small>levels</small></div>
+        </div>
+        <div class="tile" role="listitem">
+          <div class="k">Links to one page</div>
+          <div class="v">up to 7 <small>&rarr; derived</small></div>
+        </div>
+        <div class="tile" role="listitem">
+          <div class="k">Skills in one list</div>
+          <div class="v">15</div>
+        </div>
+        <div class="tile" role="listitem">
+          <div class="k">Starter prompts</div>
+          <div class="v">9</div>
+        </div>
+      </div>
+
+      <h2>The problem</h2>
+      <p>
+        The kit's sample content is good. It is duplicated and nested more than it needs to be. The
+        homepage reads like an example app's marketing page, not like what the app is.
+      </p>
+      <p>
+        The app should explain the kit to a coding agent and to the person working with it: what the
+        kit is, the rules it never breaks, how to start, which skills to load, and which pattern
+        pages to copy.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Finding at <code>v1.3.0</code></th>
+            <th>Effect</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              One destination has up to seven links. Four hand-kept lists in
+              <code>navigation.ts</code>, plus hand-written card lists.
+            </td>
+            <td>Every move edits many places. Lists drift.</td>
+          </tr>
+          <tr>
+            <td>Hubs repeat their sub-navigation (<code>/kumo</code>, <code>/admin</code>).</td>
+            <td>Extra pages that add nothing.</td>
+          </tr>
+          <tr>
+            <td>
+              Names drift: "Services" and "Tables", "Service A" and "Detail view". "Components"
+              means three things.
+            </td>
+            <td>People and agents cannot tell which page is meant.</td>
+          </tr>
+          <tr>
+            <td>Content is shown twice (token swatches, the profile section, the sidebar demo).</td>
+            <td>Two places to keep right.</td>
+          </tr>
+          <tr>
+            <td>
+              Guides go three levels deep for three pages. The Kumo showcase is a hub plus five
+              leaves.
+            </td>
+            <td>Needless nesting.</td>
+          </tr>
+          <tr>
+            <td>The homepage shows invented figures ("12.9k/s", "9 of 12").</td>
+            <td>It misleads and repeats the patterns.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>The recommendation</h2>
+      <p>
+        Hold every page once in one site map, <code>apps/web/src/lib/site-map.ts</code>. Derive the
+        rail, top bar, footer and guides side nav from it. A test fails when a route file and the
+        site map disagree. Rewrite Home as the explainer. Ship the pages as prebuilt Markdown so
+        agents can read them.
+      </p>
+
+      <figure>
+        <svg viewBox="0 0 900 470" role="img" aria-labelledby="f1t f1d">
+          <title id="f1t">Information architecture before and after</title>
+          <desc id="f1d">
+            Before: 24 routes, guides three levels deep, hubs repeating their sub-navigation, four
+            hand-kept nav lists. After: 18 pages in five sections from one site map.
+          </desc>
+          <text class="t" x="20" y="28">Before: 24 routes, four hand-kept lists</text>
+          <text class="t" x="480" y="28">After: 18 pages, one site map</text>
+
+          <!-- before -->
+          <rect class="old" x="20" y="44" width="420" height="52" rx="4" />
+          <text x="32" y="66">navigation.ts: rail, top bar, footer, guides nav</text>
+          <text class="m" x="32" y="86">plus hand-written card lists on two pages</text>
+          <path class="ln" d="M230 96 V114" />
+          <rect class="box" x="20" y="114" width="420" height="40" rx="4" />
+          <text x="32" y="139">/ Landing page with invented figures</text>
+
+          <rect class="box" x="20" y="164" width="200" height="94" rx="4" />
+          <text class="t" x="32" y="186">/guides (hub)</text>
+          <text x="44" y="208">/guides/data-display</text>
+          <text x="60" y="228">/guides/data-display/</text>
+          <text x="60" y="246">choosing-a-chart</text>
+          <text class="m" x="236" y="190">three levels for three pages</text>
+
+          <rect class="box" x="20" y="268" width="200" height="74" rx="4" />
+          <text class="t" x="32" y="290">/kumo (hub)</text>
+          <text class="m" x="32" y="310">repeats five leaves as cards</text>
+          <text class="m" x="236" y="290">six routes</text>
+
+          <rect class="box" x="20" y="352" width="200" height="56" rx="4" />
+          <text class="t" x="32" y="374">/admin (hub)</text>
+          <text class="m" x="32" y="394">repeats the admin subnav</text>
+
+          <rect class="box" x="236" y="268" width="204" height="140" rx="4" />
+          <text class="t" x="248" y="290">Loose pages</text>
+          <text class="m" x="248" y="312">/colour, /components, /shell</text>
+          <text class="m" x="248" y="332">/patterns/services (a table)</text>
+          <text class="m" x="248" y="352">/patterns/services/service-a</text>
+          <text class="m" x="248" y="372">names differ by place</text>
+
+          <text class="m" x="20" y="436">Dashed boxes and prose mark what is hand-kept.</text>
+
+          <!-- arrow -->
+          <path class="ln" d="M452 230 H468" />
+          <path class="arrow" d="M468 224 L478 230 L468 236 Z" />
+
+          <!-- after -->
+          <rect class="new" x="490" y="44" width="390" height="52" rx="4" />
+          <text class="t" x="502" y="66">site-map.ts</text>
+          <text class="m" x="502" y="86">
+            path, title, section, frame, order. Everything else is derived.
+          </text>
+          <path class="ln" d="M685 96 V112" />
+
+          <rect class="box" x="490" y="112" width="390" height="44" rx="4" />
+          <text class="t" x="502" y="130">Start (site frame)</text>
+          <text class="m" x="502" y="148">/ Home: the kit explainer</text>
+
+          <rect class="box" x="490" y="164" width="390" height="56" rx="4" />
+          <text class="t" x="502" y="182">Guides (site frame), 4 pages</text>
+          <text class="m" x="502" y="202">
+            /guides, data-display, charts, colour. Two levels at most.
+          </text>
+
+          <rect class="box" x="490" y="228" width="390" height="56" rx="4" />
+          <text class="t" x="502" y="246">Patterns (app frame), 6 pages</text>
+          <text class="m" x="502" y="266">overview, charts, status, tables, detail, flows</text>
+
+          <rect class="box" x="490" y="292" width="390" height="56" rx="4" />
+          <text class="t" x="502" y="310">Building blocks (app frame), 3 pages</text>
+          <text class="m" x="502" y="330">components, shell, /kumo as one page</text>
+
+          <rect class="box" x="490" y="356" width="390" height="56" rx="4" />
+          <text class="t" x="502" y="374">Account and admin (app frame), 4 pages</text>
+          <text class="m" x="502" y="394">/profile, admin users, theme, assistant</text>
+
+          <text class="m" x="490" y="436">
+            Top bar: Home, Guides, Patterns. Footer: one column per section.
+          </text>
+          <text class="m" x="490" y="454">One label per page, everywhere.</text>
+        </svg>
+        <figcaption>
+          Figure 1. Same content, one owner for the page list. Moves: five paths renamed, hubs cut,
+          five Kumo leaves merged into one page.
+        </figcaption>
+      </figure>
+
+      <h3>What changes</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Action</th>
+            <th>Pages</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Kept as they are</td>
+            <td>The six pattern pages, the guides' prose, profile, the three admin pages.</td>
+          </tr>
+          <tr>
+            <td>Merged</td>
+            <td>
+              Five Kumo leaves into <code>/kumo</code>. Token rows from
+              <code>/kumo/themes</code> into <code>/guides/colour</code>. The chart guide up one
+              level.
+            </td>
+          </tr>
+          <tr>
+            <td>Renamed or moved</td>
+            <td>
+              <code>/colour</code>, <code>/components</code>, <code>/shell</code>,
+              <code>/patterns/services</code>, <code>/patterns/services/service-a</code>.
+            </td>
+          </tr>
+          <tr>
+            <td>Cut</td>
+            <td>
+              The <code>/admin</code> and <code>/kumo</code> hubs. Duplicate demos on the shell
+              page. Literal counts and dates on the guides hub. The invented figures on Home.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>The agent-readable layer</h3>
+      <p>
+        Every guide and pattern page gets a Markdown edition in <code>apps/web/public/</code>. A
+        generator writes <code>/index.md</code>, <code>/llms.txt</code> and
+        <code>/llms-full.txt</code> from the site map, the skills list and the page editions. They
+        are static assets, served with no Worker code. <code>vp run agent-docs:check</code> fails on
+        drift and runs in <code>vp run ready</code>. Each page also gets Copy as Markdown and Open
+        as Markdown.
+      </p>
+
+      <figure>
+        <svg viewBox="0 0 900 330" role="img" aria-labelledby="f2t f2d">
+          <title id="f2t">Boundaries of the agent-readable layer</title>
+          <desc id="f2d">
+            Three sources feed a generator. The generator writes index.md, llms.txt and
+            llms-full.txt as static assets. All sit behind Cloudflare Access, with a same-origin
+            content security policy.
+          </desc>
+          <!-- Access boundary -->
+          <rect class="wall" x="470" y="14" width="418" height="302" rx="6" />
+          <text class="t" x="484" y="36">Cloudflare Access application</text>
+          <text class="m" x="484" y="54">
+            Every path, the Markdown included. CSP: same origin only.
+          </text>
+
+          <text class="t" x="20" y="36">Sources in the repository</text>
+          <rect class="new" x="20" y="48" width="210" height="48" rx="4" />
+          <text x="32" y="70">site-map.ts</text>
+          <text class="m" x="32" y="87">pages, sections, order</text>
+          <rect class="new" x="20" y="108" width="210" height="48" rx="4" />
+          <text x="32" y="130">kit-guide.ts</text>
+          <text class="m" x="32" y="147">rules, 15 skills, 9 prompts</text>
+          <rect class="new" x="20" y="168" width="210" height="48" rx="4" />
+          <text x="32" y="190">Page editions (.md)</text>
+          <text class="m" x="32" y="207">one per guide and pattern</text>
+
+          <path class="ln" d="M230 72 H262 V132 H280" />
+          <path class="ln" d="M230 132 H280" />
+          <path class="ln" d="M230 192 H262 V132" />
+          <path class="arrow" d="M280 126 L290 132 L280 138 Z" />
+
+          <rect class="ok" x="290" y="96" width="150" height="72" rx="4" />
+          <text class="t" x="302" y="120">Generator</text>
+          <text class="m" x="302" y="140">generate-agent-docs</text>
+          <text class="m" x="302" y="157">check runs in ready</text>
+
+          <path class="ln" d="M440 132 H482" />
+          <path class="arrow" d="M482 126 L492 132 L482 138 Z" />
+
+          <text class="t" x="500" y="88">Static assets, no Worker code</text>
+          <rect class="ok" x="500" y="98" width="170" height="40" rx="4" />
+          <text x="512" y="123">/index.md</text>
+          <rect class="ok" x="690" y="98" width="180" height="40" rx="4" />
+          <text x="702" y="123">/llms.txt</text>
+          <rect class="ok" x="500" y="148" width="170" height="40" rx="4" />
+          <text x="512" y="173">/llms-full.txt</text>
+          <rect class="ok" x="690" y="148" width="180" height="40" rx="4" />
+          <text x="702" y="173">/&lt;page&gt;.md</text>
+
+          <rect class="warn" x="500" y="214" width="370" height="84" rx="4" />
+          <text class="t" x="512" y="236">Limits</text>
+          <text class="m" x="512" y="256">
+            Static files are not role-checked, same as the JS bundle.
+          </text>
+          <text class="m" x="512" y="274">
+            Agents outside a browser need an Access service token.
+          </text>
+          <text class="m" x="512" y="290">
+            Not on: Markdown for Agents, Accept-header negotiation.
+          </text>
+
+          <rect class="box" x="20" y="240" width="420" height="58" rx="4" />
+          <text class="t" x="32" y="262">Home and Markdown buttons</text>
+          <text class="m" x="32" y="282">
+            Copy fetches the same-origin .md; Open is a plain link.
+          </text>
+        </svg>
+        <figcaption>
+          Figure 2. One list per fact. The generator turns the three sources into files the platform
+          already serves.
+        </figcaption>
+      </figure>
+
+      <h2>Cost and risk</h2>
+      <p>
+        The work is built and on the branch. The docs audit is done and the review swarm has run
+        seven passes, the last of which found nothing above nit. The owner's review, the merge, the
+        release and the overlay's update remain. The proposal gives no effort figures, so none are
+        shown here.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Risk</th>
+            <th>Status</th>
+            <th>Handling</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Old sample URLs stop working.</td>
+            <td><span class="badge b-warn">Accepted</span></td>
+            <td>No app links to them. The CHANGELOG lists every move.</td>
+          </tr>
+          <tr>
+            <td>Markdown files are not role-checked by the Worker.</td>
+            <td><span class="badge b-warn">Accepted</span></td>
+            <td>
+              Same exposure as the JavaScript bundle, behind the same Access application. Put
+              nothing in them the bundle may not hold.
+            </td>
+          </tr>
+          <tr>
+            <td>Agents outside a browser cannot read the deployed Markdown without a token.</td>
+            <td><span class="badge b-warn">Accepted</span></td>
+            <td>
+              They use an Access service token. In the repository they read <code>AGENTS.md</code>,
+              <code>docs/</code> and <code>skills/</code>.
+            </td>
+          </tr>
+          <tr>
+            <td>
+              No server rendering. Clipboard needs HTTPS or <code>localhost</code>, and a click.
+            </td>
+            <td><span class="badge b-warn">Accepted</span></td>
+            <td>The button reports a refusal. Open as Markdown still works.</td>
+          </tr>
+          <tr>
+            <td>Route strings change in tests, skills, docs and the create-app template.</td>
+            <td><span class="badge b-ok">Built</span></td>
+            <td>
+              Skills and docs repointed; template regenerated. Five review passes checked it.
+              <span class="badge b-ok">Done</span>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              Stale docs found in the audit (for example <code>baseline.md</code> lists 9 of 15
+              skills).
+            </td>
+            <td><span class="badge b-ok">Done</span></td>
+            <td>
+              Docs audit and rewrite (Task D) done. The review is recorded in
+              <code>kit-explainer-review.md</code>.
+            </td>
+          </tr>
+          <tr>
+            <td>
+              Unchanged rules: a person deploys; the Worker verifies the Access JWT and fails
+              closed; CSP stays same-origin.
+            </td>
+            <td><span class="badge b-ok">Built</span></td>
+            <td>No new third-party script, font or analytics.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>Decisions needed</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Decision</th>
+            <th>Recommendation</th>
+            <th>Why</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1. Restructure the app into a kit explainer, 24 routes to 18.</td>
+            <td><strong>Approve.</strong></td>
+            <td>One owner for the page list; the homepage says what the app is.</td>
+          </tr>
+          <tr>
+            <td>2. Redirects for old sample URLs.</td>
+            <td><strong>None.</strong></td>
+            <td>No app links to them. The CHANGELOG lists the moves.</td>
+          </tr>
+          <tr>
+            <td>3. Cloudflare Markdown for Agents.</td>
+            <td><strong>Not turned on. Use prebuilt Markdown.</strong></td>
+            <td>
+              The pages are client-rendered, so the HTML is an empty shell and the edge would
+              convert nothing useful. It needs a paid zone. Behaviour behind Access is not
+              documented. An app that prerenders can turn it on per zone.
+            </td>
+          </tr>
+          <tr>
+            <td>4. <code>Accept: text/markdown</code> negotiation in the Worker.</td>
+            <td><strong>Leave as an app option, off.</strong></td>
+            <td>It would run the Worker and a D1 role check on every page load.</td>
+          </tr>
+          <tr>
+            <td>5. Cut the <code>/admin</code> and <code>/kumo</code> hubs.</td>
+            <td><strong>Cut.</strong></td>
+            <td>
+              Their subnav or sections already say it. <code>/admin</code> redirects to
+              <code>/admin/users</code>; the Worker's <code>/admin</code> checks stay.
+            </td>
+          </tr>
+          <tr>
+            <td>6. Merge <code>core/kit-explainer-redesign</code> for the next release.</td>
+            <td><strong>Merge after the owner's review.</strong></td>
+            <td>
+              The review swarm and docs audit are done; release through
+              <code>release-baseline</code>.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>Roadmap</h2>
+      <figure>
+        <svg viewBox="0 0 900 190" role="img" aria-labelledby="f3t f3d">
+          <title id="f3t">Roadmap</title>
+          <desc id="f3d">
+            Six steps: proposal built, build built, docs audit done, review swarm done after seven
+            passes, owner review merge and release pending, the overlay takes the release pending.
+          </desc>
+          <!-- step boxes -->
+          <g>
+            <rect class="ok" x="10" y="30" width="136" height="84" rx="4" />
+            <text class="t" x="20" y="54">1 Proposal</text>
+            <text class="m" x="20" y="76">Written on the</text>
+            <text class="m" x="20" y="92">branch.</text>
+            <text class="t" x="20" y="130">Built</text>
+
+            <rect class="ok" x="156" y="30" width="136" height="84" rx="4" />
+            <text class="t" x="166" y="54">2 Build</text>
+            <text class="m" x="166" y="76">Site map, Home,</text>
+            <text class="m" x="166" y="92">Markdown layer.</text>
+            <text class="t" x="166" y="130">Built</text>
+
+            <rect class="ok" x="302" y="30" width="136" height="84" rx="4" />
+            <text class="t" x="312" y="54">3 Docs audit</text>
+            <text class="m" x="312" y="76">Task D, then</text>
+            <text class="m" x="312" y="92">rewrite.</text>
+            <text class="t" x="312" y="130">Done</text>
+
+            <rect class="ok" x="448" y="30" width="136" height="84" rx="4" />
+            <text class="t" x="458" y="54">4 Review swarm</text>
+            <text class="m" x="458" y="76">7 passes; the last</text>
+            <text class="m" x="458" y="92">clean above nit.</text>
+            <text class="t" x="458" y="130">Done</text>
+
+            <rect class="warn" x="594" y="30" width="150" height="84" rx="4" />
+            <text class="t" x="604" y="54">5 Owner review</text>
+            <text class="m" x="604" y="76">Merge, then release</text>
+            <text class="m" x="604" y="92">via release-baseline.</text>
+            <text class="t" x="604" y="130">Pending</text>
+
+            <rect class="warn" x="754" y="30" width="136" height="84" rx="4" />
+            <text class="t" x="764" y="54">6 Overlay</text>
+            <text class="m" x="764" y="76">Overlay takes</text>
+            <text class="m" x="764" y="92">the release.</text>
+            <text class="t" x="764" y="130">Pending</text>
+          </g>
+          <path class="ln" d="M146 72 H156" />
+          <path class="ln" d="M292 72 H302" />
+          <path class="ln" d="M438 72 H448" />
+          <path class="ln" d="M584 72 H594" />
+          <path class="ln" d="M744 72 H754" />
+          <text class="m" x="10" y="170">
+            Green boxes are done; amber boxes are running or pending. The word under each box gives
+            the status.
+          </text>
+        </svg>
+        <figcaption>
+          Figure 3. Done so far: the proposal, the build, the docs audit and the review swarm, which
+          ran seven passes (<a href="kit-explainer-review-brief.html">review brief</a>).
+        </figcaption>
+      </figure>
+
+      <h3>What has been built</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Commit</th>
+            <th>What</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>732a97f</code></td>
+            <td>Propose the kit app as a kit explainer</td>
+            <td><span class="badge b-ok">Built</span></td>
+          </tr>
+          <tr>
+            <td><code>75ce362</code></td>
+            <td>Add the site map; move, merge and cut pages to match</td>
+            <td><span class="badge b-ok">Built</span></td>
+          </tr>
+          <tr>
+            <td><code>1de66f6</code></td>
+            <td>Point skills and docs at the new routes and the site map</td>
+            <td><span class="badge b-ok">Built</span></td>
+          </tr>
+          <tr>
+            <td><code>83367a5</code></td>
+            <td>Rewrite Home as the kit explainer, drawn from one kit guide</td>
+            <td><span class="badge b-ok">Built</span></td>
+          </tr>
+          <tr>
+            <td><code>3c8a7c0</code></td>
+            <td>Add Copy as Markdown and Open as Markdown to every page with an edition</td>
+            <td><span class="badge b-ok">Built</span></td>
+          </tr>
+          <tr>
+            <td><code>73f5b26</code></td>
+            <td>Ship Markdown editions, llms.txt and llms-full.txt for agents</td>
+            <td><span class="badge b-ok">Built</span></td>
+          </tr>
+          <tr>
+            <td><code>618d615</code></td>
+            <td>Regenerate the create-app template and document the agent docs</td>
+            <td><span class="badge b-ok">Built</span></td>
+          </tr>
+          <tr>
+            <td>Task D</td>
+            <td>Docs audit and rewrite</td>
+            <td><span class="badge b-ok">Done</span></td>
+          </tr>
+          <tr>
+            <td>Task C</td>
+            <td>Review swarm: seven passes, the last found nothing above nit</td>
+            <td><span class="badge b-ok">Done</span></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p class="foot">
+        Detail, the full inventory and the option research are in
+        <a href="kit-explainer-redesign.md">kit-explainer-redesign.md</a>. Nothing in this brief is
+        sent to an outside service.
+      </p>
+    </main>
+  </body>
+</html>

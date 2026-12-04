@@ -306,6 +306,7 @@ function Node({
       data-side={side}
       style={{ "--sc-pipe-y": y } as CSSProperties}
       {...dataTip(node.name, word, ...(node.figure === undefined ? [] : [`*${node.figure}*`]))}
+      role={undefined}
     >
       {node.icon === undefined ? null : (
         <span aria-hidden={true} className="sc-pipe-node-icon" data-attention={attention}>
@@ -436,9 +437,11 @@ export function PipelineFlow({
               <p className="sc-pipe-station-sub">{intake.setAsideNote}</p>
             </At>
           </section>
+          <StackBeam held={!flowing} motion={motion} />
           <At className="sc-pipe-station-place" x={KEPT.x} y={STATION_TEXT_Y}>
             <Station glyph={<StackGlyph />} place="kept" station={kept} />
           </At>
+          <StackBeam held={!flowing} motion={motion} />
           <At className="sc-pipe-station-place" x={SERVED.x} y={STATION_TEXT_Y}>
             <Station glyph={<LensGlyph />} place="served" station={served} />
           </At>

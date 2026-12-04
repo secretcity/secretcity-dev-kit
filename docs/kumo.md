@@ -23,7 +23,7 @@ The document root carries two attributes (baseline rule `BL-403`), set by the ap
 | `data-theme` | `secretcity` (default), `kumo` | Brand theme, or Kumo's own look for comparison       |
 | `data-mode`  | `light`, `dark`                | The resolved mode; "system" resolves to one of these |
 
-Both work on any element too, which is how `/kumo/themes` previews all four combinations side by side.
+Both work on any element too, which is how a page previews all four combinations side by side.
 
 ## What the kit overrides, and why
 
@@ -46,7 +46,7 @@ Each override below is in `secretcity-overrides.css` or `secretcity-theme.css`, 
 | Tab indicator in brand colour                                                                                            | Ink                                                                                                                                          | One red per view                                                                                                                                                   |
 | Meter bar as a red pill                                                                                                  | Square bar in `data-1` on `surface-raised`                                                                                                   | A meter is data, and the theme red is never on data                                                                                                                |
 | Sidebar, tab and menu text in Inter                                                                                      | Geist SemiBold 13px                                                                                                                          | `nav` style                                                                                                                                                        |
-| Inline `<style>` elements from Base UI                                                                                   | Off, through `CSPProvider disableStyleElements` in `main.tsx`; the one rule they carried is in `style.css`                                   | The Content Security Policy allows no inline styles                                                                                                                |
+| Inline `<style>` elements from Base UI                                                                                   | Off, through `CSPProvider disableStyleElements` in `main.tsx`; the one rule they carried is in `style.css`                                   | The policy allows no inline `<style>` element; it allows inline `style` attributes only (`style-src-attr 'unsafe-inline'`), which Kumo components set              |
 | Motion                                                                                                                   | Colour and opacity only, 120ms; none under reduced motion                                                                                    | The design system's motion rule                                                                                                                                    |
 
 ## The override map
@@ -228,8 +228,8 @@ Use `Tabs` with the `underline` variant for the sub-sections of a page: a settin
 
 ## Rules for components
 
-- **Use Kumo first.** Look in the running app's `/kumo` pages and Kumo's component catalogue before writing a control. A Kumo component styled by the theme beats a hand-made one styled by hand.
-- **Import per component** (`@cloudflare/kumo/components/button`) to keep bundles small. Charts take an ECharts core instance; register only the chart types and components you use, as `/kumo/metrics` does.
+- **Use Kumo first.** Look in the running app's `/kumo` page and Kumo's component catalogue before writing a control. A Kumo component styled by the theme beats a hand-made one styled by hand.
+- **Import per component** (`@cloudflare/kumo/components/button`) to keep bundles small. Charts take an ECharts core instance; register only the chart types and components you use, as the Graphics and metrics section of `/kumo` does.
 - **Style with design-system utilities.** `bg-surface`, `text-ink`, `border-line`, `text-small`. Kumo's own `kumo-*` utilities (`bg-kumo-*`, `text-kumo-*`, `border-kumo-*`) still resolve under the secretcity theme, but app code uses the design-system utilities and `baseline-check` warns on the `kumo-*` ones (BL-405). Tailwind's palettes are removed except neutral, blue and red, which stay because Kumo is built from them and which resolve to brand values under the secretcity theme. Use tokens rather than palette classes or arbitrary hex values.
 - **Variants for intent.** Button `primary` for the one main action, `secondary` or `outline` for the rest, `ghost` in toolbars. A badge goes through its typed wrapper, which fixes the variant and the colours; Kumo's own colour variants render in ink.
 - **Health is a badge.** `HealthBadge` is a green, yellow or red pill with a dot and the word ("Healthy", "Degraded", "Down"); never the dot alone and never the word in plain ink. Severity is a `SeverityBadge` and starts at the danger red. Gains and losses use `text-data-good-text` or `text-data-critical-text` with ▲ or ▼, never colour alone.
@@ -245,4 +245,4 @@ Use `Tabs` with the `underline` variant for the sub-sections of a page: a settin
 
 ## Upgrading Kumo
 
-Kumo is pinned in `pnpm-workspace.yaml`. After an upgrade, run `vp run ready`, then open every `/kumo` page in both modes: Kumo can rename its CSS variables or class names, and an override that no longer matches fails silently. Rebuild and reload each page under the Content Security Policy too: a new component may start inserting inline styles.
+Kumo is pinned in `pnpm-workspace.yaml`. After an upgrade, run `vp run ready`, then open the `/kumo` page and `/guides/colour` in both modes: Kumo can rename its CSS variables or class names, and an override that no longer matches fails silently. Rebuild and reload each page under the Content Security Policy too: a new component may start inserting `<style>` elements, which the policy blocks.

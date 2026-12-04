@@ -117,7 +117,7 @@ export async function launchPreviewBrowser(options: {
   let observed: ObservedRequest[] = [];
   async function openPage(): Promise<Page> {
     const nextPage = await browser.newPage();
-    // An installable app (finance's PWA) registers a service worker on the first page load and the
+    // An installable app (a PWA) registers a service worker on the first page load and the
     // worker then answers every later navigation. Puppeteer's interception never sees such a
     // navigation, so `goto` resolves `null` and a page that rendered fully reads "navigation did not
     // complete". Bypassing the worker also verifies the deployed Preview, not the worker's cache,

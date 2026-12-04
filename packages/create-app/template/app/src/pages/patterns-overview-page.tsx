@@ -1,7 +1,6 @@
 import { CheckCircle, Clock, Pulse, Stack, Tray, WarningCircle } from "@phosphor-icons/react";
 import {
   BarChart,
-  DonutChart,
   LineChart,
   NeedsYouStrip,
   PostureBanner,
@@ -26,7 +25,7 @@ import {
   daysEnding28Nov,
   wave,
 } from "../lib/pattern-samples.ts";
-import { PageTools, PatternCard, PeriodSwitch, StateBadge } from "./pattern-parts.tsx";
+import { PageTools, PatternCard, ShareDonut, StateBadge } from "./pattern-parts.tsx";
 import { serviceStatusRows } from "./patterns-status-page.tsx";
 
 const ICON = { "aria-hidden": true, size: 16 } as const;
@@ -34,7 +33,7 @@ const ICON = { "aria-hidden": true, size: 16 } as const;
 /** The figure tiles: five live and one waiting for its first reading. */
 export function OverviewFigures() {
   return (
-    <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))]">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
       <StatTile
         renderLink={renderRouterLink}
         delta={{ direction: "up", text: "4% on yesterday" }}
@@ -107,21 +106,19 @@ export function PatternsOverviewPage() {
   const days = daysEnding28Nov(30);
   return (
     <div className="flex flex-col gap-6">
-      <PageTools note="Updated 09:41 AEDT">
-        <PeriodSwitch />
-      </PageTools>
+      <PageTools note="Updated 09:41 AEDT" />
       <NeedsYouStrip
         action={
-          <AppLinkButton href="/patterns/services" size="sm" variant="secondary">
+          <AppLinkButton href="/patterns/tables" size="sm" variant="secondary">
             Open all
           </AppLinkButton>
         }
         id="needs"
         items={[
-          <AppLink className="small text-ink underline" href="/patterns/services/service-a" key="a">
+          <AppLink className="small text-ink underline" href="/patterns/detail" key="a">
             Approve the Service A rollout to 100%
           </AppLink>,
-          <AppLink className="small text-ink underline" href="/patterns/services" key="h">
+          <AppLink className="small text-ink underline" href="/patterns/tables" key="h">
             Choose an owner for Service H
           </AppLink>,
         ]}
@@ -130,50 +127,31 @@ export function PatternsOverviewPage() {
         p95 is 412 ms against a 300 ms target for 38 minutes. Being watched; nothing needs you yet.
       </PostureBanner>
       <OverviewFigures />
-      <section aria-label="Throughput" className="sc-card sc-flush">
-        <div className="sc-split-hero">
-          <div className="flex flex-col gap-3 p-4">
-            <div className="sc-card-h">
-              <div>
-                <h2>Throughput by region</h2>
-                <p>Requests per second into the hub, now. Hover a region.</p>
-              </div>
-              <div className="sc-legend m-0">
-                <span>
-                  <i className="sc-round" style={{ background: "var(--data-good)" }} />
-                  Healthy
-                </span>
-                <span>
-                  <i className="sc-round" style={{ background: "var(--data-warning)" }} />
-                  Degraded
-                </span>
-                <span>
-                  <i className="sc-ln" style={{ background: "var(--info)" }} />
-                  Flow
-                </span>
-              </div>
-            </div>
-            <PlaceMap ambient={SEEN} hub={HUB} places={REGIONS} source={SOURCE} />
+      <PatternCard
+        flush={true}
+        right={
+          <div className="sc-legend m-0">
+            <span>
+              <i className="sc-round" style={{ background: "var(--data-good)" }} />
+              Healthy
+            </span>
+            <span>
+              <i className="sc-round" style={{ background: "var(--data-warning)" }} />
+              Degraded
+            </span>
+            <span>
+              <i className="sc-ln" style={{ background: "var(--info)" }} />
+              Flow
+            </span>
           </div>
-          <div className="flex flex-col gap-3 p-4">
-            <div>
-              <p className="label m-0">Requests, all regions</p>
-              <p className="hero-number m-0">
-                12.9k<span className="sc-unit">/s</span>
-              </p>
-              <p className="small m-0 text-ink-muted">Peak today 16.2k/s at 14:00</p>
-            </div>
-            <LineChart
-              area={true}
-              height={120}
-              label="Requests per second, last 24 hours"
-              labels={HALF_HOURS}
-              legend={false}
-              series={[{ name: "Requests", colour: SINGLE_SERIES_COLOUR, values: requests }]}
-              tip={(index) => [`Requests *${(requests[index] ?? 0).toFixed(1)}k/s*`]}
-              unit="k"
-            />
-            <ul className="m-0 list-none p-0">
+        }
+        sub="Requests per second into the hub, now. Hover a region."
+        title="Throughput by region"
+      >
+        <div className="sc-split-hero border-t border-line">
+          <div className="flex flex-col gap-4 p-4">
+            <PlaceMap ambient={SEEN} hub={HUB} places={REGIONS} source={SOURCE} />
+            <ul className="m-0 grid list-none grid-cols-1 gap-x-6 p-0 sm:grid-cols-2">
               {REGIONS.map((region) => (
                 <li
                   className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 border-b border-line py-2"
@@ -186,13 +164,32 @@ export function PatternsOverviewPage() {
               ))}
             </ul>
           </div>
+          <div className="flex flex-col gap-3 p-4">
+            <div>
+              <p className="label m-0">Requests, all regions</p>
+              <p className="hero-number m-0">
+                12.9k<span className="sc-unit">/s</span>
+              </p>
+              <p className="small m-0 text-ink-muted">Peak today 16.2k/s at 14:00</p>
+            </div>
+            <LineChart
+              area={true}
+              height={220}
+              label="Requests per second, last 24 hours"
+              labels={HALF_HOURS}
+              legend={false}
+              series={[{ name: "Requests", colour: SINGLE_SERIES_COLOUR, values: requests }]}
+              tip={(index) => [`Requests *${(requests[index] ?? 0).toFixed(1)}k/s*`]}
+              unit="k"
+            />
+          </div>
         </div>
-      </section>
+      </PatternCard>
       <PatternCard
         flush={true}
         right={renderRouterLink({
           href: "/patterns/status",
-          className: "small text-ink underline",
+          className: "small inline-flex min-h-6 items-center text-ink underline",
           children: "All status lines",
         })}
         sub="Each cell is one day. An outline means no data."
@@ -206,9 +203,36 @@ export function PatternsOverviewPage() {
       </PatternCard>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <PatternCard
+          sub="Categories take the order beside health, never the health colours."
+          title="Items by source, by hour"
+        >
+          <BarChart
+            columns={HOURS.map((_, hour) => sources.map((source) => source[hour] ?? 0))}
+            height={170}
+            label="Items by source per hour"
+            labels={HOURS}
+            series={SOURCES.map((name, index) => ({ name, colour: seriesColour(index) }))}
+            unit="k"
+          />
+        </PatternCard>
+        <PatternCard
+          sub="Requests in the last 24 hours. One series in one colour."
+          title="Busiest services"
+        >
+          <RankedBars
+            period="in the last 24 hours"
+            rows={SERVICES.slice(0, 8)
+              .filter((service) => service.requests > 0)
+              .map((service) => ({ name: service.name, value: service.requests / 1000 }))}
+            unit="k"
+          />
+        </PatternCard>
+      </div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <PatternCard
           right={renderRouterLink({
             href: "/patterns/status",
-            className: "small text-ink underline",
+            className: "small inline-flex min-h-6 items-center text-ink underline",
             children: "Timeline",
           })}
           sub="10 open, by priority. P1 starts at the danger red and steps down."
@@ -238,57 +262,12 @@ export function PatternsOverviewPage() {
           </ul>
         </PatternCard>
         <PatternCard
-          sub="Categories take the order beside health, never the health colours."
-          title="Items by source, by hour"
-        >
-          <BarChart
-            columns={HOURS.map((_, hour) => sources.map((source) => source[hour] ?? 0))}
-            height={170}
-            label="Items by source per hour"
-            labels={HOURS}
-            series={SOURCES.map((name, index) => ({ name, colour: seriesColour(index) }))}
-            unit="k"
-          />
-        </PatternCard>
-      </div>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <PatternCard
           sub="Last 24 hours. Five slices at most, the rest as Other."
           title="Share of requests by service"
         >
           <ShareDonut />
         </PatternCard>
-        <PatternCard
-          sub="Requests in the last 24 hours. One series, one colour: blue."
-          title="Busiest services"
-        >
-          <RankedBars
-            period="in the last 24 hours"
-            rows={SERVICES.slice(0, 8)
-              .filter((service) => service.requests > 0)
-              .map((service) => ({ name: service.name, value: service.requests / 1000 }))}
-            unit="k"
-          />
-        </PatternCard>
       </div>
     </div>
-  );
-}
-
-/** Requests by service as a donut: four services and Other. */
-export function ShareDonut() {
-  return (
-    <DonutChart
-      caption="requests"
-      slices={[
-        { name: "Service A", value: 412, colour: seriesColour(0) },
-        { name: "Service B", value: 268, colour: seriesColour(1) },
-        { name: "Service C", value: 198, colour: seriesColour(2) },
-        { name: "Service J", value: 141, colour: seriesColour(3) },
-        { name: "Other", value: 383, colour: "var(--data-other)" },
-      ]}
-      total="1.40M"
-      unit="k"
-    />
   );
 }

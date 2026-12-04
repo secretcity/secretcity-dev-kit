@@ -18,8 +18,7 @@ import {
   SERVICES,
   wave,
 } from "../lib/pattern-samples.ts";
-import { PageTools, PatternCard, PeriodSwitch } from "./pattern-parts.tsx";
-import { ShareDonut } from "./patterns-overview-page.tsx";
+import { PatternCard, ShareDonut } from "./pattern-parts.tsx";
 
 const OUTCOME = {
   completed: "var(--data-good)",
@@ -103,7 +102,7 @@ function SmallMultiple({ index }: { readonly index: number }) {
   );
 }
 
-/** Charts: one form per question. Single measures in blue, categories in order, states in health colours. */
+/** Charts: one form per question. Single measures in the first data colour, categories in order, states in health colours. */
 export function PatternsChartsPage() {
   const latency = wave(48, 230, 45, 31);
   latency.splice(33, 5, 330, 362, 348, 318, 305);
@@ -123,9 +122,6 @@ export function PatternsChartsPage() {
   const sourceNames = ["Source A", "Source B", "Source C", "Source D"];
   return (
     <div className="flex flex-col gap-6">
-      <PageTools note="One form per question. Hover or focus any mark for its detail.">
-        <PeriodSwitch />
-      </PageTools>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2" id="lines">
         <PatternCard
           sub="p95 latency, last 24 hours. The target is a dashed ink line, not a colour."
@@ -135,7 +131,11 @@ export function PatternsChartsPage() {
             label="p95 latency against target"
             labels={HALF_HOURS}
             series={[{ name: "p95 latency", colour: SINGLE_SERIES_COLOUR, values: latency }]}
-            target={{ value: LATENCY_TARGET_MS, label: `Target ${LATENCY_TARGET_MS} ms` }}
+            target={{
+              value: LATENCY_TARGET_MS,
+              label: `Target ${LATENCY_TARGET_MS} ms`,
+              inline: false,
+            }}
             tip={(index) => {
               const value = latency[index] ?? 0;
               return [
@@ -167,7 +167,10 @@ export function PatternsChartsPage() {
         </PatternCard>
       </div>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2" id="areas">
-        <PatternCard sub="Throughput, last 24 hours. A 12% wash under one blue line." title="Area">
+        <PatternCard
+          sub="Throughput, last 24 hours. One line in the first data colour with a light tint under it."
+          title="Area"
+        >
           <LineChart
             area={true}
             height={180}
@@ -242,12 +245,12 @@ export function PatternsChartsPage() {
           ))}
         </div>
       </PatternCard>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3" id="composition">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2" id="composition">
         <PatternCard sub="Five slices at most, the rest as Other in grey." title="Share">
           <ShareDonut />
         </PatternCard>
         <PatternCard
-          sub="Green, yellow, red by threshold. Ticks mark where the colour changes."
+          sub="Healthy, degraded and critical by threshold. Ticks mark where the colour changes."
           title="Meters"
         >
           <div className="flex flex-col gap-4">
@@ -257,35 +260,36 @@ export function PatternsChartsPage() {
             <UsageMeter badWhen="low" figure="22% free" label="Free workers" value={22} />
           </div>
         </PatternCard>
-        <PatternCard
-          sub="Completed, retried, failed: these are states, so they take health colours."
-          title="Outcome split"
-        >
-          <div className="flex flex-col">
-            {(
-              [
-                ["Service A", 98.9, 0.9, 0.2],
-                ["Service B", 97.4, 2.2, 0.4],
-                ["Service D", 91.0, 7.1, 1.9],
-                ["Service G", 62.0, 8.0, 30.0],
-              ] as const
-            ).map(([name, completed, retried, failed]) => (
-              <div className="flex items-center justify-between gap-3 py-1.5" key={name}>
-                <span className="small font-semibold">{name}</span>
-                <div className="max-w-[260px] flex-1">
-                  <SplitBar
-                    parts={[
-                      { name: "Completed", value: completed, colour: OUTCOME.completed },
-                      { name: "Retried", value: retried, colour: OUTCOME.retried },
-                      { name: "Failed", value: failed, colour: OUTCOME.failed },
-                    ]}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </PatternCard>
       </div>
+      <PatternCard
+        sub="Completed, retried, failed: these are states, so they take health colours."
+        title="Outcome split"
+      >
+        <div className="grid grid-cols-1 gap-x-10 md:grid-cols-2">
+          {(
+            [
+              ["Service A", 98.9, 0.9, 0.2],
+              ["Service B", 97.4, 2.2, 0.4],
+              ["Service D", 91.0, 7.1, 1.9],
+              ["Service G", 62.0, 8.0, 30.0],
+            ] as const
+          ).map(([name, completed, retried, failed]) => (
+            <div className="flex items-center justify-between gap-3 py-1.5" key={name}>
+              <span className="small font-semibold">{name}</span>
+              <div className="max-w-[260px] flex-1">
+                <SplitBar
+                  title={name}
+                  parts={[
+                    { name: "Completed", value: completed, colour: OUTCOME.completed },
+                    { name: "Retried", value: retried, colour: OUTCOME.retried },
+                    { name: "Failed", value: failed, colour: OUTCOME.failed },
+                  ]}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </PatternCard>
       <PatternCard
         id="popovers"
         sub="The popover anatomy every chart above uses."

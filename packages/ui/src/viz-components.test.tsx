@@ -217,8 +217,9 @@ test("the site frame marks the current section and the docs layout the current p
       <p>Body</p>
     </SiteFrame>,
   );
-  expect(frame).toMatch(/<a href="\/guides" aria-current="page">Guides<\/a>/);
-  expect(frame).toContain("<main");
+  expect(frame).toMatch(/<a href="\/guides" aria-current="true">Guides<\/a>/);
+  expect(frame).toContain('href="#main"');
+  expect(frame).toContain('<main class="sc-site-main" id="main"');
   const docs = html(
     <DocsLayout
       crumbs={[{ label: "Home", href: "/" }, { label: "Chart" }]}

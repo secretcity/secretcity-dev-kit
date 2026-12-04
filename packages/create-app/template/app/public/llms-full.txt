@@ -1,0 +1,620 @@
+# secretcity dev kit
+
+Path: `/`. Copy: `AGENTS.md`. Also read: `docs/baseline.md`, `docs/design-system.md`, `apps/web/src/lib/kit-guide.ts`, `apps/web/src/pages/home-page.tsx`. Skill: `new-app`.
+
+A baseline for web apps on Cloudflare Workers, written for coding agents and the people who work with them.
+
+React and Kumo, Cloudflare Access sign-in checked by the Worker, a D1 user directory and Alchemy for supporting resources.
+
+Every change takes this path:
+
+1. Skill: Load the one that fits. (An agent runs it)
+2. vp run ready: Checks, tests, baseline rules. (An agent runs it)
+3. Pull request: One change, one branch. (An agent runs it)
+4. Verified Preview: Proved by preview-verify. (An agent runs it)
+5. A person deploys: Runs vp run deploy, types yes. (Waits for a person)
+
+## The rules
+
+5 rules that never change. The rules are in AGENTS.md; the baseline rules that check them are defined in docs/baseline.md (BL-1xx to BL-6xx) and docs/delivery.md (BL-7xx). Where no baseline rule checks a rule, or only part of it, the table says so.
+
+| Rule | Checked by | Lives in |
+| --- | --- | --- |
+| The Worker trusts an identity only after verifying the Access JWT, and fails closed when ACCESS_TEAM_DOMAIN or ACCESS_AUD is empty. | BL-501: Every request handler authenticates with authenticateAccessRequest; empty ACCESS_TEAM_DOMAIN or ACCESS_AUD fails closed. BL-502: ACCESS_TEAM_DOMAIN matches service.yaml and has the Access team-domain shape. | `apps/web/worker/entry.ts` |
+| No secret goes in the repository, in cloudflare.config.ts or in a VITE_* variable. Values live in the ignored .env and in Worker secrets. | BL-705: That .env, .alchemy/, .dev.vars and .cloudflare/ are gitignored. Review: no automatic check that a secret is absent from files, cloudflare.config.ts or VITE_* variables. | `skills/manage-state-and-config/SKILL.md` |
+| The Content Security Policy allows only same-origin scripts, styles and fonts. Add a third-party origin only when the person asks for that integration. | BL-505: _headers serves the baseline policy: same-origin scripts, styles, fonts and images, and framing limited to one origin. Review: whether the person asked for a third-party origin. | `apps/web/public/_headers` |
+| A person deploys. You run vp run ready and vp run infra:plan; they run vp run deploy and type yes. You never merge, deploy or run anything against their Cloudflare account. | BL-504: The infra:plan and infra:deploy scripts exist. BL-703: The delivery scripts exist and run cf, deploy included. Review: no automatic check that an agent never deploys or merges. | `skills/deploy/SKILL.md` |
+| Every change goes through a pull request and a verified Preview. | BL-703: The preview:deploy and preview:verify scripts exist. BL-706: The Workers Builds trigger is declared; a manual check in this kit, which has no builds file. Review: no automatic check that a change went through a pull request. | `skills/ship-change/SKILL.md` |
+
+## Start
+
+Paste one into your coding agent. Replace what is in angle brackets.
+
+### Start a new app
+
+Skill: `new-app`
+
+```text
+Start a web app called <app name> from the secretcity dev kit: <one line on what it is for>. Load the new-app skill and follow it. Run `vp run ready` before you hand back. Never deploy or merge.
+```
+
+### Start a headless Worker
+
+Skill: `new-service`
+
+```text
+Start a headless Worker called <service name> that <what it does>. Load the new-service skill and follow it. Run `vp run ready` before you hand back. Never deploy or merge.
+```
+
+### Add a page
+
+Skill: `add-page`, then `use-pattern-pages`
+
+```text
+Add a page at <path> that answers <the question it answers>. Load the add-page skill, then use-pattern-pages to copy the nearest pattern page. Run `vp run ready` before you hand back. Never deploy or merge.
+```
+
+### Add a resource
+
+Skill: `add-resource`
+
+```text
+Add <a D1 table, R2 bucket, KV namespace or Queue> for <what it stores>. Load the add-resource skill and follow it. Run `vp run infra:plan` and show me the plan. Run `vp run ready` before you hand back. Never deploy or merge.
+```
+
+### Ship a change
+
+Skill: `ship-change`
+
+```text
+Ship the change on this branch. Load the ship-change skill: open the pull request and get a verified Preview. Run `vp run ready` before you hand back. Never deploy or merge.
+```
+
+### Verify a Preview
+
+Skill: `verify-preview`
+
+```text
+Verify the Preview at <Preview URL>. Load the verify-preview skill and post its report. Run `vp run ready` before you hand back. Never deploy or merge.
+```
+
+### Align an app with a release
+
+Skill: `align-app`
+
+```text
+Bring <app name> onto kit release <version>. Load the align-app skill and fix the baseline rules in order without touching live-state names. Run `vp run ready` before you hand back. Never deploy or merge.
+```
+
+### Hand over a deploy
+
+Skill: `deploy`
+
+```text
+Prepare the deploy of <app name>. Load the deploy skill, run `vp run ready` and `vp run infra:plan`, then tell me exactly what to run. I run `vp run deploy` myself. Never deploy or merge.
+```
+
+### Change the theme
+
+Skill: `design-system-theme`
+
+```text
+Change <the colours, the app name or the tile> to <what you want>. Load the design-system-theme skill, edit the source and regenerate. Run `vp run ready` before you hand back. Never deploy or merge.
+```
+
+## Skills
+
+15 skills. Load the one that matches the task before you start; each has a done-check.
+
+| Skill | Load it to |
+| --- | --- |
+| `new-app` | Start a web app from the kit |
+| `new-service` | Start a headless Worker |
+| `add-page` | Add a screen, form, table or chart |
+| `use-pattern-pages` | Draw any screen: copy a pattern page |
+| `ui-guidelines` | Colour, badges, icons, names, voice |
+| `kumo-packaging` | Kumo looks off-brand, or upgrade Kumo |
+| `design-system-theme` | Tokens, app name, tile, rebrand |
+| `assistant-panel` | Connect an assistant to the panel |
+| `add-resource` | Add a D1 table, R2, KV or Queue |
+| `manage-state-and-config` | State, stages, migrations, secrets |
+| `deploy` | Hand a deploy to the person |
+| `ship-change` | Pull request and verified Preview |
+| `verify-preview` | Prove a Preview works |
+| `align-app` | Bring a running app onto a release |
+| `release-baseline` | Maintainer, optional: cut a kit release |
+
+## Patterns
+
+Pages to copy from. Open the one that answers your question, then copy its file.
+
+- [Overview](/patterns.md) (`/patterns`): Everything at a glance: what needs you, the overall state, six figures, the map, then the groups. Detail is one click or one hover away. The data is a neutral sample. Copy `apps/web/src/pages/patterns-overview-page.tsx`.
+- [Charts](/patterns/charts.md) (`/patterns/charts`): One form per question. Single measures in the first data colour, categories in the order beside health, states in health colours. Copy `apps/web/src/pages/patterns-charts-page.tsx`.
+- [Status](/patterns/status.md) (`/patterns/status`): Line status: one row per thing, its state in a badge, its history in a strip; hourly states, activity, a timeline and a lifecycle. Copy `apps/web/src/pages/patterns-status-page.tsx`.
+- [Tables](/patterns/tables.md) (`/patterns/tables`): Tables: dense, sortable and calm. Colour only where a row needs a look. Copy `apps/web/src/pages/patterns-tables-page.tsx`.
+- [Detail view](/patterns/detail.md) (`/patterns/detail`): One thing in depth: its state, figures, latency against target, the rollout, 90 days and its history. Copy `apps/web/src/pages/patterns-detail-page.tsx`.
+- [Flows and map](/patterns/flows.md) (`/patterns/flows`): Where things are and how they move: a map for place, a pipeline for sequence. Copy `apps/web/src/pages/patterns-flows-page.tsx`.
+- [Components](/patterns/components.md) (`/patterns/components`): Every badge kind, the standard forms, a form with validation and the asset table, on neutral sample data. Copy `apps/web/src/pages/components-page.tsx`.
+- [Shell parts](/patterns/shell.md) (`/patterns/shell`): The shell parts no other page shows: avatars, callouts and the empty state. Copy `apps/web/src/pages/shell-page.tsx`.
+- [Kumo components](/kumo.md) (`/kumo`): Kumo in place, themed by the kit: structure, navigation, components, and graphics and metrics, and the regression check for an upgrade. Copy `apps/web/src/pages/kumo-page.tsx`.
+
+## What the platform does not do
+
+- **Behind Access sign-in.** Every path, the Markdown and llms.txt included, sits behind the app's Access application. An agent outside a browser session reads them only with an Access service token, as preview-verify does. An agent working in the repository reads the same facts from AGENTS.md, docs/ and skills/.
+- **No server rendering.** The HTML is a shell and the pages render in the browser, so Cloudflare's Markdown for Agents, which converts HTML at the edge on a paid zone, has nothing to convert. The Markdown is built ahead and served as static files.
+- **Clipboard needs a secure context.** The clipboard works only over HTTPS or localhost and after a click. Where it is refused, Copy as Markdown says so and Open as Markdown still works. The Markdown buttons fetch from the same origin, so they need no policy change.
+- **Static files are not role-checked.** The Markdown files are static assets and the Worker does not check roles for them, as for the JavaScript bundle. Never put anything in them that the bundle may not hold.
+
+## For agents
+
+Markdown for every guide and pattern page, written for agents.
+
+- `/llms.txt`: the index, in the llms.txt format
+- `/llms-full.txt`: every page in one file
+- `/index.md`: this page; any other page is its path with `.md`, for example `/guides/colour.md`
+
+An address that holds no file answers with the app's HTML page, not an error, so take paths from llms.txt and do not guess them.
+
+Read these repository files first:
+
+- `AGENTS.md`: The rules that never change and the skills table
+- `docs/baseline.md`: The contract every app keeps, rule by rule
+- `docs/design-system.md`: Tokens, components and the pattern pages to copy
+
+# Guides
+
+Path: `/guides`. Copy: `apps/web/src/pages/guides-pages.tsx`. Also read: `apps/web/src/lib/site-map.ts`, `apps/web/src/lib/navigation.ts`. Skill: `ui-guidelines`.
+
+How to build a page with the kit, from the frame down to a single figure.
+
+The guides are: Data display (`/guides/data-display`), Choosing a chart (`/guides/charts`) and Colour (`/guides/colour`).
+
+Copy: `apps/web/src/pages/guides-pages.tsx` (`Guide`, `Lede`, `GuidesPage`).
+
+Components from `@secretcity/ui`: `DocsLayout`.
+
+Rules for every page: `docs/design-system.md` and `skills/ui-guidelines/SKILL.md`. For this page:
+
+- Put a guide in the site frame (`SiteFrame`), never in the app frame, and list it in `apps/web/src/lib/site-map.ts`: the navigation, footer and this edition derive from that entry.
+- Wrap a guide in `Guide` and open it with `Lede` from `apps/web/src/pages/guides-pages.tsx`.
+- Text stops at 72 characters a line.
+
+## The guides
+
+A card for each guide, listed from the site map: data display, choosing a chart and colour.
+
+## Layouts
+
+Every page sits in one of two frames. The site frame (`SiteFrame`, with `DocsLayout` for a guide) carries content read top to bottom: a top bar, a side navigation, the article and its contents. The app frame (`AppFrame`) carries data: a left rail, a 64 pixel header and footer, and the assistant dock on the right. Never mix them on one page. Text stops at 72 characters a line; data surfaces run to 1,280 pixels and then centre; at 375 pixels everything stacks and a wide table scrolls inside its own card.
+
+# Data display
+
+Path: `/guides/data-display`. Copy: `apps/web/src/pages/guides-pages.tsx`. Skill: `ui-guidelines`.
+
+Show the summary first and keep the detail one step away.
+
+Copy: `apps/web/src/pages/guides-pages.tsx` (`GuideDataDisplayPage`).
+
+Components from `@secretcity/ui`: `DocsLayout`, `HealthBadge`, `VersionBadge`, `CountBadge`, `AbsentBadge`, `Callout`, `StatusStrip`, `CodeBlock`, `Pager`.
+
+Rules for every page: `docs/design-system.md` and `skills/ui-guidelines/SKILL.md`. For this page:
+
+- Summary first: anything that needs a person at the top, then at most one posture banner, then up to six figure tiles, then the hero visual, then the groups.
+- A state is always a badge from `@secretcity/ui` (`HealthBadge`, `VersionBadge`, `CountBadge`, `AbsentBadge`); never style a span.
+- Show a dash when there is no reading, never a zero.
+
+## Summary first
+
+The first screen groups and summarises, so a reader sees in five seconds whether anything needs them. Row-level detail belongs on its own page or below the fold; a popover bridges the two with one or two points, never a table.
+
+## Numbers and units
+
+Figures use tabular numerals so columns line up, with the unit beside the figure, smaller and muted. Round to what a reader can act on, show a dash for no reading, and write times in 24 hours, local, with the zone once per page. Use `Value`, `Duration` and `Time` from `@secretcity/ui` (see `/patterns/components`).
+
+## States and badges
+
+A state is a rounded badge with a dot: healthy, degraded and critical, with an outline badge for no data. Counts, versions and stages are information badges; changes take the change colour. The guide's table maps what you show to the pattern and colour. In code, render `HealthBadge` and `VersionBadge` rather than a styled element.
+
+## Popovers
+
+A popover is built from the same data as the mark it explains and is written as a title and one or two points. Use `dataTip` from `@secretcity/ui`.
+
+# Choosing a chart
+
+Path: `/guides/charts`. Copy: `apps/web/src/pages/guides-pages.tsx`. Also read: `packages/ui/src/viz-charts.tsx`, `packages/ui/src/chart-series.ts`. Skill: `ui-guidelines`.
+
+Start from the reader’s question, not from the data.
+
+Copy: `apps/web/src/pages/guides-pages.tsx` (`GuideChoosingAChartPage`); the charts themselves are in `apps/web/src/pages/patterns-charts-page.tsx`.
+
+Components from `@secretcity/ui`: `DocsLayout`, `LineChart`, `SINGLE_SERIES_COLOUR`, `SERIES_BESIDE_HEALTH`, `seriesColour`, `dataTip`, `Callout`, `CodeBlock`, `Pager`.
+
+Rules for every page: `docs/design-system.md` and `skills/ui-guidelines/SKILL.md`. For this page:
+
+- A single measure is drawn in `SINGLE_SERIES_COLOUR` (`data-1`); never a health colour.
+- Categories take the order beside health, `SERIES_BESIDE_HEALTH`, read with `seriesColour(index)`. The health colours are never series colours.
+- Every chart carries a popover built from the same data as its mark, and reads without hovering.
+
+## Start from the question
+
+Most surfaces ask one of six questions. Change over time: a line, or an area for one volume. Which is biggest: ranked horizontal bars, not a pie. What makes up the total: stacked bars or area, a donut for five parts or fewer. Is each one within its limit: small multiples with a dashed target. When is it busy: a heat grid in the sequential ramp. Is it up: a status line and strip, not a line chart of 0 and 1.
+
+## One series, one colour
+
+One measure is `data-1` with a 12% wash under the line. A target is a dashed ink line; its value is written at the end, or in the legend or caption when the panel is small. Several series (two to four on one chart) take `seriesColour(index)`; label lines directly where there is room, and keep a series' colour the same on every chart of the page.
+
+## Detail on hover
+
+Build the popover from the same data as the mark, as a title and one or two points, with `dataTip` and the `tip` prop of the chart.
+
+## Before you ship
+
+Check that the title says what the chart shows and over what period, that every colour means something, that it can be read without hovering, and that it holds at 375 pixels with no sideways scroll. See every chart in `/patterns/charts`.
+
+# Colour
+
+Path: `/guides/colour`. Copy: `apps/web/src/pages/colour-page.tsx`. Also read: `packages/ui/src/color-tokens.ts`, `packages/ui/src/tokens.css`, `docs/design-system.md`. Skill: `ui-guidelines`.
+
+Theme colours against the information palette: every token with its meaning, the scales, where each colour goes, and do and don't.
+
+Copy: `apps/web/src/pages/colour-page.tsx`; the token values are in `packages/ui/src/color-tokens.ts`, generated from the theme's `tokens.json` by `vp run tokens:generate`.
+
+Components from `@secretcity/ui`: `COLOR_TOKENS`, `SINGLE_SERIES_COLOUR`, `SERIES_BESIDE_HEALTH`, `seriesColour`, `RampLegend`, `HealthBadge`, `SeverityBadge`, `NeedsYouBadge`, `ChangeBadge`, `VersionBadge`, `VersionChange`, `AbsentBadge`, `TextAdded`, `TextRemoved`, `LineChart`, `BarChart`, `dataTip`, `Pager`.
+
+Rules for every page: `docs/design-system.md` and `skills/ui-guidelines/SKILL.md`. For this page:
+
+- Change a colour at its source, the theme's `tokens.json`, then run `vp run tokens:generate`.
+- Health is healthy (`data-good`), degraded (`data-warning`) and critical (`data-critical`), for things that have a state and for validation errors. The serious step (`data-serious`) is the severity and priority step, not a health state.
+- The theme red marks what needs a person, once per view, and never colours data.
+
+## Theme colours
+
+The chrome: ground, surface, chrome, line, strong line, ink, muted ink, inverse and the accent, the theme's own colour kept for what needs a person. Light puts content on the brightest layer; dark keeps a black ground. `inverse` is for solid fills that flip with the mode, such as the default theme's primary button (black in light, white in dark); a theme may give the primary button its own colour.
+
+## Health
+
+Healthy (`data-good`), degraded (`data-warning`) and critical (`data-critical`) for things that have a state; serious (`data-serious`) sits between them as the priority step. Critical is not the theme's accent. Each has a wash for banners and badges.
+
+## Information, change and absence
+
+The information colour (`info`) is for counts, versions and stages; `data-1` is a single series. The change colour (`change`) is for what is new or changed. Grey is absence: nothing recorded.
+
+## Categories and scales
+
+Categories take the order beside health (`SERIES_BESIDE_HEALTH`, `seriesColour`); the sequential ramp (`data-seq-blue`, `rampStep`, `RampLegend`) shows intensity.
+
+## Where each colour goes
+
+A table of element, colour family (plain text), an example drawn from the kit, and tokens. Find the element you are drawing and take its tokens.
+
+## Kumo semantic tokens
+
+Kumo's own semantic tokens are mapped onto the kit's, so a Kumo component follows the theme. The page shows each token; `docs/kumo.md` explains how Kumo is themed.
+
+## Do and don’t
+
+Do colour by meaning, keep one series in `data-1`, and check contrast in light and dark. Don't use red for data, a health colour as a category, or a colour literal. Three pairs set what to avoid beside what to do (grey for a real measure, health colours as categories, the health colours for busy and quiet); four more cards show what to do.
+
+# Overview
+
+Path: `/patterns`. Copy: `apps/web/src/pages/patterns-overview-page.tsx`. Also read: `apps/web/src/lib/pattern-samples.ts`, `apps/web/src/pages/pattern-parts.tsx`. Skill: `use-pattern-pages`.
+
+Everything at a glance: what needs you, the overall state, six figures, the map, then the groups. Detail is one click or one hover away. The data is a neutral sample.
+
+Copy: `apps/web/src/pages/patterns-overview-page.tsx`; the sample data is `apps/web/src/lib/pattern-samples.ts`.
+
+Components from `@secretcity/ui`: `StatTile`, `NeedsYouStrip`, `PriorityStrip`, `PostureBanner`, `StatusLines`, `PlaceMap`, `LineChart`, `BarChart`, `RankedBars`, `DonutChart`, `SeverityBadge`, `SINGLE_SERIES_COLOUR`, `seriesColour`.
+
+Rules for every page: `docs/design-system.md` and `skills/ui-guidelines/SKILL.md`. For this page:
+
+- Order the page: what needs a person, one posture banner if the state is not healthy, up to six figure tiles, the map, then groups.
+
+## Throughput by region
+
+`PlaceMap` of the regions beside the requests figure, a `LineChart` over 24 hours and one row per region with its state.
+
+## Service status
+
+`StatusLines`: one row per service with its state in a badge and its last days in a strip. An outline means no data.
+
+## Items by source, by hour
+
+`BarChart`, stacked: categories take the order beside health, never the health colours.
+
+## Busiest services
+
+`RankedBars`: requests in the last 24 hours, one series, one colour: `data-1`.
+
+## Open issues
+
+`PriorityStrip` and `SeverityBadge`: open issues by priority, P1 in the danger red, stepping down.
+
+## Share of requests by service
+
+A donut of the last 24 hours: five slices at most, the rest as Other.
+
+# Charts
+
+Path: `/patterns/charts`. Copy: `apps/web/src/pages/patterns-charts-page.tsx`. Also read: `apps/web/src/pages/pattern-parts.tsx`, `packages/ui/src/viz-charts.tsx`. Skill: `use-pattern-pages`.
+
+One form per question. Single measures in the first data colour, categories in the order beside health, states in health colours.
+
+Copy: `apps/web/src/pages/patterns-charts-page.tsx`; the sample data is `apps/web/src/lib/pattern-samples.ts`.
+
+Components from `@secretcity/ui`: `LineChart`, `BarChart`, `RankedBars`, `DonutChart`, `SplitBar`, `UsageMeter`, `HealthBadge`, `AbsentBadge`, `dataTip`, `SINGLE_SERIES_COLOUR`, `seriesColour`.
+
+Rules for every page: `docs/design-system.md` and `skills/ui-guidelines/SKILL.md`. For this page:
+
+- Single measure: `data-1`. Categories: `seriesColour` order. States: health colours.
+
+## Line with a target
+
+`LineChart` with a `target`: p95 latency over 24 hours, the target a dashed ink line, not a colour.
+
+## Several series
+
+Daily requests by region: three categories in the first three slots of the order beside health.
+
+## Area
+
+`LineChart` with `area`: throughput over 24 hours, a 12% wash under one line in `data-1`.
+
+## Stacked area
+
+Items by source over 30 days: parts of a whole.
+
+## Bars over time
+
+`BarChart`: items processed per day for a month.
+
+## Ranked bars
+
+`RankedBars`: requests by service, sorted, labelled, one colour.
+
+## Stacked bars
+
+`BarChart` stacked: items by source per hour, totals on hover.
+
+## Small multiples
+
+One panel per service on one scale with a dashed target; a state badge only where something needs a look.
+
+## Share
+
+`DonutChart`: five slices at most, the rest as Other in grey.
+
+## Meters
+
+`UsageMeter`: healthy, degraded and critical by threshold, with ticks where the colour changes.
+
+## Outcome split
+
+`SplitBar`: completed, retried, failed. These are states, so they take health colours.
+
+## Detail on hover
+
+The popover anatomy every chart uses, built with `dataTip`.
+
+# Status
+
+Path: `/patterns/status`. Copy: `apps/web/src/pages/patterns-status-page.tsx`. Also read: `apps/web/src/pages/pattern-parts.tsx`, `packages/ui/src/viz-status.tsx`. Skill: `use-pattern-pages`.
+
+Line status: one row per thing, its state in a badge, its history in a strip; hourly states, activity, a timeline and a lifecycle.
+
+Copy: `apps/web/src/pages/patterns-status-page.tsx`; the sample data is `apps/web/src/lib/pattern-samples.ts`.
+
+Components from `@secretcity/ui`: `StatusLines`, `HealthBadge`, `AbsentBadge`, `PostureBanner`, `Sparkline`, `HeatGrid`, `RampLegend`, `Stepper`, `Timeline`.
+
+Rules for every page: `docs/design-system.md` and `skills/ui-guidelines/SKILL.md`. For this page:
+
+- State colours only on states; activity intensity uses the sequential ramp.
+
+## Status lines
+
+`StatusLines`: 90 days, one cell per day; hover or focus a cell for the day.
+
+## Hourly state
+
+`HeatGrid`: today, one cell per hour, state colours only.
+
+## Activity
+
+`HeatGrid` in the sequential ramp with `RampLegend`: items processed by hour over 7 days.
+
+## Lifecycle
+
+`Stepper`: where a thing is in its lifecycle.
+
+## Timeline
+
+`Timeline`: today's events, the marker colour saying what kind of event it is.
+
+# Tables
+
+Path: `/patterns/tables`. Copy: `apps/web/src/pages/patterns-tables-page.tsx`. Also read: `apps/web/src/pages/pattern-parts.tsx`. Skill: `use-pattern-pages`.
+
+Tables: dense, sortable and calm. Colour only where a row needs a look.
+
+Copy: `apps/web/src/pages/patterns-tables-page.tsx`; the sample data is `apps/web/src/lib/pattern-samples.ts`.
+
+Components from `@secretcity/ui`: `EmptyState`, `HealthBadge`, `InfoBadge`, `ChangeBadge`, `VersionBadge`, `VersionChange`, `Sparkline`, `SplitBar`, `compactFigure`, `dataTip`.
+
+From Kumo: `Button`.
+
+Rules for every page: `docs/design-system.md` and `skills/ui-guidelines/SKILL.md`. For this page:
+
+- Sort by choosing a heading; the state sits in a fixed centred column; colour only where a row needs a look.
+
+## Services
+
+A dense, sortable table: state in a centred column, `Sparkline` inline, `VersionBadge` and `VersionChange` for versions, `EmptyState` when a filter matches nothing. The sort and filter helpers are `sortServices` and `filterServices`.
+
+## Response time by region
+
+A quiet table of readings in milliseconds: a dot only where a reading needs a look, the healthy majority left plain.
+
+# Detail view
+
+Path: `/patterns/detail`. Copy: `apps/web/src/pages/patterns-detail-page.tsx`. Also read: `apps/web/src/pages/pattern-parts.tsx`. Skill: `use-pattern-pages`.
+
+One thing in depth: its state, figures, latency against target, the rollout, 90 days and its history.
+
+Copy: `apps/web/src/pages/patterns-detail-page.tsx`; the sample data is `apps/web/src/lib/pattern-samples.ts`.
+
+Components from `@secretcity/ui`: `Breadcrumbs`, `StatTile`, `LineChart`, `BarChart`, `UsageMeter`, `StatusStrip`, `Stepper`, `Timeline`, `TextAdded`, `TextRemoved`, `HealthBadge`, `InfoBadge`, `ChangeBadge`, `VersionBadge`, `SINGLE_SERIES_COLOUR`.
+
+From Kumo: `Button`.
+
+Rules for every page: `docs/design-system.md` and `skills/ui-guidelines/SKILL.md`. For this page:
+
+- Changes take the change colour; progress is information, not a health state; the primary action is the primary button.
+
+## Service A
+
+The header: breadcrumbs, the name, its state, `VersionBadge` and `ChangeBadge`, the primary action, then figure tiles (`StatTile`).
+
+## Latency
+
+`LineChart` over 24 hours: p95 solid and p50 dashed in the same colour, one measure in two cuts, against a target.
+
+## Rollout of v5
+
+`Stepper` and `UsageMeter` with the share on the new version; changes in the change colour, and `TextAdded` and `TextRemoved` for what the change does.
+
+## Requests per day
+
+`BarChart`: requests per day for a month.
+
+## Last 90 days
+
+`StatusStrip`: one cell per day.
+
+## History
+
+`Timeline`: what happened and when, with who or where, each marker coloured by its kind.
+
+## Facts
+
+A definition list of the thing's facts.
+
+# Flows and map
+
+Path: `/patterns/flows`. Copy: `apps/web/src/pages/patterns-flows-page.tsx`. Also read: `packages/ui/src/place-map.tsx`, `packages/ui/src/pipeline-flow.tsx`, `packages/ui/src/dotted-globe.tsx`. Skill: `use-pattern-pages`.
+
+Where things are and how they move: a map for place, a pipeline for sequence.
+
+Copy: `apps/web/src/pages/patterns-flows-page.tsx`; the sample data is `apps/web/src/lib/pattern-samples.ts`.
+
+Components from `@secretcity/ui`: `PlaceMap`, `DottedGlobe`, `PipelineFlow`, `HealthBadge`, `stateColour`, `compactFigure`.
+
+Rules for every page: `docs/design-system.md` and `skills/ui-guidelines/SKILL.md`. For this page:
+
+- Motion carries meaning: a beam moves while things flow and stands still when they do not, and it respects reduced motion.
+
+## Regions
+
+`PlaceMap`: places as marks sized by volume, a hub as a diamond.
+
+## Pipeline
+
+`PipelineFlow`: from source to reader, each source flowing into intake by its share of the volume; what fails a check drops below the ring.
+
+## Globe
+
+`DottedGlobe`: where requests land, a bubble's area its volume; it turns slowly and stops under the pointer.
+
+## Stages
+
+The same flow as a table, for exact figures.
+
+# Components
+
+Path: `/patterns/components`. Copy: `apps/web/src/pages/components-page.tsx`. Also read: `apps/web/src/lib/pattern-samples.ts`. Skill: `use-pattern-pages`.
+
+Every badge kind, the standard forms, a form with validation and the asset table, on neutral sample data.
+
+Copy: `apps/web/src/pages/components-page.tsx`.
+
+Components from `@secretcity/ui`: `HealthBadge`, `SeverityBadge`, `LifecycleBadge`, `GoodScaleBadge`, `InfoBadge`, `VersionBadge`, `VersionChange`, `ChangeBadge`, `NeedsYouBadge`, `CountBadge`, `AbsentBadge`, `KindBadge`, `TextAdded`, `TextRemoved`, `ChangedBlock`, `AssetTable`, `AssetRef`, `Value`, `Duration`, `Time`, `HEALTH_VALUES`, `SEVERITY_VALUES`, `LIFECYCLE_VALUES`, `FrameSettingsProvider`, `useFrameSettings`.
+
+From Kumo: `Button`, `Input`.
+
+Rules for every page: `docs/design-system.md` and `skills/ui-guidelines/SKILL.md`. For this page:
+
+- Every state or count is a badge from `@secretcity/ui`; a name, a number and a time use the standard forms.
+- On submit each form problem shows under its field in the critical status colour, never the theme red.
+
+## Badges
+
+Every state and count is a rounded badge; its colour says what kind of fact it is: `HealthBadge`, `SeverityBadge`, `LifecycleBadge`, `NeedsYouBadge`, `InfoBadge`, `KindBadge`, `VersionBadge`, `ChangeBadge`, `CountBadge`, `GoodScaleBadge` and `AbsentBadge`.
+
+## Standard forms
+
+One form for a named thing (`AssetRef`), a number (`Value`, `Duration`) and a time (`Time`), used everywhere.
+
+## Form with validation
+
+Labels above fields, with the problems shown under each field on submit. The check is `validateServiceForm`.
+
+## Asset table
+
+`AssetTable`: health in a fixed centred column, the thing, its priority if it has an issue, then values and the time.
+
+# Shell parts
+
+Path: `/patterns/shell`. Copy: `apps/web/src/pages/shell-page.tsx`. Skill: `use-pattern-pages`.
+
+The shell parts no other page shows: avatars, callouts and the empty state.
+
+Copy: `apps/web/src/pages/shell-page.tsx`.
+
+Components from `@secretcity/ui`: `Avatar`, `AVATAR_SIZES`, `Callout`, `EmptyState`, `ProfileSection`, `BrandButton`.
+
+Rules for every page: `docs/design-system.md` and `skills/ui-guidelines/SKILL.md`. For this page:
+
+- Callouts are told apart by word and icon; only critical takes red.
+
+## Avatar
+
+`Avatar` in `AVATAR_SIZES`: square, showing the person's initials.
+
+## Callouts
+
+`Callout` with the kinds note, tip, warning and critical.
+
+## Empty state
+
+`EmptyState` with one action: say what is missing and how to add it.
+
+# Kumo components
+
+Path: `/kumo`. Copy: `apps/web/src/pages/kumo-page.tsx`. Also read: `apps/web/src/pages/kumo-structure-page.tsx`, `apps/web/src/pages/kumo-navigation-page.tsx`, `apps/web/src/pages/kumo-components-page.tsx`, `apps/web/src/pages/kumo-metrics-page.tsx`, `docs/kumo.md`. Skill: `kumo-packaging`.
+
+Kumo in place, themed by the kit: structure, navigation, components, and graphics and metrics, and the regression check for an upgrade.
+
+Copy: the section you need from `apps/web/src/pages/kumo-structure-page.tsx`, `kumo-navigation-page.tsx`, `kumo-components-page.tsx` or `kumo-metrics-page.tsx`; the packaging rules are in `docs/kumo.md`.
+
+Components from `@secretcity/ui`: `KindBadge`, `HealthBadge`, `SeverityBadge`, `InfoBadge`, `ChangeBadge`, `AbsentBadge`, `EmptyState`, `CodeBlock`, `palette`.
+
+From Kumo: `Grid`, `GridItem`, `Flow`, `LayerCard`, `Breadcrumbs`, `Tabs`, `Button`, `Input`, `Select`, `Switch`, `Table`, `TimeseriesChart`, `ChartPalette`, `Meter`.
+
+Rules for every page: `docs/design-system.md` and `skills/ui-guidelines/SKILL.md`. For this page:
+
+- Kumo is themed, not restyled: no `!important` and no `.kumo-*` selectors outside `@secretcity/ui` (BL-405).
+- After a Kumo upgrade, check this page in light and dark, in both themes.
+
+## Structure
+
+`Grid`, `GridItem`, `LayerCard` and `Flow`: the layout pieces.
+
+## Navigation
+
+`Breadcrumbs` and `Tabs`.
+
+## Components
+
+`Button`, `Input`, `Select`, `Switch`, `Table`, with the kit's badges, `EmptyState` and `CodeBlock` beside them.
+
+## Graphics and metrics
+
+`TimeseriesChart`, `ChartPalette` and `Meter`, with the kit's `palette`.

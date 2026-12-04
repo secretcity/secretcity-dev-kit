@@ -1,13 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { GuidesPage } from "../pages/guides-pages.tsx";
+import { pageFor } from "../lib/site-map.ts";
 
 export const Route = createFileRoute("/guides/")({
-  staticData: {
-    page: {
-      title: "Guides",
-      description: "How to build a page with the kit, from the frame down to a single figure.",
-      frame: "site",
-    },
-  },
+  staticData: { page: pageFor("/guides") },
   component: GuidesPage,
 });

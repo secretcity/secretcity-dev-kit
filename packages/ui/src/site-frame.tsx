@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
-import { CaretRight, Copy, Image, List } from "@phosphor-icons/react";
+import { CaretDown, CaretRight, Copy, Image, List } from "@phosphor-icons/react";
 import { ApplicationBrand, type ApplicationLogoProps } from "./application-logo.tsx";
 import { useBrandMarks } from "./brand-marks.tsx";
 import { plainNavLink, type NavLinkRenderer } from "./nav-link.tsx";
@@ -29,6 +29,11 @@ export interface SiteFrameProps {
   readonly nav: readonly SiteLink[];
   /** The href of the current top-level section: its link is marked. */
   readonly currentHref: string;
+  /**
+   * The path of the page itself. The section's link is `aria-current="page"` on that page and
+   * `aria-current="true"` on a sub-page; with no path it is always `true`.
+   */
+  readonly currentPath?: string;
   /** The top bar's right end: one action and the user menu. */
   readonly actions?: ReactNode;
   readonly footerColumns?: readonly SiteFooterColumn[];
@@ -46,6 +51,7 @@ export function SiteFrame({
   brand,
   children,
   currentHref,
+  currentPath,
   footerBar,
   footerColumns = [],
   footerNote,
@@ -61,7 +67,11 @@ export function SiteFrame({
           href: link.href,
           children: link.label,
           ...(className ? { className } : {}),
-          ...(link.href === currentHref ? { "aria-current": "page" as const } : {}),
+          // The section the page is in, not the page itself: `true`, so a sub-page does not claim
+          // to be the page its section's link opens.
+          ...(link.href === currentHref
+            ? { "aria-current": currentPath === link.href ? ("page" as const) : (true as const) }
+            : {}),
         })}
       </Fragment>
     ));
@@ -73,6 +83,12 @@ export function SiteFrame({
   });
   return (
     <div className="sc-site">
+      <a
+        className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-surface focus:p-3"
+        href="#main"
+      >
+        Skip to content
+      </a>
       <header className="sc-site-top">
         {brandLink}
         <nav aria-label="Main" className="sc-topnav">
@@ -87,10 +103,13 @@ export function SiteFrame({
             <List aria-hidden={true} size={16} />
             Menu
           </span>
+          <CaretDown aria-hidden={true} className="sc-caret" size={14} />
         </summary>
         <nav aria-label="Main, narrow">{links()}</nav>
       </details>
-      <main className="sc-site-main">{children}</main>
+      <main className="sc-site-main" id="main" tabIndex={-1}>
+        {children}
+      </main>
       <footer className="sc-site-foot">
         <div className="sc-site-foot-in">
           <div className="flex flex-col gap-2">
@@ -196,7 +215,7 @@ function SideNav({
         {renderLink({
           href: entry.href,
           children: entry.label,
-          ...(open || top ? { className: "sc-open" } : {}),
+          ...(open ? { className: "sc-open" } : {}),
           ...(current ? { "aria-current": "page" as const } : {}),
         })}
         {kids.length > 0 && (current || open || top) ? (
@@ -274,13 +293,19 @@ export function DocsLayout({
       </nav>
       <article className="flex min-w-0 flex-col gap-6">
         <details className="sc-inline-nav sc-for-sidenav">
-          <summary>In this section</summary>
+          <summary>
+            In this section
+            <CaretDown aria-hidden={true} className="sc-caret" size={14} />
+          </summary>
           <div className="sc-sidenav">{side}</div>
         </details>
         <Breadcrumbs crumbs={crumbs} renderLink={renderLink} />
         {toc.length > 0 ? (
           <details className="sc-inline-nav sc-for-toc">
-            <summary>On this page</summary>
+            <summary>
+              On this page
+              <CaretDown aria-hidden={true} className="sc-caret" size={14} />
+            </summary>
             <div className="sc-toc">
               <TocList active={active} items={toc} />
             </div>
@@ -329,31 +354,59 @@ export function Pager({
   );
 }
 
-/** A code block with its language over it and a copy button. */
+/**
+ * A code block with its language over it and a copy button. The button says "Copied", or "Copy
+ * failed" when the clipboard is missing (a page not served over HTTPS) or refuses. `wrap` breaks
+ * long lines (a prompt) instead of scrolling.
+ */
 export function CodeBlock({
   code,
+  label,
   language,
+  wrap = false,
 }: {
   readonly code: string;
   readonly language: string;
+  readonly wrap?: boolean;
+  /** What is copied, for the button's name: "Copy starter prompt". Default "Copy". */
+  readonly label?: string;
 }) {
-  const [copied, setCopied] = useState(false);
+  const [result, setResult] = useState<"idle" | "copied" | "failed">("idle");
   return (
     <div className="sc-codebox">
       <div className="sc-codebox-h">
         <span>{language}</span>
         <button
-          className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-ink-muted"
+          {...(label !== undefined && result === "idle" ? { "aria-label": `Copy ${label}` } : {})}
+          className="inline-flex min-h-6 min-w-6 cursor-pointer items-center justify-center gap-1 border-0 bg-transparent px-1 py-0 text-ink-muted"
           onClick={() => {
-            void navigator.clipboard?.writeText(code).then(() => setCopied(true));
+            const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
+            if (!clipboard) {
+              setResult("failed");
+              return;
+            }
+            clipboard.writeText(code).then(
+              () => setResult("copied"),
+              () => setResult("failed"),
+            );
           }}
           type="button"
         >
           <Copy aria-hidden={true} size={14} />
-          {copied ? "Copied" : "Copy"}
+          <span>
+            {result === "copied" ? "Copied" : result === "failed" ? "Copy failed" : "Copy"}
+          </span>
         </button>
+        <span aria-live="polite" className="sr-only" role="status">
+          {result === "copied" ? "Copied" : result === "failed" ? "Copy failed" : ""}
+        </span>
       </div>
-      <pre>
+      <pre
+        aria-label={label ?? `${language} code`}
+        className={wrap ? "whitespace-pre-wrap" : undefined}
+        role="region"
+        tabIndex={0}
+      >
         <code>{code}</code>
       </pre>
     </div>

@@ -4,10 +4,10 @@ import {
   Export,
   FileText,
   MagnifyingGlass,
-  Plug,
   Tray,
 } from "@phosphor-icons/react";
 import {
+  compactFigure,
   DottedGlobe,
   HealthBadge,
   PipelineFlow,
@@ -24,7 +24,7 @@ import {
   SEEN,
   SOURCE,
 } from "../lib/pattern-samples.ts";
-import { PageTools, PatternCard, PeriodSwitch, StateBadge } from "./pattern-parts.tsx";
+import { PatternCard, StateBadge } from "./pattern-parts.tsx";
 
 const STAGES: readonly (readonly [string, MarkState, string, string, string, string])[] = [
   ["Sources", "warn", "1.42M", "1.42M", "0", "–"],
@@ -38,7 +38,6 @@ const SOURCE_ICONS = [
   <DownloadSimple key="a" {...ICON} />,
   <Tray key="b" {...ICON} />,
   <FileText key="c" {...ICON} />,
-  <Plug key="d" {...ICON} />,
 ];
 const CONSUMER_ICONS = [
   <MagnifyingGlass key="x" {...ICON} />,
@@ -54,49 +53,42 @@ export function PatternsFlowsPage() {
   const healthy = REGIONS.filter((region) => region.state === "good").length;
   return (
     <div className="flex flex-col gap-6">
-      <PageTools note="A globe for where things land, a table for exact figures.">
-        <PeriodSwitch />
-      </PageTools>
-      <section aria-label="Regions" className="sc-card sc-flush">
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,2.4fr)_minmax(0,1fr)]">
-          <div className="flex flex-col gap-3 p-4">
-            <div className="sc-card-h">
-              <div>
-                <h2>Regions</h2>
-                <p>
-                  Requests into each region and on to the hub, now. A comet is live flow, more
-                  comets more volume; a flow into a region that needs a look turns yellow.
-                </p>
-              </div>
-            </div>
+      <PatternCard
+        right={
+          <>
+            <HealthBadge health="healthy" label={`${healthy} healthy`} />
+            <HealthBadge health="degraded" label={`${REGIONS.length - healthy} degraded`} />
+          </>
+        }
+        sub="Requests into each region and on to the hub, now. A comet is live flow, more comets more volume; a flow into a region that needs a look takes the warning colour."
+        title="Regions"
+      >
+        <div className="flex flex-col gap-4">
+          <div>
             <PlaceMap ambient={SEEN} hub={HUB} places={REGIONS} source={SOURCE} />
           </div>
-          <div className="flex flex-col gap-3 border-t border-line p-4 xl:border-t-0 xl:border-l">
-            <p className="label m-0">{REGIONS.length} regions</p>
-            <div className="flex flex-wrap gap-2">
-              <HealthBadge health="healthy" label={`${healthy} healthy`} />
-              <HealthBadge health="degraded" label={`${REGIONS.length - healthy} degraded`} />
-            </div>
-            <ul className="m-0 flex list-none flex-col p-0">
-              {REGIONS.map((region) => (
-                <li
-                  className="flex items-center gap-3 border-b border-line py-2 last:border-b-0"
-                  key={region.name}
+          <ul className="m-0 grid list-none grid-cols-1 gap-x-8 p-0 @2xl:grid-cols-2">
+            {REGIONS.map((region) => (
+              <li className="flex items-center gap-3 border-t border-line py-2" key={region.name}>
+                <span className="sc-dotc" style={{ background: stateColour(region.state) }} />
+                <span
+                  aria-hidden={true}
+                  className="w-7 shrink-0 font-mono text-label tracking-normal text-ink-muted"
                 >
-                  <span className="sc-dotc" style={{ background: stateColour(region.state) }} />
-                  <span className="min-w-0 flex-1">
-                    <b className="block font-semibold">{region.name}</b>
-                    <span className="small text-ink-muted">{region.rate} to the hub</span>
-                  </span>
-                  <StateBadge state={region.state} />
-                </li>
-              ))}
-            </ul>
-          </div>
+                  {region.code}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <b className="block font-semibold">{region.name}</b>
+                  <span className="small text-ink-muted">{region.rate} to the hub</span>
+                </span>
+                <StateBadge state={region.state} />
+              </li>
+            ))}
+          </ul>
         </div>
-      </section>
+      </PatternCard>
       <PatternCard
-        right={<HealthBadge health="degraded" label="Source C thin" />}
+        right={<HealthBadge health="degraded" label="Source C degraded" />}
         sub="From source to reader, today. Each source flows into intake by its share of the volume; what fails a check drops below the ring."
         title="Pipeline"
       >
@@ -114,53 +106,11 @@ export function PatternsFlowsPage() {
           />
         </div>
       </PatternCard>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <PatternCard flush={true} sub="The same flow as a table, for exact figures." title="Stages">
-          <div className="sc-table-scroll">
-            <table className="sc-dt">
-              <thead>
-                <tr>
-                  <th scope="col">Stage</th>
-                  <th className="sc-hc" scope="col">
-                    State
-                  </th>
-                  <th className="sc-num" scope="col">
-                    In
-                  </th>
-                  <th className="sc-num" scope="col">
-                    Out
-                  </th>
-                  <th className="sc-num" scope="col">
-                    Set aside
-                  </th>
-                  <th className="sc-num" scope="col">
-                    Lag
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {STAGES.map(([name, state, into, out, aside, lag]) => (
-                  <tr key={name}>
-                    <td>
-                      <b className="font-semibold">{name}</b>
-                    </td>
-                    <td className="sc-hc">
-                      <StateBadge state={state} />
-                    </td>
-                    <td className="sc-num">{into}</td>
-                    <td className="sc-num">{out}</td>
-                    <td className="sc-num">{aside}</td>
-                    <td className="sc-num">{lag}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </PatternCard>
-        <PatternCard
-          sub="Where the requests land: a bubble's area is its volume. It turns slowly and stops under the pointer."
-          title="Globe"
-        >
+      <PatternCard
+        sub="Where the requests land: a bubble's area is its volume. It turns slowly and stops under the pointer."
+        title="Globe"
+      >
+        <div className="grid grid-cols-1 items-center gap-6 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <DottedGlobe
             centre={{ lon: 60, lat: 28 }}
             flows={GLOBE_FLOWS}
@@ -168,8 +118,73 @@ export function PatternsFlowsPage() {
             places={GLOBE_PLACES}
             valueWord="requests, last 24 hours"
           />
-        </PatternCard>
-      </div>
+          <ul className="m-0 flex list-none flex-col p-0">
+            {GLOBE_PLACES.filter((place) => place.kind === undefined).map((place) => (
+              <li
+                className="flex items-center gap-3 border-t border-line py-2 first:border-t-0"
+                key={place.id}
+              >
+                <span
+                  className="sc-dotc"
+                  style={{ background: stateColour(place.state ?? "good") }}
+                />
+                <span
+                  aria-hidden={true}
+                  className="w-7 shrink-0 font-mono text-label tracking-normal text-ink-muted"
+                >
+                  {place.id}
+                </span>
+                <b className="min-w-0 flex-1 font-semibold">{place.name}</b>
+                <span className="small text-ink-muted">
+                  {compactFigure(place.value ?? 0)} requests
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </PatternCard>
+      <PatternCard flush={true} sub="The same flow as a table, for exact figures." title="Stages">
+        <div aria-label="Stages table" className="sc-table-scroll" role="region" tabIndex={0}>
+          <table className="sc-dt">
+            <thead>
+              <tr>
+                <th scope="col">Stage</th>
+                <th className="sc-hc" scope="col">
+                  State
+                </th>
+                <th className="sc-num" scope="col">
+                  In
+                </th>
+                <th className="sc-num" scope="col">
+                  Out
+                </th>
+                <th className="sc-num" scope="col">
+                  Set aside
+                </th>
+                <th className="sc-num" scope="col">
+                  Lag
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {STAGES.map(([name, state, into, out, aside, lag]) => (
+                <tr key={name}>
+                  <td>
+                    <b className="font-semibold">{name}</b>
+                  </td>
+                  <td className="sc-hc">
+                    <StateBadge state={state} />
+                  </td>
+                  <td className="sc-num">{into}</td>
+                  <td className="sc-num">{out}</td>
+                  <td className="sc-num">{aside}</td>
+                  <td className="sc-num">{lag}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </PatternCard>
     </div>
   );
 }
