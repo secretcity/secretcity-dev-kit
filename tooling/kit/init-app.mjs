@@ -11,7 +11,7 @@ import { detectKitMode, parseKitApp } from "@secretcity/baseline-check/upgradabi
 import { parse as parseYaml } from "yaml";
 import { defaultKitApp, kitAppText, kitSource } from "./kit-app.mjs";
 import { readSnapshot } from "./kit-files.mjs";
-import { KIT_ONLY_SCRIPTS, KIT_ONLY_WORKSPACE_LINE } from "./kit-only.mjs";
+import { KIT_ONLY_SCRIPTS, withoutKitOnlyWorkspaceLine } from "./kit-only.mjs";
 
 const root = new URL("../../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
@@ -131,7 +131,8 @@ export function rewriteFiles(identity, files) {
       `$1${escapeHtml(identity.description)}$2`,
     );
 
-  const workspace = files["pnpm-workspace.yaml"]?.replace(KIT_ONLY_WORKSPACE_LINE, "");
+  const workspace =
+    files["pnpm-workspace.yaml"] && withoutKitOnlyWorkspaceLine(files["pnpm-workspace.yaml"]);
 
   return [
     ["service.yaml", forgedService],

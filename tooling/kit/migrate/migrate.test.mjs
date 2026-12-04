@@ -924,6 +924,61 @@ describe("after the update", () => {
     expect(out.join("\n")).toContain("vp run ready");
   });
 
+  describe("the kit's eval commands, which an app has no folder for", () => {
+    const pkg = `{
+  "name": "chores",
+  "scripts": {
+    "ready": "vp check",
+    "evals": "node evals/run.mjs",
+    "evals:graders": "vp -C evals run test:graders",
+    "test": "vp test"
+  }
+}
+`;
+    const workspace = "packages:\n  - apps/*\n  - tooling/*\n  - evals\n\ncatalogMode: prefer\n";
+
+    test("the update's eval scripts and workspace entry are removed, and nothing else is", () => {
+      const app = updated({ "package.json": pkg, "pnpm-workspace.yaml": workspace });
+      const { out, ...io } = quiet();
+      expect(after({ app, kit, ...io })).toBe(0);
+      expect(JSON.parse(read(app, "package.json")).scripts).toEqual({
+        ready: "vp check",
+        test: "vp test",
+      });
+      expect(read(app, "pnpm-workspace.yaml")).toBe(
+        "packages:\n  - apps/*\n  - tooling/*\n\ncatalogMode: prefer\n",
+      );
+      expect(out.join("\n")).toContain("eval commands");
+    });
+
+    test("a script list that ends with an eval script keeps valid JSON", () => {
+      const last = pkg
+        .replace('    "test": "vp test"\n', "")
+        .replace('"vp -C evals run test:graders",', '"vp -C evals run test:graders"');
+      const app = updated({ "package.json": last });
+      after({ app, kit, ...quiet() });
+      expect(JSON.parse(read(app, "package.json")).scripts).toEqual({ ready: "vp check" });
+    });
+
+    test("a package.json that holds conflict markers still loses them, and keeps its markers", () => {
+      const conflicted = pkg.replace(
+        '  "name": "chores",\n',
+        '<<<<<<< before updating\n  "name": "chores",\n=======\n  "name": "kit",\n>>>>>>> after updating\n',
+      );
+      const app = updated({ "package.json": conflicted });
+      after({ app, kit, ...quiet() });
+      const text = read(app, "package.json");
+      expect(text).not.toContain('"evals"');
+      expect(text).toContain("<<<<<<< before updating");
+    });
+
+    test("an app that has an evals folder keeps the scripts", () => {
+      const app = updated({ "package.json": pkg, "evals/run.mjs": "// mine\n" });
+      after({ app, kit, ...quiet() });
+      expect(read(app, "package.json")).toBe(pkg);
+    });
+  });
+
   test("an infra/app.ts the person already changed is not replaced", () => {
     const app = updated({ "infra/app.ts": "export default function appInfra() { return 1; }\n" });
     const { out, ...io } = quiet();

@@ -110,7 +110,7 @@ describe.skipIf(!inKit)("review probes", () => {
         detached: { on: "2026-12-03", record: "decisions/0099-detach-from-kit.md" },
       }),
     );
-    // service.yaml is left as the kit ships it at this head (baseline.version 1.2.0).
+    // service.yaml is left as the kit ships it at this head.
     expect(bl801Errors(app).length).toBeGreaterThan(0);
   });
 

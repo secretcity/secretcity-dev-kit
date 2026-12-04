@@ -28,6 +28,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withoutKitOnlyScriptLines, withoutKitOnlyWorkspaceLine } from "../kit-only.mjs";
 import {
   blankComments,
   CONFIG_PATH,
@@ -1046,6 +1047,22 @@ export function after({ app, kit, log = console.log, error = console.error }) {
     })
   ) {
     log(`${PREFIX} listed migratedNavigation in apps/web/src/app/navigation.ts.`);
+  }
+  // The update brings the kit's eval commands and workspace entry; an app has no `evals/` folder, so
+  // they go, as `kit:init` removes them from a new app (the upgrade check accepts exactly this absence).
+  if (!existsSync(join(app, "evals"))) {
+    for (const [file, strip] of [
+      ["package.json", withoutKitOnlyScriptLines],
+      ["pnpm-workspace.yaml", withoutKitOnlyWorkspaceLine],
+    ]) {
+      const text = readOrUndefined(join(app, file));
+      if (text !== undefined && strip(text) !== text) {
+        writeFileSync(join(app, file), strip(text));
+        log(
+          `${PREFIX} removed the kit's eval commands from ${file}: this app has no evals/ folder.`,
+        );
+      }
+    }
   }
   const manifestText = readOrUndefined(join(app, "kit-app.json"));
   let manifest;

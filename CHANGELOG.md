@@ -4,7 +4,7 @@ Releases are Git tags (`copier copy --vcs-ref <tag>`). The baseline contract the
 
 ## 2.0.0 (2026-12-04)
 
-Version 2.0.0 changes how an app is built, deployed and updated. Alchemy now owns the Worker, production is applied by a person in one guarded step, apps keep taking kit releases, and the demo pages have moved to a public reference site. Read "Migrating an app on 1.2.0" before you update an app.
+Version 2.0.0 changes how an app is built, deployed and updated. Alchemy now owns the Worker, production is applied by a person in one guarded step, apps keep taking kit releases, and the demo pages have moved to a public reference site. Read [`docs/migrating-to-2.md`](docs/migrating-to-2.md) before you update an app.
 
 ### Added
 
@@ -55,10 +55,7 @@ Version 2.0.0 changes how an app is built, deployed and updated. Alchemy now own
 
 ### Migrating an app on 1.2.0
 
-1. Update the app with `copier update --trust --vcs-ref v2.0.0`. The kit runs a migration before and after the update (see [`docs/migrating-to-2.md`](docs/migrating-to-2.md)): it keeps any demo page the app imports in a folder the app owns, moves bindings from `cloudflare.config.ts` into `infra/app.ts`, writes `kit-app.json` and stops with exact instructions where it cannot convert something without a guess. Kit tags must be standard version numbers, because Copier refuses anything else ([`docs/baseline.md`](docs/baseline.md#versioning)).
-2. Set `baseline.version: 2.0.0` in `service.yaml` and run `vp run ready`.
-3. Run `vp run infra:plan` and read it. The Worker is now part of the stack, so a live Worker deployed another way needs its adoption planned with a person before any apply; a person applies with `vp run infra:apply <code>`.
-4. Disconnect Workers Builds from the Worker once the first apply has succeeded, and copy the old `<id>-infra-state` exports before the plan that lists that bucket for deletion ([`docs/state.md`](docs/state.md#an-app-deployed-with-a-1x-kit)).
+[`docs/migrating-to-2.md`](docs/migrating-to-2.md) is the one procedure: follow it from the first step to the last, in order, because the order of the owner's steps (disconnecting Workers Builds, copying the state exports, adopting the live Worker) matters. Kit tags must be standard version numbers, because Copier refuses anything else ([`docs/baseline.md`](docs/baseline.md#versioning)).
 
 ## 1.2.0 (2026-12-01)
 

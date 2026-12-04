@@ -25,7 +25,7 @@ Write `secretcity` in lowercase, one word, wherever people read it (UI text, doc
 - The Worker trusts an identity only after verifying the Access JWT, and fails closed when `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` is empty.
 - No secret goes in the repository, in `alchemy.run.ts` or `infra/app.ts` as plain text, or in a `VITE_*` variable. Values live in the ignored `.env` and in Worker secrets; the `manage-state-and-config` skill has the details.
 - The Content Security Policy in `apps/web/public/_headers` allows only same-origin scripts, styles and fonts. Add a third-party origin only when the person asks for that integration.
-- A person applies production: you run `vp run ready` and `vp run infra:plan` and show the plan with its code, and they run `vp run infra:apply <code>` and type the stage name. `infra:apply` and `infra:unlock` are theirs alone. You never merge, apply or run anything against their Cloudflare account.
+- A person applies production: you run `vp run ready` and `vp run infra:plan` and show the plan with its code, and they run `vp run infra:apply <code>` and type the stage name. `infra:apply` and `infra:unlock` are theirs alone; they refuse a runner, an agent and a pipe. You never merge, apply or run anything against their Cloudflare account.
 - Every change goes through a pull request and a verified Preview.
 
 ## A copy with its own overlay
@@ -34,7 +34,7 @@ If `AGENTS.overlay.md` exists, this copy is an overlay ([`docs/overlay.md`](docs
 
 ## Start here
 
-Load `new-app` to start from the kit. Run `vp run ready` before you hand back. Copy screens from [`docs/ui-patterns.md`](docs/ui-patterns.md) (see `use-pattern-pages`; https://kit.secretcity.dev). Read [`docs/design-system.md`](docs/design-system.md) before UI changes.
+Load `new-app` to start from the kit. Run `vp run ready` before you hand back, and tell the person which checks ran and what you could not test. Copy screens from [`docs/ui-patterns.md`](docs/ui-patterns.md) (see `use-pattern-pages`; https://kit.secretcity.dev). Read [`docs/design-system.md`](docs/design-system.md) before UI changes.
 
 <!-- agents-index:begin (written by `vp run agents:generate`; do not edit by hand) -->
 

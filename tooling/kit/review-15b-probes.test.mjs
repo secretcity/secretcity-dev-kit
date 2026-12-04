@@ -21,8 +21,9 @@ const ID = /^id:\s*(\S+)/m.exec(
   readFileSync(new URL("../../service.yaml", import.meta.url), "utf8"),
 )[1];
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-// An app owns infra/app.ts and may declare its own resources there, so the two checks that read the
-// kit's empty default run only in the kit (copier.yml is not copied into an app).
+// An app owns infra/app.ts and may declare its own resources there, so the checks that compare the
+// kinds of resources declared with the kit's empty default run only in the kit (copier.yml is not
+// copied into an app). The Preview Worker's no-domain, no-routes, no-clone checks run everywhere.
 const inKit = existsSync(`${ROOT}copier.yml`);
 const read = (path) => readFileSync(`${ROOT}${path}`, "utf8");
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
@@ -32,29 +33,28 @@ const URL_OK = `https://${ID}-pr-12.example-subdomain.workers.dev`;
 const fixturePath = (name) => `${ROOT}tooling/kit/fixtures/pr-preview/${name}`;
 
 describe("(1) the kit's own Preview stack plans only types a Preview allows, all named for the stage", () => {
-  it.skipIf(!inKit)(
-    "the stack's Preview Worker and D1 database set none of clone, domain, routes",
-    () => {
-      const evaluation = evaluateStack(`${ROOT}alchemy.run.ts`);
-      assert.equal(evaluation.ok, true, evaluation.error);
-      const preview = evaluation.preview;
+  it("the stack's Preview Worker and D1 database set none of clone, domain, routes", () => {
+    const evaluation = evaluateStack(`${ROOT}alchemy.run.ts`);
+    assert.equal(evaluation.ok, true, evaluation.error);
+    const preview = evaluation.preview;
+    if (inKit) {
       assert.deepEqual(
         preview.declared.map((resource) => resource.kind),
         ["Database"],
       );
-      assert.equal(preview.name, `${ID}-pr-1`);
-      for (const key of ["domain", "domains", "routes", "clone"]) {
-        assert.equal(key in preview, false, key);
-      }
-      assert.equal(
-        /production\s*&&\s*appDomain\s*!==\s*""\s*\?\s*\{\s*domain:\s*appDomain\s*\}/.test(
-          read("alchemy.run.ts"),
-        ),
-        true,
-        "the Worker's domain is set in production only",
-      );
-    },
-  );
+    }
+    assert.equal(preview.name, `${ID}-pr-1`);
+    for (const key of ["domain", "domains", "routes", "clone"]) {
+      assert.equal(key in preview, false, key);
+    }
+    assert.equal(
+      /production\s*&&\s*appDomain\s*!==\s*""\s*\?\s*\{\s*domain:\s*appDomain\s*\}/.test(
+        read("alchemy.run.ts"),
+      ),
+      true,
+      "the Worker's domain is set in production only",
+    );
+  });
 
   it("real engine rows: the D1 and R2 types are the allowlisted strings, named rows pass, a nameless bucket says how to name it", async () => {
     const users = await harnessPlan(db("Users", "app-users-pr-12"), {}, "pr-12");
