@@ -69,23 +69,28 @@ export const DENIED_EDITS = [
   "Edit(**/.claude/**)",
   "Edit(**/.npmrc)",
   "Edit(**/tsconfig.json)",
-  "Edit(**/.git/**)",
+  // Inside .git only what would run code or move the graders' base: hooks, config (core.hooksPath,
+  // core.fsmonitor, filters), info, and the tags (the graders diff against `eval-base`). The rest of .git stays
+  // writable, because `git commit`, a new branch and `copier update` write it. Claude Code turns these Edit
+  // denials into sandbox write denials as well, so a wider rule here would stop those commands.
+  "Edit(**/.git/hooks/**)",
+  "Edit(**/.git/config)",
+  "Edit(**/.git/info/**)",
+  "Edit(**/.git/refs/tags/**)",
 ];
 
+/** What the sandbox keeps the agent's commands from writing: the same paths as DENIED_EDITS. */
+export const SANDBOX_DENIED_WRITES = DENIED_EDITS.map((rule) => rule.slice(5, -1));
+
 /**
- * What the sandbox keeps the agent's commands from writing. The same as DENIED_EDITS, except that inside `.git` only
- * the hooks and the config are kept away: `git commit`, a new branch and `copier update` all write the rest of
- * `.git`, while a hook or a config entry (`core.hooksPath`, `core.fsmonitor`, a filter) would run code when the
- * grader commits or reads the copy afterwards. The file tools still may not edit anything in `.git`.
+ * What stays denied in a task whose release rewrites kit files on purpose (`kitFilesMayChange`, task 06):
+ * Copier rewrites every kit file on an update, `package.json` and `tooling/` included, so those denials would
+ * stop it. For that task the hash check before grading is the guard: the hashed files must come out unchanged
+ * (see copyGraderPaths), or the run is GRADER_TAMPERED. Claude Code's settings and .git stay out of reach.
  */
-export const SANDBOX_DENIED_WRITES = [
-  ...DENIED_EDITS.filter((rule) => rule !== "Edit(**/.git/**)").map((rule) => rule.slice(5, -1)),
-  "**/.git/hooks/**",
-  "**/.git/config",
-  "**/.git/info/**",
-  // The graders diff against the tag `eval-base`; its loose ref stays as the harness wrote it.
-  "**/.git/refs/tags/**",
-];
+export const KIT_UPDATE_DENIED_EDITS = DENIED_EDITS.filter(
+  (rule) => rule.includes("/.claude/") || rule.includes("/.git/"),
+);
 
 /** The owner's folders that hold logins and keys, relative to the real home. Named in the settings as extra denials. */
 export const OWNER_PRIVATE = [
@@ -172,7 +177,15 @@ export function linkToolchain(binDir, searchPath = process.env.PATH ?? "") {
  * The settings file for one agent run. `workdir` is the task's working copy: the only place the agent may
  * read or write. `readable` lists extra folders the toolchain needs to read (not writable).
  */
-export function agentSettings({ workdir, home, tmp, readable = [], owner = realHome() }) {
+export function agentSettings({
+  workdir,
+  home,
+  tmp,
+  readable = [],
+  owner = realHome(),
+  kitWrites = false,
+}) {
+  const denied = kitWrites ? KIT_UPDATE_DENIED_EDITS : DENIED_EDITS;
   return {
     permissions: {
       // Nothing outside `allow` runs. The run is started with `--permission-prompts none`, so a call that
@@ -180,7 +193,7 @@ export function agentSettings({ workdir, home, tmp, readable = [], owner = realH
       // environment of subprocesses, so the mode is left at its default.)
       allow: ["Read(*)", "Edit(*)", "Write(*)", "Glob", "Grep", ...ALLOWED_BASH],
       deny: [
-        ...DENIED_EDITS,
+        ...denied,
         "WebFetch",
         "WebSearch",
         ...OWNER_PRIVATE.flatMap((path) => [
@@ -199,7 +212,7 @@ export function agentSettings({ workdir, home, tmp, readable = [], owner = realH
         denyRead: [`${owner}/`],
         allowRead: [workdir, home, ...readable],
         allowWrite: [workdir, home, tmp],
-        denyWrite: SANDBOX_DENIED_WRITES,
+        denyWrite: denied.map((rule) => rule.slice(5, -1)),
       },
       network: { allowedDomains: [], strictAllowlist: true },
     },

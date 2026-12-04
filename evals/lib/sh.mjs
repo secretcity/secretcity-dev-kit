@@ -65,6 +65,12 @@ export function git(dir, args, options = {}) {
       "commit.gpgsign=false",
       "-c",
       "tag.gpgsign=false",
+      // The copy's own config points hooks at `.vite-hooks/_` in the working tree, which the agent can write.
+      // A grader's commit runs no hook and no file monitor the agent could have planted.
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "core.fsmonitor=false",
       ...args,
     ],
     options,

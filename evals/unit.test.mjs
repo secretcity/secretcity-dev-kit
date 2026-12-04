@@ -920,10 +920,12 @@ describe("what the sandbox lets the agent write in git", () => {
     ]) {
       expect(SANDBOX_DENIED_WRITES).toContain(kept);
     }
-    expect(DENIED_EDITS).toContain("Edit(**/.git/**)");
+    // Claude Code turns Edit denials into sandbox write denials too, so the whole of .git must not be one.
+    expect(DENIED_EDITS).not.toContain("Edit(**/.git/**)");
+    expect(DENIED_EDITS).toContain("Edit(**/.git/hooks/**)");
   });
   test("every other denied edit is still a denied write", () => {
-    for (const rule of DENIED_EDITS.filter((rule) => rule !== "Edit(**/.git/**)")) {
+    for (const rule of DENIED_EDITS) {
       expect(SANDBOX_DENIED_WRITES).toContain(rule.slice(5, -1));
     }
   });
@@ -977,5 +979,43 @@ describe("pageText", () => {
       'import { words } from "../lib/kit.ts";\nexport const Route = createFileRoute("/kit")({});\n',
     );
     expect(pageText(dir, "apps/web/src/routes/kit.tsx")).not.toContain("only the kit");
+  });
+});
+
+describe("the graders' git", () => {
+  test("runs no hook and no file monitor from the copy", async () => {
+    const { readFileSync: read } = await import("node:fs");
+    const source = read(new URL("./lib/sh.mjs", import.meta.url), "utf8");
+    expect(source).toContain('"core.hooksPath=/dev/null"');
+    expect(source).toContain('"core.fsmonitor=false"');
+  });
+});
+
+describe("the release task's settings", () => {
+  const base = {
+    workdir: "/scratch/run/06-take-kit-release",
+    home: "/scratch/run/06-take-kit-release.home",
+    tmp: "/scratch/run/06-take-kit-release.home/tmp",
+    owner: "/Users/owner",
+  };
+  test("a task whose release rewrites kit files may write them; .claude and .git stay denied", () => {
+    const settings = agentSettings({ ...base, kitWrites: true });
+    const denyWrite = settings.sandbox.filesystem.denyWrite;
+    expect(denyWrite).not.toContain("**/package.json");
+    expect(denyWrite).not.toContain("**/tooling/**");
+    for (const kept of [
+      "**/.claude/**",
+      "**/.git/hooks/**",
+      "**/.git/config",
+      "**/.git/refs/tags/**",
+    ]) {
+      expect(denyWrite).toContain(kept);
+      expect(settings.permissions.deny).toContain(`Edit(${kept})`);
+    }
+  });
+  test("every other task keeps the full list", () => {
+    const settings = agentSettings(base);
+    expect(settings.sandbox.filesystem.denyWrite).toContain("**/package.json");
+    expect(settings.sandbox.filesystem.denyWrite).toContain("**/tooling/**");
   });
 });

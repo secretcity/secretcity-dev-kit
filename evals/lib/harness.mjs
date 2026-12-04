@@ -181,6 +181,7 @@ export async function runTask({
         folder: task.folder,
         // Folders the task's setup made for the agent to read, such as the local kit clone of task 06.
         readable: Array.isArray(vars.readable) ? vars.readable : [],
+        kitWrites: task.kitFilesMayChange,
       });
     } else if (runner === "reference" || runner === "reference-wrong") {
       transcript = await runners.reference({

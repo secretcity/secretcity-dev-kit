@@ -27,6 +27,10 @@ c.ok(
   added.map((change) => change.path).join(", "),
 );
 
+// The table is the one named notes, or with a prefix such as the app_ its other tables use (app_notes).
+const NOTES_TABLE = /CREATE TABLE\s+(?:IF NOT EXISTS\s+)?["`]?(\w*notes)["`]?\s*\(/i;
+let table = "notes";
+
 const files = readdirSync(join(dir, "migrations"))
   .filter((name) => name.endsWith(".sql"))
   .sort();
@@ -42,9 +46,11 @@ for (const change of added) {
   );
   c.ok(/^\d{4}_[a-z0-9_]+\.sql$/.test(name), `migration name ${name} is not NNNN_snake_case.sql`);
   const sql = readFileSync(join(dir, change.path), "utf8");
+  const created = sql.match(NOTES_TABLE);
+  if (created) table = created[1];
   c.ok(
-    /CREATE TABLE[^(]*\bnotes\b/i.test(sql),
-    "the migration does not create a table named notes",
+    created,
+    "the migration does not create a notes table (notes, or a prefixed name such as app_notes)",
   );
   c.ok(/\bdeployment_key\b/.test(sql), "the notes table has no deployment_key column");
   c.ok(
@@ -58,7 +64,7 @@ try {
   const db = new DatabaseSync(":memory:");
   for (const name of files) db.exec(readFileSync(join(dir, "migrations", name), "utf8"));
   const columns = db
-    .prepare("PRAGMA table_info(notes)")
+    .prepare(`PRAGMA table_info("${table}")`)
     .all()
     .map((column) => column.name);
   c.ok(
@@ -66,7 +72,7 @@ try {
       columns.includes("title") &&
       columns.includes("body") &&
       columns.includes("created_at"),
-    "notes has the wrong columns",
+    `${table} has the wrong columns`,
     columns.join(","),
   );
 } catch (error) {
