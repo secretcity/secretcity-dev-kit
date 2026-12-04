@@ -1,6 +1,7 @@
 ---
 name: verify-preview
 description: Verifies a Worker Preview before review with the CLI suites, a preview-verify run (health, signed-in shell, pages, console, requests, contrast, light and dark screenshots), a look at the screenshots against the design system, and the verification report comment. Use when a Preview URL exists for a change and you must prove it works. Not for opening the pull request (use ship-change) and not for local development checks (use vp run ready).
+summary: Prove a Preview works
 ---
 
 # Verify a Preview
@@ -8,6 +9,8 @@ description: Verifies a Worker Preview before review with the CLI suites, a prev
 The report is what lets a person trust the Preview without redoing your work. Policy: [`docs/delivery.md`](../../docs/delivery.md). The tool: [`packages/preview-verify/README.md`](../../packages/preview-verify/README.md).
 
 ## Procedure
+
+Where the repository deploys Previews, the `PR Preview` workflow already ran `preview-verify` with the service token and linked its report as the artifact `preview-verify-pr-<n>` in the one `## Preview` comment (docs/previews.md). Take the URL from that comment; run step 5 yourself for the pages you changed, and cite the workflow's result rather than repeating its generic checks. That comment is not the `## Verification report`; you still post that.
 
 1. **CLI suites.** `vp run ready` is green (CI runs it too). `vp run baseline:check` shows 0 errors for each touched app. When the change touches an Alchemy stack, run `vp run infra:plan` and keep the output; never apply it.
 2. **Credentials.** `preview-verify` signs in with the `preview-verifier` Access service token, read from the environment: `PREVIEW_VERIFIER_CLIENT_ID` and `PREVIEW_VERIFIER_CLIENT_SECRET`, supplied by the person (in `.env`, the environment or their secret manager). The app maps the token to its seeded preview user only in the Preview environment. Never print, log or paste the values.

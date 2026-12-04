@@ -1,11 +1,12 @@
 ---
 name: ui-guidelines
 description: The rules every screen in a kit app follows - where colour comes from, which badge to use, the standard forms for names, numbers and times, icons, voice and accessibility. Use when writing or reviewing any UI, choosing a colour, a badge or an icon, wording a button or an error, or checking a page for contrast and keyboard use. Not for the procedure of adding a page (use add-page), not for changing the tokens or brand (use design-system-theme), not for Kumo's overrides (use kumo-packaging).
+summary: Colour, badges, icons, names, voice
 ---
 
 # UI guidelines
 
-The rules, in the order you meet them. Each links the section of [`docs/design-system.md`](../../docs/design-system.md) that holds the detail and the reasons. The baseline rules that enforce them are BL-401 to BL-406.
+The rules, in the order you meet them. Each links the section of [`docs/design-system.md`](../../docs/design-system.md) that holds the detail and the reasons. The baseline rules that enforce them are BL-401 to BL-406. To see the rules applied, use the recipes in [`docs/ui-patterns.md`](../../docs/ui-patterns.md); the colour reference is on https://kit.secretcity.dev/colour and the components on https://kit.secretcity.dev/components.
 
 ## Colour
 

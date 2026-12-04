@@ -63,3 +63,6 @@ body {
 .base-ui-disable-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* The app's own styles come last, so they win over the kit's (kit-app.json "paths" owns the file). */
+@import "./app/app.css";

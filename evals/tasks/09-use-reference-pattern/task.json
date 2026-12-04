@@ -1,0 +1,6 @@
+{
+  "title": "Build a screen from a reference pattern",
+  "needs": [{ "label": "L2", "paths": ["docs/ui-patterns.md"] }],
+  "timeoutMinutes": 15,
+  "budgetUsd": 3
+}

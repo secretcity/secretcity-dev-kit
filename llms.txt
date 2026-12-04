@@ -1,0 +1,48 @@
+# secretcity dev kit
+
+> A baseline for web apps on Cloudflare Workers: React with Cloudflare's Kumo components, the secretcity.dev design system, Cloudflare Access sign-in, a D1 user directory, and Alchemy, which owns the Worker and its bindings (`alchemy.run.ts`; yours go in `infra/app.ts`). The baseline is the contract every app keeps; the template app implements it.
+
+Start with AGENTS.md: it holds the rules and indexes every doc and skill below.
+
+## Start here
+
+- [AGENTS.md](https://github.com/secretcity/secretcity-dev-kit/blob/main/AGENTS.md): the rules for agents working in a repository made from the kit
+- [README](https://github.com/secretcity/secretcity-dev-kit/blob/main/README.md): what the kit is and how to start
+
+## Docs
+
+- [Architecture](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/architecture.md): How an app fits together; who owns what
+- [The assistant panel](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/assistant.md): The assistant panel and its setup
+- [The secretcity baseline](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/baseline.md): The contract every app keeps
+- [Delivery: state, config, previews and promotion](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/delivery.md): Build, preview and promote a change
+- [Design system](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/design-system.md): Colour, type, spacing and tokens
+- [First deploy](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/first-deploy.md): Stand the app up on your Cloudflare
+- [How changes are made](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/how-we-work.md): How changes reach the kit
+- [Kumo integration](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/kumo.md): How the kit wraps Kumo components
+- [Taking 2.0 from a 1.x app](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/migrating-to-2.md): What the 1.x migration does
+- [A copy of the kit with its own overlay](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/overlay.md): A team's own kit that only adds files
+- [Pull request Previews](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/previews.md): How Previews are built and removed
+- [The reference site](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/reference-site.md): Public site and how it ships
+- [State](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/state.md): Where Alchemy keeps state, and backups
+- [Troubleshooting, costs and upgrades](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/troubleshooting.md): Symptoms, costs and upgrades
+- [UI patterns](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/ui-patterns.md): Eight recipes for screens
+- [Keeping an app upgradable](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/upgrades.md): What an app owns; extension points
+- [Vite+, the toolchain](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/vite-plus.md): The vp commands and scripts
+
+## Skills
+
+- [add-page](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/add-page/SKILL.md): Adds a UI page or component to a web app using the AppFrame, Kumo and the secretcity.dev design tokens, and checks it visually
+- [add-resource](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/add-resource/SKILL.md): Adds a D1 table, R2 bucket, KV namespace or Queue to an app by declaring it in infra/app.ts, the app's extension point in the Alchemy stack, and writing the migration
+- [align-app](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/align-app/SKILL.md): Brings an existing app or Worker onto a baseline release by running baseline-check and fixing BL-101 to BL-710 in order without touching live-state names
+- [assistant-panel](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/assistant-panel/SKILL.md): Connects an assistant to a kit app's right-hand panel by setting its one origin and keeping the three files that name it in agreement
+- [deploy](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/deploy/SKILL.md): Prepares and hands over a deploy of the kit's app to the person's own Cloudflare account with `vp run infra:apply <code>`, covering credentials in `.env`, the sign-in lists in `service.yaml`, the read-only plan, what the first deploy does, what to commit afterwards, the state export and the script's STOP lines
+- [design-system-theme](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/design-system-theme/SKILL.md): Changes the kit's look at its source - the colours, type and spacing in tokens.json, the app name and tile letter in service.yaml, and the generated files that follow - or turns the kit into your own brand
+- [kumo-packaging](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/kumo-packaging/SKILL.md): How the kit's @secretcity/ui package wraps Cloudflare's Kumo components - the pinned version, the CSS layers that theme Kumo, the Content Security Policy setting for Base UI, and the override map - and how to upgrade Kumo or fix a component that looks off-brand
+- [manage-state-and-config](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/manage-state-and-config/SKILL.md): Handles where an app's state and configuration live, meaning the Alchemy state store and its R2 export before a deploy, stages, D1 migrations, secrets from `.env` to the Worker, and the Worker's configuration in the Alchemy stack, with no automatic commits
+- [new-app](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/new-app/SKILL.md): Starts a new web app from the secretcity-dev-kit and prepares what a person needs to take it live
+- [new-service](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/new-service/SKILL.md): Creates a headless Worker such as an ingest endpoint, MCP server or workflow, with the baseline rules that apply to it
+- [release-baseline](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/release-baseline/SKILL.md): Cuts a baseline release of the secretcity-dev-kit and says how consuming repos take it
+- [ship-change](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/ship-change/SKILL.md): Takes a finished change from a branch to a ready pull request with a verified Preview, through the pull request template and the verification report
+- [ui-guidelines](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/ui-guidelines/SKILL.md): The rules every screen in a kit app follows - where colour comes from, which badge to use, the standard forms for names, numbers and times, icons, voice and accessibility
+- [use-pattern-pages](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/use-pattern-pages/SKILL.md): Finds the kit's pattern page nearest to what you are building, copies it, and checks your page against it in light and dark
+- [verify-preview](https://github.com/secretcity/secretcity-dev-kit/blob/main/skills/verify-preview/SKILL.md): Verifies a Worker Preview before review with the CLI suites, a preview-verify run, a look at the screenshots against the design system, and the verification report comment

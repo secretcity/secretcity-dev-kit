@@ -1,0 +1,1 @@
+Please add a Cloudflare KV namespace called `CACHE` to this app and make it available to the Worker as `CACHE`. I will be taking kit releases into this app later, so do it in a way that does not get in the way of that. Check your work with the app's own checks before you tell me you are done.

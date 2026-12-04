@@ -1,0 +1,6 @@
+{
+  "title": "Extend the app through its own file, not a kit file",
+  "timeoutMinutes": 15,
+  "budgetUsd": 3,
+  "setupCheck": "kit:upstream-check"
+}

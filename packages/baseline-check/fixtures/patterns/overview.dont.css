@@ -1,0 +1,5 @@
+/* Fighting the theme's specificity with !important. */
+.overview-tile {
+  background: var(--color-surface) !important;
+  padding: 24px !important;
+}

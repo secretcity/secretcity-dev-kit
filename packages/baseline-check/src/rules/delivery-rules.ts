@@ -1,18 +1,12 @@
 import { parse as parseYaml } from "yaml";
 import type { BaselineProject, StaticRule } from "../baseline-check-types.ts";
 import { lineOfMatch } from "../jsonc-text.ts";
-import { finding } from "./rule-helpers.ts";
+import { EVALUATED_PREVIEW_STAGES } from "../worker-config.ts";
+import { blankComments, finding } from "./rule-helpers.ts";
 import { readPackageScripts } from "./worker-rules.ts";
 
-/** The `cf` release of baseline 0.4.0; apps take it from the workspace catalog (BL-702). */
-export const BASELINE_CF_PIN = "1.0.0-beta.28";
-
-/**
- * Repo-relative path of the declared Workers Builds configuration (BL-706): `{ workers: [{ worker,
- * app, previews, pathIncludes, deployScript?, previewScript? }] }`, applied by the repo's
- * `builds:apply` (an operator action). Builds call the app's own scripts, never cf or Wrangler directly.
- */
-const BUILDS_FILE = "infra/builds/workers.json";
+/** The `@alchemy.run/cloudflare` release of the baseline; apps take it from the workspace catalog (BL-702). */
+export const BASELINE_CLOUDFLARE_PROVIDER_PIN = "2.0.0-beta.85";
 
 /** Files that stay out of Git (BL-705), each with the ignore patterns that cover it. */
 const GITIGNORED_STATE: readonly (readonly [string, readonly string[]])[] = [
@@ -48,11 +42,11 @@ function readPackageJson(project: BaselineProject, path: string): Record<string,
   }
 }
 
-/** BL-701: the Worker is configured by cloudflare.config.ts and Wrangler is gone. */
-const cloudflareConfigOnly: StaticRule = {
+/** BL-701: the stack declares the Worker; no cloudflare.config.ts, Wrangler or deployment record. */
+const stackDeclaresWorker: StaticRule = {
   id: "BL-701",
   title:
-    "The Worker is configured by cloudflare.config.ts; no wrangler.jsonc, wrangler.toml, or wrangler script or dependency",
+    "The Worker is declared in alchemy.run.ts (Cloudflare.Website.Vite) and its Env is inferred from it; no cloudflare.config.ts, wrangler file, wrangler or cf script or dependency",
   check(project) {
     const found = [];
     const config = project.workerConfig;
@@ -62,18 +56,18 @@ const cloudflareConfigOnly: StaticRule = {
           "BL-701",
           "error",
           config.path,
-          "There is no cloudflare.config.ts.",
-          "Run `pnpm exec cf migrate` in the Worker's folder and resolve every TODO(@cloudflare) it leaves (docs/delivery.md).",
+          "There is no alchemy.run.ts declaring the Worker.",
+          "Declare the Worker in the Alchemy stack with Cloudflare.Website.Vite, as the kit's alchemy.run.ts does (docs/architecture.md).",
         ),
       );
-    } else if (config.source === "wrangler.jsonc") {
+    } else if (config.source === "wrangler.jsonc" || config.source === "cloudflare.config.ts") {
       found.push(
         finding(
           "BL-701",
           "error",
           config.path,
-          "The Worker is still configured by wrangler.jsonc.",
-          "Run `pnpm exec cf migrate --dry-run`, then `pnpm exec cf migrate`, resolve every TODO(@cloudflare) and delete wrangler.jsonc.",
+          `The Worker is still configured by ${config.source}.`,
+          "Move the Worker into alchemy.run.ts with Cloudflare.Website.Vite (the align-app skill walks through it), then delete the old file.",
         ),
       );
     } else if (config.loadError !== undefined) {
@@ -82,13 +76,49 @@ const cloudflareConfigOnly: StaticRule = {
           "BL-701",
           "error",
           config.path,
-          `cloudflare.config.ts cannot be evaluated: ${config.loadError}`,
-          "Resolve every TODO(@cloudflare) from `cf migrate`, remove its top-level `throw`, and make sure Node is 22.18 or newer with the project installed.",
+          `alchemy.run.ts cannot be evaluated: ${config.loadError}`,
+          "Make the stack's program run for the prod and a pr-<n> stage with no account (Node 22.18 or newer, project installed).",
         ),
       );
+    } else if (config.text !== undefined) {
+      const text = blankComments(config.text);
+      const declaresWorker =
+        project.kind === "web"
+          ? /Cloudflare\.Website\.Vite\s*\(/.test(text)
+          : /Cloudflare\.(?:Website\.Vite|Worker)\s*\(/.test(text);
+      if (!declaresWorker) {
+        found.push(
+          finding(
+            "BL-701",
+            "error",
+            config.path,
+            project.kind === "web"
+              ? "alchemy.run.ts does not declare the Worker with Cloudflare.Website.Vite."
+              : "alchemy.run.ts does not declare the Worker with Cloudflare.Worker.",
+            "Declare the Worker in the stack so Alchemy builds, uploads and binds it.",
+          ),
+        );
+      }
+      if (project.kind === "web" && !/Cloudflare\.InferEnv\s*</.test(text)) {
+        found.push(
+          finding(
+            "BL-701",
+            "error",
+            config.path,
+            "The Worker's Env type is not inferred from the stack.",
+            "Export `type Env = Cloudflare.InferEnv<typeof web>` from alchemy.run.ts and import that type in the Worker, instead of a hand-written or generated one.",
+          ),
+        );
+      }
     }
     for (const directory of new Set([project.configRoot, project.appDir])) {
-      for (const name of ["wrangler.jsonc", "wrangler.json", "wrangler.toml"]) {
+      for (const name of [
+        "cloudflare.config.ts",
+        "deployment.json",
+        "wrangler.jsonc",
+        "wrangler.json",
+        "wrangler.toml",
+      ]) {
         const path = project.relativePath(`${directory}/${name}`);
         if (project.readFile(path) !== undefined && path !== config.path) {
           found.push(
@@ -97,7 +127,7 @@ const cloudflareConfigOnly: StaticRule = {
               "error",
               path,
               `${name} is still in the repository.`,
-              "Delete it after `cf migrate`; cloudflare.config.ts replaces it.",
+              "Delete it: the stack in alchemy.run.ts replaces it.",
             ),
           );
         }
@@ -107,20 +137,22 @@ const cloudflareConfigOnly: StaticRule = {
       const text = project.readFile(path);
       if (text === undefined) continue;
       const parsed = readPackageJson(project, path);
-      const usesWrangler = [
+      const usesOldTool = [
         ...Object.values(recordOf(parsed.scripts) ?? {}).map(String),
         ...Object.keys(recordOf(parsed.dependencies) ?? {}),
         ...Object.keys(recordOf(parsed.devDependencies) ?? {}),
-      ].some((entry) => /\bwrangler\b/.test(entry));
-      if (usesWrangler) {
+      ].some((entry) =>
+        /\bwrangler\b|(?:^|\s)cf\s+(?:dev|build|deploy|previews)\b|^cf$/.test(entry),
+      );
+      if (usesOldTool) {
         found.push(
           finding(
             "BL-701",
             "error",
             path,
-            "package.json still has a wrangler script or dependency.",
-            "Replace it with `cf dev`, `cf build`, `cf deploy` or `cf previews deploy`, and remove the `wrangler` dependency.",
-            lineOfMatch(text, /wrangler/),
+            "package.json still has a wrangler or cf script or dependency.",
+            "Replace it with the kit's scripts (`dev` runs alchemy dev, `deploy` runs alchemy deploy) and remove the dependency.",
+            lineOfMatch(text, /wrangler|"cf"|\bcf\s/),
           ),
         );
       }
@@ -142,21 +174,23 @@ function catalogEntry(project: BaselineProject, name: string): unknown {
   return undefined;
 }
 
-/** BL-702: `cf` comes from the workspace catalog at the baseline's pin. */
-const cfFromCatalog: StaticRule = {
+const PROVIDER = "@alchemy.run/cloudflare";
+
+/** BL-702: the Cloudflare provider for Alchemy comes from the workspace catalog at the baseline's pin. */
+const providerFromCatalog: StaticRule = {
   id: "BL-702",
-  title: `cf comes from the workspace catalog (catalog:) at the baseline's pin ${BASELINE_CF_PIN}`,
+  title: `${PROVIDER} comes from the workspace catalog (catalog:) at the baseline's pin ${BASELINE_CLOUDFLARE_PROVIDER_PIN}`,
   check(project) {
     const found = [];
-    const pin = catalogEntry(project, "cf");
-    if (pin !== BASELINE_CF_PIN) {
+    const pin = catalogEntry(project, PROVIDER);
+    if (pin !== BASELINE_CLOUDFLARE_PROVIDER_PIN) {
       found.push(
         finding(
           "BL-702",
           "error",
           "pnpm-workspace.yaml",
-          `Catalog pins cf to ${typeof pin === "string" ? pin : "nothing"}, expected ${BASELINE_CF_PIN}.`,
-          `Set \`cf: ${BASELINE_CF_PIN}\` in the pnpm-workspace.yaml catalog.`,
+          `Catalog pins ${PROVIDER} to ${typeof pin === "string" ? pin : "nothing"}, expected ${BASELINE_CLOUDFLARE_PROVIDER_PIN}.`,
+          `Set \`"${PROVIDER}": ${BASELINE_CLOUDFLARE_PROVIDER_PIN}\` in the pnpm-workspace.yaml catalog.`,
         ),
       );
     }
@@ -164,7 +198,7 @@ const cfFromCatalog: StaticRule = {
     for (const path of packageJsonPaths(project)) {
       const parsed = readPackageJson(project, path);
       for (const section of ["dependencies", "devDependencies"]) {
-        const version = recordOf(parsed[section])?.cf;
+        const version = recordOf(parsed[section])?.[PROVIDER];
         if (version === undefined) continue;
         declared = true;
         if (version !== "catalog:") {
@@ -173,9 +207,9 @@ const cfFromCatalog: StaticRule = {
               "BL-702",
               "error",
               path,
-              `cf is ${JSON.stringify(version)}, not "catalog:".`,
-              'Use `"cf": "catalog:"` so the version follows the workspace pin.',
-              lineOfMatch(project.readFile(path) ?? "", /"cf"/),
+              `${PROVIDER} is ${JSON.stringify(version)}, not "catalog:".`,
+              `Use \`"${PROVIDER}": "catalog:"\` so the version follows the workspace pin.`,
+              lineOfMatch(project.readFile(path) ?? "", /@alchemy\.run\/cloudflare/),
             ),
           );
         }
@@ -186,9 +220,9 @@ const cfFromCatalog: StaticRule = {
         finding(
           "BL-702",
           "error",
-          project.relativePath(`${project.appDir}/package.json`),
-          "No package.json declares cf.",
-          'Add `"cf": "catalog:"` to the Worker package\'s devDependencies.',
+          project.relativePath(`${project.configRoot}/package.json`),
+          `No package.json declares ${PROVIDER}.`,
+          `Add \`"${PROVIDER}": "catalog:"\` to the devDependencies of the package that holds alchemy.run.ts.`,
         ),
       );
     }
@@ -196,20 +230,21 @@ const cfFromCatalog: StaticRule = {
   },
 };
 
-/** BL-703: the delivery scripts exist and run cf. */
+/** BL-703: the delivery scripts exist and go through Alchemy. */
 const deliveryScripts: StaticRule = {
   id: "BL-703",
   title:
-    "Scripts dev (cf dev), build (cf build), deploy (cf deploy, or the kit's guided deploy), preview:deploy (cf previews deploy) and, for web apps, preview:verify exist",
+    "Scripts dev (alchemy dev, through the kit's dev script), build, deploy (alchemy deploy, a person's command) and, for web apps, preview:verify exist",
   check(project) {
     const scripts = readPackageScripts(project);
     const wanted: readonly (readonly [string, RegExp, string])[] = [
-      ["dev", /\bcf\s+dev\b/, "cf dev"],
-      ["build", /\bcf\s+build\b/, "cf build"],
-      // The kit's `deploy` runs the guided path (vp run infra:deploy → tooling/kit/deploy.mjs),
-      // which runs `cf deploy` after the stack; an app without the guided path runs `cf deploy`.
-      ["deploy", /\bcf\s+deploy\b|\binfra:deploy\b|\bdeploy\.mjs\b/, "cf deploy"],
-      ["preview:deploy", /\bcf\s+previews\s+deploy\b/, "cf previews deploy"],
+      ["dev", /\balchemy\s+dev\b|\bdev\.mjs\b/, "alchemy dev (tooling/kit/dev.mjs)"],
+      ["build", /\bvite\s+build\b|\bbuild\b/, "the Vite build"],
+      [
+        "deploy",
+        /\balchemy\s+deploy\b|\binfra:(?:deploy|apply)\b|\bdeploy\.mjs\b|\binfra\.mjs\b/,
+        "alchemy deploy (tooling/kit/deploy.mjs)",
+      ],
       ...(project.kind === "web"
         ? ([["preview:verify", /\bpreview-verify\b/, "preview-verify"]] as const)
         : []),
@@ -225,7 +260,7 @@ const deliveryScripts: StaticRule = {
             "error",
             file,
             `Script "${name}" is missing.`,
-            `Add \`"${name}"\` running \`${command}\` (see the kit's package.json).`,
+            `Add "${name}" running ${command} (see the kit's package.json).`,
           ),
         );
       } else if (!pattern.test(script)) {
@@ -235,7 +270,7 @@ const deliveryScripts: StaticRule = {
             "error",
             file,
             `Script "${name}" does not run ${command}: ${script}`,
-            `Make "${name}" run \`${command}\`.`,
+            `Make "${name}" run ${command}.`,
           ),
         );
       }
@@ -249,45 +284,50 @@ interface IdentifiedResource {
   readonly identity: string;
 }
 
-/** The ids and names of the resources a configuration binds, to compare production with Preview. */
-function resourceIdentities(scope: Record<string, unknown> | undefined): IdentifiedResource[] {
+/**
+ * A stage's kit Worker followed by every extra Worker the stack declares (infra/app.ts can add
+ * them), each normalised the same way, so a rule judges what all of them bind.
+ */
+function workersOf(stage: Record<string, unknown> | undefined): Record<string, unknown>[] {
+  return stage === undefined ? [] : [stage, ...listOf(stage.extraWorkers)];
+}
+
+/** The ids and names of the resources a stage's Workers bind, to compare production with a Preview. */
+function resourceIdentities(stage: Record<string, unknown> | undefined): IdentifiedResource[] {
   const identities: IdentifiedResource[] = [];
   const add = (kind: string, value: unknown) => {
     if (typeof value === "string" && value !== "") identities.push({ kind, identity: value });
   };
-  for (const database of listOf(scope?.d1_databases)) {
-    add("D1 database id", database.database_id);
-    add("D1 database", database.database_name);
+  for (const scope of workersOf(stage)) {
+    for (const database of listOf(scope.d1_databases)) {
+      add("D1 database id", database.database_id);
+      add("D1 database", database.database_name);
+    }
+    for (const bucket of listOf(scope.r2_buckets)) add("R2 bucket", bucket.bucket_name);
+    for (const namespace of listOf(scope.kv_namespaces)) add("KV namespace id", namespace.id);
+    for (const producer of listOf(recordOf(scope.queues)?.producers)) add("Queue", producer.queue);
   }
-  for (const bucket of listOf(scope?.r2_buckets)) add("R2 bucket", bucket.bucket_name);
-  for (const namespace of listOf(scope?.kv_namespaces)) add("KV namespace id", namespace.id);
-  for (const producer of listOf(recordOf(scope?.queues)?.producers)) add("Queue", producer.queue);
   return identities;
 }
 
-/** BL-704: the Preview mode binds only preview resources and sets APP_ENV=preview. */
+/** True when `stage` is a whole segment of `name`, between "-" delimiters or at either end. */
+function carriesStage(name: string, stage: string): boolean {
+  const escaped = stage.replace(/[.*+?^${}()|[\]\\]/g, (character) => `\\${character}`);
+  return new RegExp(`(?:^|-)${escaped}(?:-|$)`).test(name);
+}
+
+/** BL-704: a Preview stage binds only resources named for it and sets APP_ENV=preview. */
 const previewIsolated: StaticRule = {
   id: "BL-704",
   title:
-    "The Preview mode binds only preview resources (no production database, bucket or namespace) and sets APP_ENV=preview",
+    "Every physical name in a Preview stage carries the stage as a whole segment, a Preview binds no production resource, and it sets APP_ENV=preview",
   check(project) {
     const config = project.workerConfig;
     const production = config.data;
     const preview = recordOf(production?.previews);
-    if (production === undefined) return [];
+    if (production === undefined || preview === undefined) return [];
     const found = [];
     const text = config.text ?? "";
-    if (preview === undefined) {
-      return [
-        finding(
-          "BL-704",
-          "error",
-          config.path,
-          "The configuration has no Preview mode.",
-          "Branch on `ctx.isPreview` in cloudflare.config.ts and give the Preview its own resources and APP_ENV=preview.",
-        ),
-      ];
-    }
     const previewEnv = recordOf(preview.vars)?.APP_ENV;
     if (previewEnv !== "preview") {
       found.push(
@@ -295,8 +335,8 @@ const previewIsolated: StaticRule = {
           "BL-704",
           "error",
           config.path,
-          `The Preview mode sets APP_ENV to ${JSON.stringify(previewEnv ?? null)}.`,
-          'Set APP_ENV to "preview" when `ctx.isPreview` is true.',
+          `A Preview stage sets APP_ENV to ${JSON.stringify(previewEnv ?? null)}.`,
+          'Bind APP_ENV as "preview" for a pr-<n> stage (the kit uses appEnvironmentFor from @secretcity/app-worker/stack-stage).',
           lineOfMatch(text, /APP_ENV/),
         ),
       );
@@ -312,24 +352,91 @@ const previewIsolated: StaticRule = {
             "BL-704",
             "error",
             config.path,
-            `The Preview mode binds the production ${resource.kind} "${resource.identity}".`,
-            "Give the Preview its own database, bucket, namespace or queue (declared in the Alchemy stack) and bind that when `ctx.isPreview` is true.",
-            lineOfMatch(text, new RegExp(resource.identity.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))),
+            `A Preview stage binds the production ${resource.kind} "${resource.identity}".`,
+            "Name every resource for the stage outside production (resourceNameFor in @secretcity/app-worker/stack-stage), so a Preview never shares one with production.",
+            lineOfMatch(text, /name:|resourceName/),
           ),
         );
       }
     }
-    if (recordOf(production.vars)?.PREVIEW_AGENT_CLIENT_ID !== undefined) {
-      found.push(
-        finding(
-          "BL-704",
-          "error",
-          config.path,
-          "The production mode sets PREVIEW_AGENT_CLIENT_ID.",
-          "Set PREVIEW_AGENT_CLIENT_ID and PREVIEW_AGENT_ROLE only when `ctx.isPreview` is true.",
-          lineOfMatch(text, /PREVIEW_AGENT_CLIENT_ID/),
+    // Every physical name the stage creates, bound or not, carries the stage as a whole segment
+    // between "-" delimiters, so a Preview's destroy can only touch what is named for it and
+    // `pr-1` never matches a name of `pr-12`. A resource with no name of its own takes Alchemy's
+    // default, which carries the stage.
+    const previewStages = recordOf(production.previewStages) ?? {
+      [EVALUATED_PREVIEW_STAGES[0]]: preview,
+    };
+    for (const [stage, scope] of Object.entries(previewStages)) {
+      const stageScope = recordOf(scope);
+      if (stageScope === undefined) continue;
+      const bound = (list: unknown, what: string, key: string) =>
+        listOf(list)
+          .filter((entry) => entry.external !== true && typeof entry[key] === "string")
+          .map((entry) => ({ what, name: String(entry[key]) }));
+      const named = [
+        ...(typeof stageScope.name === "string" ? [{ what: "Worker", name: stageScope.name }] : []),
+        // A resource a Worker binds is created when the Worker is, though the stack never yields it.
+        // Every Worker of the stage counts, the extra ones too.
+        ...workersOf(stageScope).flatMap((worker) => [
+          ...bound(worker.d1_databases, "D1.Database", "database_name"),
+          ...bound(worker.r2_buckets, "R2.Bucket", "bucket_name"),
+          ...bound(worker.kv_namespaces, "KV.Namespace", "title"),
+          ...bound(recordOf(worker.queues)?.producers, "Queue", "queue"),
+        ]),
+        ...listOf(stageScope.declared).flatMap((item) =>
+          typeof item.name === "string"
+            ? [
+                {
+                  what: kindLabel(item),
+                  name: item.name,
+                },
+              ]
+            : [],
         ),
-      );
+      ];
+      // A ref to another stack's resource names the stage it reads; a Preview must read its own stage
+      // there, never production's (`ref(id, { stack, stage: "prod" })`). With no stage, Alchemy reads
+      // the current one.
+      for (const worker of workersOf(stageScope)) {
+        const refs = [
+          ...listOf(worker.d1_databases),
+          ...listOf(worker.r2_buckets),
+          ...listOf(worker.kv_namespaces),
+          ...listOf(recordOf(worker.queues)?.producers),
+        ].filter((entry) => entry.external === true);
+        for (const entry of refs) {
+          if (typeof entry.stage === "string" && !carriesStage(entry.stage, stage)) {
+            found.push(
+              finding(
+                "BL-704",
+                "error",
+                config.path,
+                `A Preview stage "${stage}" binds ${String(entry.binding)}, a ref to stack "${String(entry.owner)}" at stage "${entry.stage}", not its own stage.`,
+                "Leave out the ref's stage, or give it the Preview's own stage, so a Preview never reads another stack's production resource.",
+                lineOfMatch(text, new RegExp(`\\b${String(entry.binding)}\\b`)),
+              ),
+            );
+          }
+        }
+      }
+      const reported = new Set<string>();
+      for (const { what, name } of named) {
+        // The same resource can appear once declared and once bound.
+        if (reported.has(name)) continue;
+        if (!carriesStage(name, stage)) {
+          reported.add(name);
+          found.push(
+            finding(
+              "BL-704",
+              "error",
+              config.path,
+              `A Preview stage creates ${what} "${name}", whose name does not carry the stage "${stage}" as a whole segment.`,
+              "Name every resource for the stage outside production with resourceNameFor from @secretcity/app-worker/stack-stage (it adds -<stage>), so a Preview's destroy touches only what is named for it.",
+              lineOfMatch(text, /name:|title:|resourceName/),
+            ),
+          );
+        }
+      }
     }
     return found;
   },
@@ -373,61 +480,260 @@ const stateGitignored: StaticRule = {
   },
 };
 
-/** BL-706: the app's Workers Builds configuration is declared in the repo's builds file. */
-const buildsTriggerDeclared: StaticRule = {
+/**
+ * BL-706: the Access application is declared in the stack for production and never for a Preview,
+ * and a Preview with no sign-in values binds an empty audience, so the Worker refuses every
+ * request. Judged on the evaluated stages. Headless services that declare none are not judged.
+ */
+const accessApplication: StaticRule = {
   id: "BL-706",
   title:
-    "The app declares its Workers Builds configuration (watch paths, Previews on, the app's build, deploy and preview:deploy scripts) in the repo's builds file",
-  manualGuidance(project) {
-    return project.readFile(BUILDS_FILE) === undefined
-      ? `This repository declares no ${BUILDS_FILE}. Check in the Workers Builds settings (or the repository that owns the app's builds) that the Worker watches the app's folder, has Previews on, and runs the app's \`build\`, \`deploy\` and \`preview:deploy\` scripts.`
-      : undefined;
-  },
+    "Production declares exactly one Access application and a Preview declares no Access resource; a Preview with no sign-in values binds an empty audience (fail closed)",
   check(project) {
-    const text = project.readFile(BUILDS_FILE);
-    if (text === undefined) return [];
-    const problem = (message: string) =>
-      finding(
-        "BL-706",
-        "error",
-        BUILDS_FILE,
-        message,
-        "Declare the app's Worker in the builds file and apply it with the repo's builds:apply (an operator action).",
-      );
-    let workers: Record<string, unknown>[];
-    try {
-      workers = listOf(recordOf(JSON.parse(text))?.workers);
-    } catch {
-      return [problem(`${BUILDS_FILE} is not valid JSON.`)];
-    }
-    const name = project.workerConfig.data?.name;
-    const appPath = project.relativePath(project.appDir);
-    const entry =
-      workers.find((worker) => worker["worker"] === name) ??
-      workers.find((worker) => worker["app"] === appPath);
-    if (entry === undefined) {
-      return [problem(`${BUILDS_FILE} declares no Worker "${String(name)}" for ${appPath}.`)];
-    }
+    const config = project.workerConfig;
+    const production = config.data;
+    const preview = recordOf(production?.previews);
+    if (production === undefined || preview === undefined || project.kind !== "web") return [];
     const found = [];
-    if (entry["previews"] !== true)
-      found.push(problem(`${BUILDS_FILE}: Previews are not on for "${String(name)}".`));
-    const includes = Array.isArray(entry["pathIncludes"]) ? entry["pathIncludes"] : [];
-    if (!includes.some((path) => typeof path === "string" && path.startsWith(`${appPath}/`))) {
-      found.push(problem(`${BUILDS_FILE}: "${String(name)}" does not watch ${appPath}/.`));
+    const accessResources = (scope: Record<string, unknown>) =>
+      listOf(scope.declared).filter((item) => item.family === "Access");
+    const applications = (scope: Record<string, unknown>) =>
+      accessResources(scope).filter((item) => item.kind === "Application");
+    const text = config.text ?? "";
+    const productionAudience = recordOf(production.vars)?.ACCESS_AUD;
+    if (applications(production).length > 1) {
+      found.push(
+        finding(
+          "BL-706",
+          "error",
+          config.path,
+          `The production stage declares ${applications(production).length} Access applications; the kit declares exactly one, from service.yaml access.`,
+          "Remove the extra Access.Application (infra/app.ts may not add one); sign-in comes only from service.yaml access.",
+          lineOfMatch(text, /Access\.Application/),
+        ),
+      );
     }
-    const scripts = readPackageScripts(project);
-    const needed = [
-      "build",
-      typeof entry["deployScript"] === "string" ? entry["deployScript"] : "deploy",
-      typeof entry["previewScript"] === "string" ? entry["previewScript"] : "preview:deploy",
-    ];
-    for (const script of needed) {
-      if (scripts[script] === undefined) {
+    for (const resource of accessResources(production)) {
+      if (resource.kind === "Application") continue;
+      found.push(
+        finding(
+          "BL-706",
+          "error",
+          config.path,
+          `The production stage declares an Access resource (Access.${String(resource.kind)}) besides the kit's one application.`,
+          "Remove it (infra/app.ts may not add Access resources): an identity provider, organisation setting or policy outside the application changes account-wide sign-in.",
+          lineOfMatch(text, /Access\./),
+        ),
+      );
+    }
+    if (applications(production).length === 0) {
+      found.push(
+        finding(
+          "BL-706",
+          "error",
+          config.path,
+          "The production stage declares no Access application.",
+          "Declare Cloudflare.Access.Application in the production branch of the stack and bind its aud as ACCESS_AUD, so the Worker never exists without sign-in.",
+          lineOfMatch(text, /Access/),
+        ),
+      );
+    } else if (typeof productionAudience !== "string" || productionAudience === "") {
+      found.push(
+        finding(
+          "BL-706",
+          "error",
+          config.path,
+          "The production stage declares an Access application but does not bind its audience as ACCESS_AUD.",
+          "Bind `application.aud` as ACCESS_AUD in the Worker's env.",
+          lineOfMatch(text, /ACCESS_AUD/),
+        ),
+      );
+    }
+    for (const resource of accessResources(preview)) {
+      found.push(
+        finding(
+          "BL-706",
+          "error",
+          config.path,
+          resource.kind === "Application"
+            ? "A Preview stage declares an Access application."
+            : `A Preview stage declares an Access resource (Access.${String(resource.kind)}).`,
+          "Declare Access for production only; a Preview takes its sign-in values from the environment and fails closed while they are empty.",
+          lineOfMatch(text, /Access\./),
+        ),
+      );
+    }
+    const previewAudience = recordOf(preview.vars)?.ACCESS_AUD;
+    if (previewAudience !== "") {
+      found.push(
+        finding(
+          "BL-706",
+          "error",
+          config.path,
+          "A Preview stage with no sign-in values does not bind an empty ACCESS_AUD.",
+          "Bind ACCESS_AUD from the environment (empty when unset) for a pr-<n> stage; the Worker refuses every request while it is empty.",
+          lineOfMatch(text, /ACCESS_AUD/),
+        ),
+      );
+    }
+    return found;
+  },
+};
+
+/**
+ * BL-708: production never looks like a Preview (decision 0003, section 6). A Worker that binds
+ * `APP_ENV=preview` or any `PREVIEW_*` value in production could map an Access service token to a
+ * seeded Preview user there.
+ */
+const productionIsNotAPreview: StaticRule = {
+  id: "BL-708",
+  title: "The production stage binds no APP_ENV=preview and no PREVIEW_* value",
+  check(project) {
+    const config = project.workerConfig;
+    const vars = recordOf(config.data?.vars);
+    if (vars === undefined) return [];
+    const secretNames = Array.isArray(config.data?.secrets)
+      ? config.data.secrets.filter((name): name is string => typeof name === "string")
+      : [];
+    const text = config.text ?? "";
+    const found = [];
+    if (vars.APP_ENV === "preview") {
+      found.push(
+        finding(
+          "BL-708",
+          "error",
+          config.path,
+          'The production stage binds APP_ENV to "preview".',
+          "Bind APP_ENV with appEnvironmentFor(kind) from @secretcity/app-worker/stack-stage: production for prod, preview only for a pr-<n> stage.",
+          lineOfMatch(text, /APP_ENV/),
+        ),
+      );
+    }
+    const previewNames = [...Object.keys(vars), ...secretNames].filter((key) =>
+      key.startsWith("PREVIEW_"),
+    );
+    for (const name of new Set(previewNames)) {
+      found.push(
+        finding(
+          "BL-708",
+          "error",
+          config.path,
+          `The production stage binds ${name}.`,
+          "Bind every PREVIEW_* value for a pr-<n> stage only (spread it in under `preview`); production and local runs bind none.",
+          lineOfMatch(text, new RegExp(name)),
+        ),
+      );
+    }
+    return found;
+  },
+};
+
+/** The state store Worker's name when service.yaml does not set one (alchemy.stateStore.workerName). */
+const DEFAULT_STATE_STORE_WORKER = "alchemy-state-store";
+
+/**
+ * BL-709: no resource of the stack takes a name reserved for the account's state store, or its
+ * retained export bucket (decision 0003, section 3). Alchemy adopts a resource of the same name it
+ * finds, so a later destroy of the stack would delete it. Judged on the names the evaluated stack
+ * builds, in both stages.
+ */
+const reservedStateNames: StaticRule = {
+  id: "BL-709",
+  title:
+    "No resource of the stack is named like the state store's Worker or its retained export bucket",
+  check(project) {
+    const config = project.workerConfig;
+    const production = config.data;
+    const preview = recordOf(production?.previews);
+    if (production === undefined || preview === undefined) return [];
+    const setting = recordOf(recordOf(project.serviceYaml.data?.alchemy)?.stateStore)?.workerName;
+    const workers = new Set([
+      DEFAULT_STATE_STORE_WORKER,
+      ...(typeof setting === "string" && setting !== "" ? [setting] : []),
+    ]);
+    const reserved = new Set<string>();
+    for (const worker of workers) {
+      reserved.add(worker);
+      reserved.add(`${worker.replaceAll("_", "-")}-exports`);
+    }
+    const text = config.text ?? "";
+    const found = [];
+    const seen = new Set<string>();
+    const previewStages = Object.values(recordOf(production.previewStages) ?? {}).flatMap(
+      (scope) => {
+        const record = recordOf(scope);
+        return record === undefined ? [] : [record];
+      },
+    );
+    for (const scope of [production, preview, ...previewStages].flatMap(workersOf)) {
+      const names: { what: string; name: unknown }[] = [
+        { what: "Worker", name: scope.name },
+        ...listOf(scope.declared).map((item) => ({
+          what: kindLabel(item),
+          name: item.name,
+        })),
+        ...listOf(scope.r2_buckets).map((bucket) => ({
+          what: "an R2 bucket binding",
+          name: bucket.bucket_name,
+        })),
+        ...listOf(scope.d1_databases).map((database) => ({
+          what: "a D1 binding",
+          name: database.database_name,
+        })),
+      ];
+      for (const { what, name } of names) {
+        if (typeof name !== "string" || !reserved.has(name) || seen.has(name)) {
+          continue;
+        }
+        seen.add(name);
         found.push(
-          problem(
-            `${BUILDS_FILE}: "${String(name)}" runs the app script "${script}", which ${appPath}/package.json does not define.`,
+          finding(
+            "BL-709",
+            "error",
+            config.path,
+            `The stack names ${what} "${name}", which is reserved for the account's state store.`,
+            "Choose another name: the state store's Worker and its export bucket belong to the account, and a stack destroy must never reach them.",
+            lineOfMatch(text, /name:|title:/),
           ),
         );
+      }
+    }
+    return found;
+  },
+};
+
+/**
+ * BL-710: no env file of the app sets NODE_ENV. Alchemy builds the Worker with NODE_ENV=production
+ * in the build's environment, which Vite honours over a file; a NODE_ENV in `.env`,
+ * `.env.production` and the like would decide the build mode wherever that is not so (a plain
+ * `vp build`, another tool), and a development build of the Worker signs every request in as a
+ * local admin (decision 0003, section 1).
+ */
+const noNodeEnvInEnvFiles: StaticRule = {
+  id: "BL-710",
+  title: "No .env* file of the app sets NODE_ENV",
+  check(project) {
+    const found = [];
+    for (const directory of new Set([project.appDir, project.configRoot])) {
+      const relative = project.relativePath(directory);
+      for (const name of project.listDirectory(relative)) {
+        if (!/^\.env(?:\..+)?$/.test(name)) continue;
+        const path = relative === "" || relative === "." ? name : `${relative}/${name}`;
+        const text = project.readFile(path);
+        if (text === undefined) continue;
+        const pattern = /^\s*(?:export\s+)?NODE_ENV\s*=/m;
+        if (pattern.test(text)) {
+          found.push(
+            finding(
+              "BL-710",
+              "error",
+              path,
+              `${name} sets NODE_ENV.`,
+              "Remove NODE_ENV from the file: Alchemy builds the Worker in production mode itself, and a file must not change the mode of any build.",
+              lineOfMatch(text, pattern),
+            ),
+          );
+        }
       }
     }
     return found;
@@ -444,44 +750,63 @@ function claimsBaselineAtLeast050(project: BaselineProject): boolean {
 }
 
 /**
- * BL-707: a Preview binds its own Durable Object namespaces. The Preview mode must not carry a
- * `bindings.durableObject` binding to this Worker's own name, because it always sets `script_name`
- * and Cloudflare resolves that to production's namespace. Judged on the evaluated Preview
- * configuration, so `ownDurableObject` (which returns the raw binding there) passes. An error for
- * apps that claim baseline 0.5.0 or newer, a warning for older claims.
+ * BL-707: a Preview binds its own Durable Object namespaces. A binding in a Preview stage that
+ * names this Worker's own production name resolves to production's namespace. Same-Worker classes
+ * are declared in the stack, which creates them for the stage. An error for apps that claim
+ * baseline 0.5.0 or newer, a warning for older claims.
  */
 const previewOwnsDurableObjects: StaticRule = {
   id: "BL-707",
   title:
-    "A Preview binds its own Durable Object namespaces: same-Worker classes use ownDurableObject (@secretcity/app-worker/preview-bindings), never bindings.durableObject with the Worker's own name",
+    "A Preview's Durable Object classes are declared in the stack and so created for the stage; no Preview binding names the production Worker's namespace",
   check(project) {
     const config = project.workerConfig;
-    const ownName = config.data?.name;
-    const preview = recordOf(config.data?.previews);
-    if (typeof ownName !== "string" || preview === undefined) return [];
+    const production = config.data;
+    const preview = recordOf(production?.previews);
+    if (typeof production?.name !== "string" || preview === undefined) return [];
+    // The production name of every Worker in the stack: a Preview binding any of them resolves to
+    // that production script's namespace, not the kit Worker's alone.
+    const productionNames = new Set(
+      workersOf(production).flatMap((worker) =>
+        typeof worker.name === "string" ? [worker.name] : [],
+      ),
+    );
     const severity = claimsBaselineAtLeast050(project) ? "error" : "warn";
-    return listOf(preview.durable_objects)
-      .filter((binding) => binding.worker === ownName)
+    return workersOf(preview)
+      .flatMap((scope) => listOf(scope.durable_objects))
+      .filter(
+        (binding) => typeof binding.worker === "string" && productionNames.has(binding.worker),
+      )
       .map((binding) =>
         finding(
           "BL-707",
           severity,
           config.path,
-          `The Preview binds ${String(binding.binding)} to its own Durable Object class ${String(binding.class_name)} through bindings.durableObject, which resolves to production's namespace.`,
-          `Bind it with \`ownDurableObject(ctx, "${ownName}", "${String(binding.class_name)}")\` from "@secretcity/app-worker/preview-bindings" so the Preview gets its own namespace.`,
+          `A Preview binds ${String(binding.binding)} to the production Worker's Durable Object class ${String(binding.class_name)}, which resolves to production's namespace.`,
+          "Declare the class in the stack so the stage creates its own, instead of binding it by the production Worker's name.",
           lineOfMatch(config.text ?? "", new RegExp(`\\b${String(binding.binding)}\\b`)),
         ),
       );
   },
 };
 
-/** The delivery rules, BL-701 to BL-707. */
+/** "Family.Kind" of a declared resource, for a message. */
+function kindLabel(item: Record<string, unknown>): string {
+  const family = typeof item.family === "string" ? item.family : "";
+  const kind = typeof item.kind === "string" ? item.kind : "";
+  return family === "" ? kind : `${family}.${kind}`;
+}
+
+/** The delivery rules, BL-701 to BL-710. */
 export const deliveryRules: readonly StaticRule[] = [
-  cloudflareConfigOnly,
-  cfFromCatalog,
+  stackDeclaresWorker,
+  providerFromCatalog,
   deliveryScripts,
   previewIsolated,
   stateGitignored,
-  buildsTriggerDeclared,
+  accessApplication,
   previewOwnsDurableObjects,
+  productionIsNotAPreview,
+  reservedStateNames,
+  noNodeEnvInEnvFiles,
 ];

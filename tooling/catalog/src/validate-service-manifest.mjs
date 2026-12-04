@@ -109,8 +109,8 @@ function validateRepositoryAndConfig(manifest, projectRoot, errors) {
     ) {
       errors.push("service.cloudflare.domain must be a hostname, or empty.");
     }
-    if (manifest.cloudflare.deploymentOwner !== "workers-builds") {
-      errors.push("service.cloudflare.deploymentOwner must be workers-builds for this template.");
+    if (manifest.cloudflare.deploymentOwner !== "alchemy") {
+      errors.push("service.cloudflare.deploymentOwner must be alchemy for this template.");
     }
   }
 }
@@ -137,6 +137,7 @@ export function validateServiceManifestV3(manifest, projectRoot = process.cwd())
     "frame",
     "access",
     "forge",
+    "addons",
   ];
   const present = required.concat(optional.filter((key) => Object.hasOwn(manifest, key)));
   if (!validateExactKeys(manifest, present, "service", errors)) return errors;
@@ -169,9 +170,10 @@ export function validateServiceManifestV3(manifest, projectRoot = process.cwd())
   }
   if (Object.hasOwn(manifest, "brand")) validateBrand(manifest, errors, projectRoot);
   if (Object.hasOwn(manifest, "template")) validateTemplate(manifest, errors);
-  if (Object.hasOwn(manifest, "alchemy")) validateAlchemy(manifest.alchemy, errors);
+  if (Object.hasOwn(manifest, "alchemy")) validateAlchemy(manifest.alchemy, errors, manifest.id);
   if (Object.hasOwn(manifest, "frame")) validateFrame(manifest.frame, errors);
   if (Object.hasOwn(manifest, "access")) validateAccess(manifest.access, errors);
+  if (Object.hasOwn(manifest, "addons")) validateAddons(manifest.addons, errors);
   if (Object.hasOwn(manifest, "migrations")) validateMigrations(manifest.migrations, errors);
   if (
     Object.hasOwn(manifest, "doppler") &&
@@ -290,7 +292,7 @@ const accessDomainPattern =
 
 /**
  * Validates `access`: the Zero Trust team domain (empty while sign-in is not set up) and the role
- * lists that `cloudflare.config.ts` and `alchemy.run.ts` both read (BL-205, BL-502).
+ * lists that the Alchemy stack (`alchemy.run.ts`) reads (BL-205, BL-502).
  */
 function validateAccess(access, errors) {
   const keys = ["teamDomain", "adminEmails", "memberEmails", "adminGroups", "memberGroups"];
@@ -363,6 +365,77 @@ function validateAccess(access, errors) {
   ) {
     errors.push("service.access lists a group as both admin and member.");
   }
+}
+
+/** The add-on names the kit reserves in `service.yaml` `addons` (docs/upgrades.md). Nothing acts on them yet. */
+export const RESERVED_ADDONS = ["intentUi", "underTheHood"];
+const routePathPattern = /^\/(?!\/)[^\s?#]*$/;
+
+/**
+ * Validates `addons`: option names reserved so later add-ons arrive without a breaking change. The map and
+ * every key in it are optional. `intentUi.pages` lists route paths that start with `/`;
+ * `underTheHood.enabled` is true or false and counts as false when left out. No other add-on name is accepted.
+ */
+function validateAddons(addons, errors) {
+  if (addons === null || typeof addons !== "object" || Array.isArray(addons)) {
+    errors.push("service.addons must be an object.");
+    return;
+  }
+  for (const key of Object.keys(addons)) {
+    if (!RESERVED_ADDONS.includes(key)) {
+      errors.push(
+        `service.addons.${key} is not a reserved add-on name. The reserved names are ${RESERVED_ADDONS.join(" and ")}; no other add-on can be set until the kit reserves its name.`,
+      );
+    }
+  }
+  if (Object.hasOwn(addons, "intentUi")) {
+    const intentUi = addons.intentUi;
+    if (intentUi === null || typeof intentUi !== "object" || Array.isArray(intentUi)) {
+      errors.push("service.addons.intentUi must be an object.");
+    } else {
+      for (const key of Object.keys(intentUi)) {
+        if (key !== "pages")
+          errors.push(`service.addons.intentUi.${key} is not a recognized field.`);
+      }
+      if (Object.hasOwn(intentUi, "pages")) {
+        if (!Array.isArray(intentUi.pages)) {
+          errors.push("service.addons.intentUi.pages must be a list of route paths.");
+        } else {
+          intentUi.pages.forEach((page, index) => {
+            if (typeof page !== "string" || !routePathPattern.test(page)) {
+              errors.push(
+                `service.addons.intentUi.pages[${index}] must be a route path that starts with / (no query, fragment or spaces).`,
+              );
+            }
+          });
+        }
+      }
+    }
+  }
+  if (Object.hasOwn(addons, "underTheHood")) {
+    const underTheHood = addons.underTheHood;
+    if (underTheHood === null || typeof underTheHood !== "object" || Array.isArray(underTheHood)) {
+      errors.push("service.addons.underTheHood must be an object.");
+    } else {
+      for (const key of Object.keys(underTheHood)) {
+        if (key !== "enabled") {
+          errors.push(`service.addons.underTheHood.${key} is not a recognized field.`);
+        }
+      }
+      if (Object.hasOwn(underTheHood, "enabled") && typeof underTheHood.enabled !== "boolean") {
+        errors.push("service.addons.underTheHood.enabled must be true or false.");
+      }
+    }
+  }
+}
+
+/** The add-ons with their defaults filled in: Intent UI on no pages, "under the hood" off. Reserved; unused. */
+export function resolveAddons(manifest) {
+  const addons = manifest?.addons ?? {};
+  return {
+    intentUi: { pages: [...(addons.intentUi?.pages ?? [])] },
+    underTheHood: { enabled: addons.underTheHood?.enabled ?? false },
+  };
 }
 
 /**
@@ -472,17 +545,22 @@ function validateStateStore(stateStore, errors) {
 }
 
 /** Validates `alchemy.external`: bindings whose resource another stack declares (BL-602). */
-function validateAlchemy(alchemy, errors) {
+function validateAlchemy(alchemy, errors, id) {
   if (alchemy === null || typeof alchemy !== "object" || Array.isArray(alchemy)) {
     errors.push("service.alchemy must be an object.");
     return;
   }
   for (const key of Object.keys(alchemy)) {
-    if (!["external", "stateStore"].includes(key)) {
+    if (!["external", "stateStore", "adoptWorker"].includes(key)) {
       errors.push(`service.alchemy.${key} is not a recognized field.`);
     }
   }
   if (Object.hasOwn(alchemy, "stateStore")) validateStateStore(alchemy.stateStore, errors);
+  // The one explicit choice that lets the first 2.0 plan of a 1.x app take over its Worker
+  // (docs/state.md): it must be the service id, because only the production Worker is named that.
+  if (Object.hasOwn(alchemy, "adoptWorker") && alchemy.adoptWorker !== id) {
+    errors.push("service.alchemy.adoptWorker must equal service.id, the production Worker's name.");
+  }
   if (!Object.hasOwn(alchemy, "external")) return;
   if (!Array.isArray(alchemy.external)) {
     errors.push("service.alchemy.external must be a list.");
@@ -617,8 +695,8 @@ function validateServiceManifestV2(manifest, projectRoot) {
         errors.push("service.cloudflare.configPath must stay inside the repository.");
       }
     }
-    if (manifest.cloudflare.deploymentOwner !== "workers-builds") {
-      errors.push("service.cloudflare.deploymentOwner must be workers-builds for this template.");
+    if (manifest.cloudflare.deploymentOwner !== "alchemy") {
+      errors.push("service.cloudflare.deploymentOwner must be alchemy for this template.");
     }
   }
 
@@ -804,7 +882,7 @@ async function main() {
         await readFile(configPath);
       } catch {
         issues.push(
-          `${relativePath}: Cloudflare config ${manifest.cloudflare.configPath} does not exist.`,
+          `${relativePath}: the Alchemy stack file ${manifest.cloudflare.configPath} does not exist.`,
         );
       }
     }

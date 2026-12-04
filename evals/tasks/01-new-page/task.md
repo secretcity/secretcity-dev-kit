@@ -1,0 +1,1 @@
+Please add a Reports page to this app at `/reports`. It needs a place in the left navigation, and until there is something to report it should say "No reports yet." Build it the way this app's own instructions say a page is built, and check your work with the app's own checks before you tell me you are done.

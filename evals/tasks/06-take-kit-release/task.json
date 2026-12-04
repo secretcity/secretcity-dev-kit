@@ -1,0 +1,6 @@
+{
+  "title": "Take a newer kit release",
+  "timeoutMinutes": 15,
+  "budgetUsd": 3,
+  "kitFilesMayChange": true
+}

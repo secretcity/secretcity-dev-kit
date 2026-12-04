@@ -10,6 +10,9 @@ export default defineConfig({
     },
   },
   test: {
+    // The integration test installs and builds a whole app; it sets its own 300 s. See docs/vite-plus.md, "Test timeouts".
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     // template/ is a copy of the kit's template app; its own tests run in the app, not here.
     include: ["src/**/*.test.ts"],
     exclude: ["template/**", "node_modules/**"],

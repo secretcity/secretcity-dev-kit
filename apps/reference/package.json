@@ -1,0 +1,41 @@
+{
+  "name": "reference",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "test": "vp test run && vp run typecheck",
+    "build": "vp build",
+    "preview": "vp preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "plan": "node ../../tooling/kit/reference-site.mjs plan",
+    "release-check": "node ../../tooling/kit/reference-site.mjs release-check"
+  },
+  "dependencies": {
+    "@cloudflare/kumo": "catalog:",
+    "@phosphor-icons/react": "catalog:",
+    "@secretcity/ui": "workspace:*",
+    "@tanstack/react-router": "catalog:",
+    "echarts": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
+    "@secretcity/preview-verify": "workspace:*",
+    "@tailwindcss/vite": "catalog:",
+    "@tanstack/router-plugin": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "alchemy": "catalog:",
+    "effect": "catalog:",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:",
+    "yaml": "catalog:"
+  }
+}

@@ -44,22 +44,29 @@ export interface ServiceManifestFields {
 }
 
 /** Where the Worker's configuration came from. */
-export type WorkerConfigSource = "cloudflare.config.ts" | "wrangler.jsonc" | "missing";
+export type WorkerConfigSource =
+  | "alchemy.run.ts"
+  | "cloudflare.config.ts"
+  | "wrangler.jsonc"
+  | "missing";
 
 /**
- * The Worker configuration as the rules read it. `data` is the resolved production configuration
- * in one normalised shape (snake_case keys, `main` relative to `configRoot`, bindings as lists:
- * `vars`, `d1_databases`, `r2_buckets`, `kv_namespaces`, `queues.producers`, `services`, `durable_objects`), whichever
- * file it came from; `previews` is the same shape for the Preview mode.
+ * The Worker as the rules read it, taken from the app's Alchemy stack (`alchemy.run.ts`) by running
+ * its program for production and for a Preview with recorders in place of Alchemy. `data` is the
+ * production Worker in one normalised shape (snake_case keys, `main` relative to `configRoot`,
+ * bindings as lists: `vars`, `d1_databases`, `r2_buckets`, `kv_namespaces`, `queues.producers`,
+ * `services`, `durable_objects`, and `declared`, every resource the stack constructed for the
+ * stage); `previews` is the same shape for a Preview stage. Bindings written by hand for a
+ * resource another stack owns carry `external: true`.
  */
 export interface WorkerConfigSnapshot {
-  /** Repo-relative path of the configuration file (or the path where it is expected). */
+  /** Repo-relative path of the stack file (or the path where it is expected). */
   readonly path: string;
   readonly source: WorkerConfigSource;
   /** The file text, for line numbers. */
   readonly text: string | undefined;
   readonly data: Readonly<Record<string, unknown>> | undefined;
-  /** Why `cloudflare.config.ts` could not be evaluated, when it exists but fails. */
+  /** Why `alchemy.run.ts` could not be evaluated, when it exists but fails. */
   readonly loadError?: string;
 }
 
@@ -86,6 +93,11 @@ export interface BaselineProject {
   readonly kind: "web" | "service";
   /** Reads a repo-relative file, or `undefined` when absent. */
   readFile(repoRelativePath: string): string | undefined;
+  /** What a repo-relative path is, without following a symbolic link; `size` is a file's byte length. */
+  inspectPath(repoRelativePath: string): {
+    readonly kind: "file" | "link" | "directory" | "missing";
+    readonly size: number;
+  };
   /** Lists repo-relative file paths directly inside a repo-relative directory. */
   listDirectory(repoRelativePath: string): readonly string[];
   /** Finds a workspace package directory (absolute) such as `@secretcity/app-worker`. */

@@ -1,6 +1,6 @@
 {
   "name": "@secretcity/baseline-check",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Checks an app against the secretcity baseline (docs/baseline.md): every statically checkable BL-* rule, with file:line and how to fix.",
   "license": "MIT",
@@ -9,13 +9,15 @@
   },
   "type": "module",
   "exports": {
-    ".": "./src/run-baseline-check.ts"
+    ".": "./src/run-baseline-check.ts",
+    "./upgradability": "./src/upgradability.ts"
   },
   "scripts": {
     "test": "vp test run",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "effect": "catalog:",
     "yaml": "catalog:"
   },
   "devDependencies": {

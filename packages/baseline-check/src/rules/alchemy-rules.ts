@@ -3,13 +3,7 @@ import type { BaselineProject, StaticRule } from "../baseline-check-types.ts";
 import { lineOfMatch } from "../jsonc-text.ts";
 import { finding } from "./rule-helpers.ts";
 import { readPackageScripts } from "./worker-rules.ts";
-import {
-  declaresAccessApps,
-  isExternallyOwned,
-  listBoundResources,
-  ownsNoResources,
-  readExternalBindings,
-} from "./bound-resources.ts";
+import { isExternallyOwned, listBoundResources, readExternalBindings } from "./bound-resources.ts";
 
 /** Alchemy and Effect pins of baseline 0.5.0; apps take them from the workspace catalog. */
 export const BASELINE_DEPENDENCY_PINS: Readonly<Record<string, string>> = {
@@ -35,18 +29,6 @@ const alchemyStack: StaticRule = {
     "alchemy.run.ts exists, its stack name is the service.yaml id and its stage is fixed (prod)",
   check(project) {
     const { path, text } = alchemyFile(project);
-    const ownsNothing = ownsNoResources(project);
-    if (text === undefined && ownsNothing) {
-      return [
-        finding(
-          "BL-601",
-          "info",
-          path,
-          "Skipped: every bound resource is external (service.yaml alchemy.external) and the app declares no Access applications, so it has no Alchemy stack.",
-          "Add alchemy.run.ts when the app starts owning a resource or an Access application.",
-        ),
-      ];
-    }
     if (text === undefined) {
       return [
         finding(
@@ -54,7 +36,7 @@ const alchemyStack: StaticRule = {
           "error",
           path,
           "alchemy.run.ts is missing.",
-          "Add the app's Alchemy stack beside its Worker configuration (see the kit's alchemy.run.ts).",
+          "Add the app's Alchemy stack, which declares its Worker (see the kit's alchemy.run.ts).",
         ),
       ];
     }
@@ -76,58 +58,44 @@ const alchemyStack: StaticRule = {
         ),
       );
     }
+    // The guarded commands fix the stage themselves: `infra:plan` and `infra:apply` take no stage,
+    // and production is the only stage they run (a Preview stage is `pr-<n>`, owned by CI). A script
+    // that passes `--stage` must pass `prod`, because a stage that is anything but `pr-<n>` is
+    // production for every rule here.
     const scripts = readPackageScripts(project);
-    const stages = ["infra:plan", "infra:deploy"].map(
-      (name) => /--stage\s+(\S+)/.exec(scripts[name] ?? "")?.[1],
-    );
     const scriptsFile = project.relativePath(`${project.configRoot}/package.json`);
-    const hasNoInfraScripts =
-      scripts["infra:plan"] === undefined && scripts["infra:deploy"] === undefined;
-    if (ownsNothing && hasNoInfraScripts) {
-      // An app that owns nothing needs no infra scripts (BL-504 notes it); there is no stage to check.
-    } else if (stages.some((stage) => stage === undefined)) {
-      found.push(
-        finding(
-          "BL-601",
-          "error",
-          scriptsFile,
-          "infra:plan and infra:deploy do not both fix a --stage.",
-          "Run Alchemy as `alchemy plan --stage prod` and `alchemy deploy --stage prod`.",
-        ),
-      );
-    } else if (stages[0] !== stages[1]) {
-      found.push(
-        finding(
-          "BL-601",
-          "error",
-          scriptsFile,
-          `infra:plan uses stage ${stages[0]} but infra:deploy uses ${stages[1]}.`,
-          "Use one fixed stage in both scripts.",
-        ),
-      );
-    } else if (stages[0] !== "prod") {
-      found.push(
-        finding(
-          "BL-601",
-          "warn",
-          scriptsFile,
-          `The fixed stage is "${stages[0]}", not "prod".`,
-          "Changing the stage of a deployed stack is a planned state migration; plan it, do not rename in place.",
-        ),
-      );
+    for (const name of ["infra:plan", "infra:apply"]) {
+      const script = scripts[name];
+      if (script === undefined) continue;
+      const stage = /--stage[=\s]+(\S+)/.exec(script)?.[1];
+      if (stage !== undefined && stage !== "prod") {
+        found.push(
+          finding(
+            "BL-601",
+            "error",
+            scriptsFile,
+            `${name} fixes the stage "${stage}", not "prod".`,
+            "Drop `--stage`: the guarded infra commands run the production stage only. Changing the stage of a deployed stack is a planned state migration; plan it, do not rename in place.",
+          ),
+        );
+      }
     }
     return found;
   },
 };
 
-/** BL-602: every bound D1, R2, KV and Queue is declared in the stack or listed as external. */
+/**
+ * BL-602: every bound D1, R2, KV and Queue is constructed by the stack (so Alchemy creates and
+ * destroys it with the app) or, when another stack owns it, a ref to it
+ * (`Cloudflare.D1.Database.ref(id, { stack })`) whose binding is listed in service.yaml
+ * `alchemy.external` with that stack as its owner. A hand-written `{ type: "d1" }` object is not a
+ * binding: Alchemy uploads it as JSON text.
+ */
 const resourcesDeclared: StaticRule = {
   id: "BL-602",
   title:
-    "Every D1, R2, KV, Queue and Access application the Worker binds is declared in the Alchemy stack or listed in alchemy.external",
+    "Every D1, R2, KV and Queue the Worker binds is constructed in the Alchemy stack (alchemy.run.ts or infra/app.ts) or a ref listed in alchemy.external",
   check(project) {
-    const { path, text } = alchemyFile(project);
-    const id = project.serviceYaml.data?.id;
     const found = [];
     const external = readExternalBindings(project);
     const serviceYamlPath = project.serviceYaml.path;
@@ -138,7 +106,7 @@ const resourcesDeclared: StaticRule = {
           "error",
           serviceYamlPath,
           `alchemy.external has ${external.malformed} malformed entr${external.malformed === 1 ? "y" : "ies"}.`,
-          "Write `alchemy.external` as a list of `{ binding, owner, reason? }` with non-empty strings.",
+          "Write `alchemy.external` as a list of `{ binding, owner, reason? }` with non-empty strings; owner is the stack name the ref names.",
         ),
       );
     }
@@ -151,61 +119,23 @@ const resourcesDeclared: StaticRule = {
             "BL-602",
             "warn",
             serviceYamlPath,
-            `alchemy.external lists binding "${entry.binding}" but the Worker configuration binds no D1, R2, KV or Queue resource with that name.`,
+            `alchemy.external lists binding "${entry.binding}" but the Worker binds no D1, R2, KV or Queue resource with that name.`,
             "Remove the entry or fix the binding name.",
           ),
         );
       }
     }
-    // A missing alchemy.run.ts is BL-601's finding; only the service.yaml checks above apply.
-    if (text === undefined) return found;
+    const stack = project.workerConfig;
     for (const resource of resources) {
-      const { kind, name } = resource;
-      if (name === undefined || isExternallyOwned(project, resource)) continue;
-      const suffix =
-        typeof id === "string" && name.startsWith(id) ? name.slice(id.length) : undefined;
-      const declared =
-        text.includes(name) || (suffix !== undefined && suffix !== "" && text.includes(suffix));
-      if (!declared) {
-        found.push(
-          finding(
-            "BL-602",
-            "error",
-            project.workerConfig.path,
-            `${kind} "${name}" is bound but not declared in alchemy.run.ts.`,
-            "Declare it in the app's Alchemy stack (adopt it with `adopt(true)` if it already exists), or, if another stack owns it, list its binding in service.yaml `alchemy.external` with the owner.",
-            lineOfMatch(
-              project.workerConfig.text ?? "",
-              new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
-            ),
-          ),
-        );
-      }
-    }
-    const ownKvNamespaces = resources.filter(
-      (resource) => resource.kind === "KV namespace" && !isExternallyOwned(project, resource),
-    );
-    if (ownKvNamespaces.length > 0 && !/KV\.|KVNamespace|Namespace\(/.test(text)) {
+      if (!resource.handWritten || isExternallyOwned(project, resource)) continue;
       found.push(
         finding(
           "BL-602",
           "error",
-          project.workerConfig.path,
-          "KV namespaces are bound but alchemy.run.ts declares none.",
-          "Declare each KV namespace in the Alchemy stack, or list its binding in service.yaml `alchemy.external`.",
-          lineOfMatch(project.workerConfig.text ?? "", /kv_namespaces|bindings\.kv/),
-        ),
-      );
-    }
-    if (declaresAccessApps(text) && !/adopt\(\s*true\s*\)/.test(text)) {
-      found.push(
-        finding(
-          "BL-602",
-          "error",
-          path,
-          "declareAccessApps is used without adopt(true).",
-          "Declare Access applications with `adopt(true)` so existing ones are adopted, not recreated.",
-          lineOfMatch(text, /declareAccessApps/),
+          stack.path,
+          `${resource.kind} ${resource.binding ?? "?"} is a ref to a resource that stack "${resource.owner ?? "(none)"}" owns, but service.yaml alchemy.external does not list that binding with that owner.`,
+          "Construct it in the Alchemy stack (infra/app.ts is the place for your own resources), or, if another stack owns it, list its binding in service.yaml `alchemy.external` with the stack the ref names as owner.",
+          lineOfMatch(stack.text ?? "", new RegExp(`\\b${resource.binding ?? "?"}\\b`)),
         ),
       );
     }
@@ -217,23 +147,34 @@ const resourcesDeclared: StaticRule = {
 const PLACEHOLDER_ID = /["'](0{8}-0{4}-(?:0{4}|4000)-(?:0{4}|8000)-0{11}\d)["']/g;
 
 /**
- * BL-603: ids in the Worker configuration are the ones the stack outputs. The kit keeps them in
- * `deployment.json` beside `cloudflare.config.ts`, which `vp run deploy` writes; older apps keep
- * them in the configuration itself. Both are checked for placeholders.
+ * BL-603: no resource id is written into the repository. The stack creates the resources and
+ * Alchemy keeps their ids in its state, so there is no `deployment.json`, no id in `alchemy.run.ts`
+ * or `infra/app.ts`, and no placeholder id left from an older copy.
  */
 const resourceIdsMatchStack: StaticRule = {
   id: "BL-603",
   title:
-    "Database and namespace ids in the Worker configuration are the ones the stack outputs (vp run deploy writes deployment.json)",
+    "No resource id is written into the repository: the stack creates the resources and Alchemy keeps their ids (no deployment.json)",
   check(project) {
     const found = [];
-    const configPath = project.workerConfig.path;
-    const recordPath = configPath.replace(/cloudflare\.config\.ts$/, "deployment.json");
-    const sources: [string, string][] = [[configPath, project.workerConfig.text ?? ""]];
-    if (recordPath !== configPath) {
-      const record = project.readFile(recordPath);
-      if (record !== undefined) sources.push([recordPath, record]);
+    const stackPath = project.workerConfig.path;
+    const folder = stackPath.replace(/alchemy\.run\.ts$/, "");
+    for (const record of [`${folder}deployment.json`, `${folder}apps/web/deployment.json`]) {
+      if (project.readFile(record) !== undefined) {
+        found.push(
+          finding(
+            "BL-603",
+            "error",
+            record,
+            "deployment.json is still in the repository.",
+            "Delete it: Alchemy creates the resources and keeps their ids in its state, and the Worker binds them from the stack.",
+          ),
+        );
+      }
     }
+    const sources: [string, string][] = [[stackPath, project.workerConfig.text ?? ""]];
+    const own = project.readFile(`${folder}infra/app.ts`);
+    if (own !== undefined) sources.push([`${folder}infra/app.ts`, own]);
     for (const [path, text] of sources) {
       for (const match of text.matchAll(PLACEHOLDER_ID)) {
         found.push(
@@ -242,7 +183,7 @@ const resourceIdsMatchStack: StaticRule = {
             "warn",
             path,
             `Placeholder resource id ${match[1]}.`,
-            "Run `vp run deploy`: it creates the resources and writes their ids to deployment.json.",
+            "Remove the id: construct the resource in the stack and bind it, so Alchemy creates it and supplies its id.",
             lineOfMatch(text, new RegExp(match[1] ?? "")),
           ),
         );
@@ -282,7 +223,7 @@ const dependencyPins: StaticRule = {
             "BL-604",
             "error",
             "pnpm-workspace.yaml",
-            `Catalog pins ${name} to ${String(catalog[name] ?? "nothing")}, expected ${pin}.`,
+            `Catalog pins ${name} to ${typeof catalog[name] === "string" ? catalog[name] : "nothing"}, expected ${pin}.`,
             `Set \`${name}: ${pin}\` in the pnpm-workspace.yaml catalog.`,
           ),
         );

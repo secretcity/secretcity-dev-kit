@@ -3,6 +3,7 @@ import {
   getGitHubRepositoryCoordinate,
   getRepositoryCoordinate,
   parseServiceManifest,
+  resolveAddons,
   serviceManifestWarnings,
   validateServiceManifest,
 } from "./validate-service-manifest.mjs";
@@ -14,7 +15,7 @@ const validManifest = {
   lifecycle: "active",
   template: { id: "secretcity-dev-kit", version: "0.2.0" },
   brand: { name: "Agent dev kit", tile: "a" },
-  cloudflare: { configPath: "cloudflare.config.ts", deploymentOwner: "workers-builds" },
+  cloudflare: { configPath: "alchemy.run.ts", deploymentOwner: "alchemy" },
 };
 
 test("service manifest validation accepts the strict v2 shape, with or without secrets", () => {
@@ -52,13 +53,13 @@ test("service manifest validation rejects unexpected keys and credential-shaped 
   expect(errors).toContain("service.secrets.project must be a name, never a credential value.");
 });
 
-test("service manifest validation rejects an absolute Cloudflare config path", () => {
+test("service manifest validation rejects an absolute Alchemy stack path", () => {
   const errors = validateServiceManifest(
     {
       ...validManifest,
       cloudflare: {
         ...validManifest.cloudflare,
-        configPath: "/etc/cloudflare.config.ts",
+        configPath: "/etc/alchemy.run.ts",
       },
     },
     process.cwd(),
@@ -93,7 +94,7 @@ const validV3 = {
   lifecycle: "active",
   baseline: { version: "0.5.0" },
   brand: { name: "Agent dev kit", tile: "a" },
-  cloudflare: { configPath: "cloudflare.config.ts", deploymentOwner: "workers-builds" },
+  cloudflare: { configPath: "alchemy.run.ts", deploymentOwner: "alchemy" },
 };
 
 test("schema 3 accepts the baseline identity record, with or without doppler and template", () => {
@@ -333,6 +334,18 @@ test("access.emailDomains is optional and takes a list of domains", () => {
   }
 });
 
+test("alchemy.adoptWorker must be the service id", () => {
+  const check = (adoptWorker) =>
+    validateServiceManifest({ ...validV3, alchemy: { adoptWorker } }, process.cwd());
+  expect(check(validV3.id)).toEqual([]);
+  expect(check("someone-else")).toEqual([
+    "service.alchemy.adoptWorker must equal service.id, the production Worker's name.",
+  ]);
+  expect(check(true)).toEqual([
+    "service.alchemy.adoptWorker must equal service.id, the production Worker's name.",
+  ]);
+});
+
 test("alchemy.stateStore takes a Worker name and a hostname, both optional", () => {
   const check = (stateStore) =>
     validateServiceManifest({ ...validV3, alchemy: { stateStore } }, process.cwd());
@@ -366,5 +379,57 @@ test("cloudflare.domain is optional and takes a hostname", () => {
   expect(check("")).toEqual([]);
   expect(check("https://app.example.com")).toEqual([
     "service.cloudflare.domain must be a hostname, or empty.",
+  ]);
+});
+
+test("the addons map is optional and accepts both reserved keys", () => {
+  const withAddons = (addons) => validateServiceManifest({ ...validV3, addons }, process.cwd());
+  expect(validateServiceManifest(validV3, process.cwd())).toEqual([]);
+  expect(withAddons({})).toEqual([]);
+  expect(withAddons({ intentUi: { pages: ["/", "/admin/design"] } })).toEqual([]);
+  expect(withAddons({ intentUi: {} })).toEqual([]);
+  expect(withAddons({ underTheHood: { enabled: false } })).toEqual([]);
+  expect(withAddons({ underTheHood: {} })).toEqual([]);
+  expect(withAddons({ intentUi: { pages: [] }, underTheHood: { enabled: true } })).toEqual([]);
+});
+
+test("underTheHood.enabled must be a boolean and counts as false when left out", () => {
+  const withAddons = (addons) => validateServiceManifest({ ...validV3, addons }, process.cwd());
+  for (const enabled of ["false", 0, 1, null, "yes"]) {
+    expect(withAddons({ underTheHood: { enabled } }), String(enabled)).toEqual([
+      "service.addons.underTheHood.enabled must be true or false.",
+    ]);
+  }
+  expect(resolveAddons(validV3).underTheHood).toEqual({ enabled: false });
+  expect(resolveAddons({ ...validV3, addons: { underTheHood: {} } }).underTheHood.enabled).toBe(
+    false,
+  );
+  expect(
+    resolveAddons({ ...validV3, addons: { underTheHood: { enabled: true } } }).underTheHood.enabled,
+  ).toBe(true);
+  expect(resolveAddons(validV3).intentUi.pages).toEqual([]);
+});
+
+test("intentUi.pages is a list of route paths that start with a slash", () => {
+  const withPages = (pages) =>
+    validateServiceManifest({ ...validV3, addons: { intentUi: { pages } } }, process.cwd());
+  expect(withPages("/")).toEqual(["service.addons.intentUi.pages must be a list of route paths."]);
+  for (const page of ["admin", "", "//evil.example", "/a b", "/a?x=1", "/a#top", 3, null]) {
+    expect(withPages(["/ok", page]), String(page)).toEqual([
+      "service.addons.intentUi.pages[1] must be a route path that starts with / (no query, fragment or spaces).",
+    ]);
+  }
+  expect(
+    validateServiceManifest({ ...validV3, addons: { intentUi: { page: [] } } }, process.cwd()),
+  ).toEqual(["service.addons.intentUi.page is not a recognized field."]);
+});
+
+test("an add-on name the kit has not reserved is an error that says the names are reserved", () => {
+  const errors = validateServiceManifest({ ...validV3, addons: { analytics: {} } }, process.cwd());
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).toContain("service.addons.analytics is not a reserved add-on name");
+  expect(errors[0]).toContain("The reserved names are intentUi and underTheHood");
+  expect(validateServiceManifest({ ...validV3, addons: [] }, process.cwd())).toEqual([
+    "service.addons must be an object.",
   ]);
 });

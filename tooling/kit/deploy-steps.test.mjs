@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
-  deploymentRecordFrom,
   ensureOneTimePin,
   findLoginMethod,
   oneTimePinFrom,
@@ -16,7 +15,6 @@ import {
   resolveCredentials,
   teamDomainFrom,
   withAccessSetting,
-  workerTagFrom,
   appUrl,
 } from "./deploy-steps.mjs";
 
@@ -56,38 +54,6 @@ describe(".env and credentials", () => {
 });
 
 describe("reading the account and the stack", () => {
-  test("finds the Worker's immutable id by script name", () => {
-    const tag = "a".repeat(32);
-    expect(
-      workerTagFrom(
-        [
-          { id: "other", tag: "b".repeat(32) },
-          { id: "app", tag },
-        ],
-        "app",
-      ),
-    ).toBe(tag);
-    expect(workerTagFrom([{ id: "app", tag: "not-a-tag" }], "app")).toBeUndefined();
-    expect(workerTagFrom(undefined, "app")).toBeUndefined();
-  });
-
-  test("builds the deployment record from the stack outputs and refuses an incomplete one", () => {
-    const outputs = {
-      productionDatabaseId: "11111111-1111-4111-8111-111111111111",
-      previewDatabaseId: "22222222-2222-4222-8222-222222222222",
-      accessAudience: "c".repeat(64),
-      serviceId: "app",
-    };
-    expect(deploymentRecordFrom(outputs)).toEqual({
-      productionDatabaseId: outputs.productionDatabaseId,
-      previewDatabaseId: outputs.previewDatabaseId,
-      accessAudience: outputs.accessAudience,
-    });
-    expect(deploymentRecordFrom({ ...outputs, accessAudience: "" }).accessAudience).toBe("");
-    expect(() => deploymentRecordFrom({})).toThrow(/database ids/);
-    expect(() => deploymentRecordFrom({ ...outputs, accessAudience: "x" })).toThrow(/AUD/);
-  });
-
   test("names a state export by stack, stage and UTC time", () => {
     expect(exportKey("app", new Date("2026-11-28T09:30:05.123Z"))).toBe(
       "state/app/prod/2026-11-28T09-30-05Z.json",
@@ -227,15 +193,6 @@ describe("captured alchemy output", () => {
     expect(parseCapturedJson(logs.join("\n"))).toBeUndefined();
     expect(parseCapturedJson("")).toBeUndefined();
     expect(parseCapturedJson(undefined)).toBeUndefined();
-  });
-
-  test("the parsed outputs give the deployment record", () => {
-    const raw = [...logs, JSON.stringify(outputs, null, 2)].join("\n");
-    expect(deploymentRecordFrom(parseCapturedJson(raw))).toEqual({
-      productionDatabaseId: outputs.productionDatabaseId,
-      previewDatabaseId: outputs.previewDatabaseId,
-      accessAudience: "",
-    });
   });
 });
 

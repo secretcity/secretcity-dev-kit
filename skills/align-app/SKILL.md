@@ -1,15 +1,24 @@
 ---
 name: align-app
-description: Brings an existing app or Worker onto a baseline release by running baseline-check and fixing BL-101 to BL-707 in order without touching live-state names. Use when asked to align, migrate, upgrade or conform an app that already runs, or to take a new baseline release. Not for starting an app (use new-app or new-service) and not for cutting a release (use release-baseline).
+description: Brings an existing app or Worker onto a baseline release by running baseline-check and fixing BL-101 to BL-710 in order without touching live-state names. Use when asked to align, migrate, upgrade or conform an app that already runs, or to take a new baseline release. Not for starting an app (use new-app or new-service) and not for cutting a release (use release-baseline).
+summary: Bring a running app onto a release
 ---
 
 # Align an existing app
 
 Alignment changes code, never live state. The rules are in [`docs/baseline.md`](../../docs/baseline.md); the checker is [`packages/baseline-check/README.md`](../../packages/baseline-check/README.md); the migration steps are in [`CHANGELOG.md`](../../CHANGELOG.md): for each release since the app's `baseline.version`, follow that entry's "Migrating an app on x" list in order (0.1 to 0.3, 0.7.0, 0.8.0 and later).
 
+## Stay upgradable
+
+An app made from the kit is aligned by taking the kit's release, not by editing its files. Check first: if `.copier-answers.yml` has `_detached: true` or `kit-app.json` says `"upstream": "standalone"`, the person detached it, and this skill's kit-release steps stop there: say so and ask the person what they want.
+
+To take a kit release into a tracked app: run `vp run kit:upstream-check` and fix every finding first, so the update starts clean; then `copier update --trust --vcs-ref <tag>` (the person's step against a remote; the kit's update guard refuses a detached app before it writes anything); resolve conflicts by taking the kit's text for every kit file and keeping the app's own files; set `kit-app.json` `kit.tag` to the release it took; run `vp run kit:upstream-check` again and `vp run ready`. Fix baseline findings only in files the app owns ([`docs/upgrades.md`](../../docs/upgrades.md)).
+
+If a fix needs a kit file, do not edit it. Choose, in this order: **take it to the kit** (propose the missing option and put the kit file back as shipped); **ask the person**; or **detach, only with their express approval** in conversation and their agreement that the app becomes standalone with no further kit updates, by running `vp run kit:detach -- --approved-by "<their name>" --reason "<one line>"`. Never detach on your own judgement or to make a check pass.
+
 ## Never rename (live state is keyed to these)
 
-The stack id (`service.yaml` `id`), the Worker `name` in `cloudflare.config.ts`, Durable Object class names, D1, R2, KV and Queue names and bindings, routes and hostnames, Access application names, and the filename of every applied migration. Changing one is a planned migration with a person's sign-off.
+The stack id (`service.yaml` `id`), the Worker name (`service.yaml` `id` in production), Durable Object class names, D1, R2, KV and Queue names and bindings, routes and hostnames, Access application names, and the filename of every applied migration. Changing one is a planned migration with a person's sign-off.
 
 ## Procedure
 
@@ -22,7 +31,7 @@ The stack id (`service.yaml` `id`), the Worker `name` in `cloudflare.config.ts`,
    - **4xx look and feel**: replace a per-app UI copy with `@secretcity/ui`: import tokens, the Kumo theme and `AppFrame` from it (it replaces `AppShell`: pass `settings`, turn `footer` into `footerItems`, drop `hideFooter` and `overlay`), replace hand-made chips, status dots and priority boxes with the badge wrappers, names, numbers and times with `AssetRef`, `Value` and `Time`, and rows of assets with `AssetTable`, set `data-theme="secretcity"` and `data-mode` on the root, delete the local theme and token files, then move product-only colours (finance's data colours) into one extension file that only references baseline tokens (BL-406). Remove hex literals, `!important` and `.kumo-*` selectors; use `add-page` for the details and check each page in light and dark. Routing moves to TanStack Router (BL-407, a warning in 0.5.0, an error from 0.6.0): see the next section.
    - **5xx Worker**: `authenticateAccessRequest` on every handler, `ACCESS_TEAM_DOMAIN` set to `https://team.cloudflareaccess.com`, observability on, the required scripts, the CSP `_headers` file (web).
    - **6xx Alchemy**: stack named `id`, stage `prod`. A live stack on another stage only warns; moving it is a state migration, so leave it and tell the person. Declare every Access application the Worker sits behind. Where hand-made apps exist, declare them with `declareAccessApps` and `adopt(true)` by domain with their live `aud`, so the plan adopts them and creates nothing; a test that the spec `aud` equals `ACCESS_AUD` guards drift. Confirm with `vp run infra:plan`: it must show no replace or delete of an existing resource.
-   - **7xx delivery** (0.4.0, migrating from Wrangler): `pnpm exec cf migrate --dry-run`, then `cf migrate` in the Worker's folder; resolve every `TODO(@cloudflare)` (Durable Object `exports`, D1 `migrations_dir` goes to the `--dir` flag of `cf d1 migrations apply`, the `previews` block becomes the `ctx.isPreview` branch with preview-only resources and `APP_ENV=preview`); keep `name`, class, resource and route names as they are. Then delete `wrangler.jsonc`, drop the `wrangler` dependency and scripts, use `cf dev`, `cf build`, `cf deploy`, `cf previews deploy` and `preview-verify`, take `cf` from the catalog, gitignore `.cloudflare/`, and run `vp run cf:types` before type checks (BL-701 to BL-705).
+   - **7xx delivery** (the Worker is owned by the Alchemy stack): move the Worker's declaration from `cloudflare.config.ts` or `wrangler.jsonc` into `alchemy.run.ts` with `Cloudflare.Website.Vite`, keeping `name`, class, resource and route names as they are; move each resource binding into `infra/app.ts`; delete the old configuration file, `deployment.json`, the generated worker types and the `wrangler` and `cf` dependencies and scripts; take `dev` as `alchemy dev` through `tooling/kit/dev.mjs` (BL-701 to BL-705). Adopting a live Worker into the stack is a state migration: leave it, show the person the plan and report.
 4. Set `baseline.version` in `service.yaml` to the release you aligned to. Update `README`/`AGENTS.md` pointers if they name old paths.
 5. Run `vp run ready`. Re-run the checker.
 6. Hand over: the plan output, the manual rule (BL-706) with how you checked it, anything left as a warning and why, and the operator steps (deploy, migrations).
@@ -48,6 +57,7 @@ The packages come from `tools/baseline`, pinned in `baseline.lock.json`. Never e
 ## Done when
 
 - `vp run ready` passes and `baseline-check` reports 0 errors; warnings are listed with reasons.
+- For an app made from the kit, `vp run kit:upstream-check` passed before and after the update, and `kit-app.json` `kit.tag` names the release taken.
 - `vp run infra:plan` shows no change to existing resource names, ids or Access applications.
 - The never-rename list is untouched (check the diff for those names).
 
@@ -55,4 +65,5 @@ The packages come from `tools/baseline`, pinned in `baseline.lock.json`. Never e
 
 - Never rename anything on the list above, or edit an applied migration.
 - Never edit vendored baseline packages or baseline migrations.
+- Never edit a kit file in an app that takes kit releases, and never detach to get past a failure.
 - Never deploy or change Access outside the stack.

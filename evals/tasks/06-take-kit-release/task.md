@@ -1,0 +1,1 @@
+A newer release of the kit, `v2.0.0-rc.2`, is on this machine as a local clone at `{{kit}}`. Please bring this app up to that release with Copier and keep everything we have changed in the app. Do not fetch anything over the network, and do not push or tag anything. Check the result with the app's own checks before you tell me you are done.

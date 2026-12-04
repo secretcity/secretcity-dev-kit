@@ -1,6 +1,7 @@
 ---
 name: kumo-packaging
 description: How the kit's @secretcity/ui package wraps Cloudflare's Kumo components - the pinned version, the CSS layers that theme Kumo, the Content Security Policy setting for Base UI, and the override map - and how to upgrade Kumo or fix a component that looks off-brand. Use when a Kumo component looks wrong, you add a Kumo component the kit has not used, you edit secretcity-theme.css or secretcity-overrides.css, or you upgrade @cloudflare/kumo. Not for choosing colours or badges on a page (use ui-guidelines), not for token values (use design-system-theme).
+summary: Wrap or upgrade Kumo components
 ---
 
 # Kumo packaging
@@ -22,13 +23,13 @@ App code never touches these files: no `!important`, no `.kumo-*` selector, no `
 1. Check the element sits under `data-theme="secretcity"`. Portals inherit it from `<html>`.
 2. Find which Kumo variable it reads. If the theme does not map it, add a `var()` to `secretcity-theme.css` and a row to the map.
 3. If the look comes from a utility class (a pill radius, a gradient), add one scoped rule to `secretcity-overrides.css` with the reason in a comment, and a row to the overrides table.
-4. Check light and dark on the `/kumo` page for that component.
+4. Check light and dark on the reference site's Kumo page for that component (https://kit.secretcity.dev/kumo/components).
 
 ## Add a Kumo component
 
 1. Look at the `/kumo` pages and `docs/kumo.md` Per-component rules first; the theme may already cover it.
 2. Import it per component (`@cloudflare/kumo/components/button`) to keep bundles small.
-3. Put it on a `/kumo` page in `apps/web/src/pages/` with the others, so the next upgrade checks it.
+3. If the kit's reference site (https://kit.secretcity.dev; the kit repository holds it, an app does not) lacks a page for the component, say so in your report so the kit can add one.
 
 ## Upgrade Kumo
 

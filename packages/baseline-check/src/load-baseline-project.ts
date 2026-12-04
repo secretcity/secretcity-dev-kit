@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -8,12 +8,7 @@ import type {
   ServiceManifestFields,
   WorkerConfigSnapshot,
 } from "./baseline-check-types.ts";
-import {
-  type CloudflareConfigEvaluation,
-  evaluateCloudflareConfig,
-  normaliseCloudflareConfig,
-  readLegacyWranglerConfig,
-} from "./worker-config.ts";
+import { type StackEvaluation, evaluateStack, readLegacyWranglerConfig } from "./worker-config.ts";
 
 const SKIPPED_DIRECTORIES = new Set([
   ".claude",
@@ -80,47 +75,56 @@ interface LoadWorkerConfigInput {
   readonly configuredPath: string | undefined;
   readonly readFile: (repoRelativePath: string) => string | undefined;
   readonly relativePath: (absolutePath: string) => string;
-  readonly evaluate: (configFile: string) => CloudflareConfigEvaluation;
+  readonly evaluate: (stackFile: string) => StackEvaluation;
 }
 
 /**
- * Finds the Worker configuration: `cloudflare.config.ts` (evaluated for production and Preview),
- * else a `wrangler.jsonc` of an app that has not migrated yet (BL-701 fails it), else missing.
+ * Finds the Worker: the Alchemy stack (`alchemy.run.ts`, evaluated for production and a Preview),
+ * else the files of an app that has not moved yet (a `cloudflare.config.ts` or `wrangler.jsonc`,
+ * which BL-701 fails), else missing.
  */
 function loadWorkerConfig(input: LoadWorkerConfigInput): WorkerConfigSnapshot {
   const { configRoot, configuredPath, readFile, relativePath, evaluate } = input;
   const configuredAbsolute = configuredPath ? join(configRoot, configuredPath) : undefined;
-  const candidates = [
+  const stackFile = [configuredAbsolute, join(configRoot, "alchemy.run.ts")].find(
+    (candidate): candidate is string =>
+      candidate !== undefined &&
+      candidate.endsWith(".ts") &&
+      !candidate.endsWith("cloudflare.config.ts") &&
+      readFile(relativePath(candidate)) !== undefined,
+  );
+  if (stackFile) {
+    const path = relativePath(stackFile);
+    const text = readFile(path);
+    const evaluation = evaluate(stackFile);
+    if (!evaluation.ok) {
+      return { path, source: "alchemy.run.ts", text, data: undefined, loadError: evaluation.error };
+    }
+    return {
+      path,
+      source: "alchemy.run.ts",
+      text,
+      data: {
+        ...evaluation.production,
+        previews: evaluation.preview,
+        // Every evaluated Preview, by stage: each name must carry its own stage (BL-704).
+        previewStages: { "pr-1": evaluation.preview, "pr-2": evaluation.previewSecond },
+      },
+    };
+  }
+  const oldConfig = [
     configuredAbsolute,
     join(configRoot, "cloudflare.config.ts"),
     join(configRoot, "apps", "web", "cloudflare.config.ts"),
-  ].filter((candidate): candidate is string => candidate !== undefined);
-  const cloudflareConfig = candidates.find(
-    (candidate) => candidate.endsWith(".ts") && readFile(relativePath(candidate)) !== undefined,
+  ].find(
+    (candidate): candidate is string =>
+      candidate !== undefined &&
+      candidate.endsWith("cloudflare.config.ts") &&
+      readFile(relativePath(candidate)) !== undefined,
   );
-  if (cloudflareConfig) {
-    const path = relativePath(cloudflareConfig);
-    const text = readFile(path);
-    const evaluation = evaluate(cloudflareConfig);
-    if (!evaluation.ok) {
-      return {
-        path,
-        source: "cloudflare.config.ts",
-        text,
-        data: undefined,
-        loadError: evaluation.error,
-      };
-    }
-    const configDirectory = dirname(cloudflareConfig);
-    return {
-      path,
-      source: "cloudflare.config.ts",
-      text,
-      data: {
-        ...normaliseCloudflareConfig(evaluation.production, configDirectory, configRoot),
-        previews: normaliseCloudflareConfig(evaluation.preview, configDirectory, configRoot),
-      },
-    };
+  if (oldConfig) {
+    const path = relativePath(oldConfig);
+    return { path, source: "cloudflare.config.ts", text: readFile(path), data: undefined };
   }
   const legacyAbsolute = [configuredAbsolute, join(configRoot, "wrangler.jsonc")].find(
     (candidate) =>
@@ -139,7 +143,7 @@ function loadWorkerConfig(input: LoadWorkerConfigInput): WorkerConfigSnapshot {
     };
   }
   return {
-    path: relativePath(configuredAbsolute ?? join(configRoot, "cloudflare.config.ts")),
+    path: relativePath(join(configRoot, "alchemy.run.ts")),
     source: "missing",
     text: undefined,
     data: undefined,
@@ -153,11 +157,11 @@ export interface LoadBaselineProjectOptions {
   readonly repoRoot?: string;
   readonly now?: Date;
   /**
-   * Evaluates `cloudflare.config.ts` for production and the Preview. Defaults to
-   * {@link evaluateCloudflareConfig}, which runs it in a child Node process; tests that check many
-   * copies of the same configuration pass a memoised one.
+   * Evaluates `alchemy.run.ts` for production and a Preview. Defaults to {@link evaluateStack},
+   * which runs it in a child Node process; tests that check many copies of the same stack pass a
+   * memoised one.
    */
-  readonly evaluateCloudflareConfig?: (configFile: string) => CloudflareConfigEvaluation;
+  readonly evaluateStack?: (stackFile: string) => StackEvaluation;
 }
 
 /** Reads the app's files into a {@link BaselineProject}; never throws for missing files. */
@@ -192,7 +196,7 @@ export function loadBaselineProject(options: LoadBaselineProjectOptions): Baseli
         : undefined,
     readFile,
     relativePath,
-    evaluate: options.evaluateCloudflareConfig ?? evaluateCloudflareConfig,
+    evaluate: options.evaluateStack ?? evaluateStack,
   });
 
   const main = typeof workerConfig.data?.main === "string" ? workerConfig.data.main : undefined;
@@ -222,6 +226,15 @@ export function loadBaselineProject(options: LoadBaselineProjectOptions): Baseli
     uiFiles,
     kind,
     readFile,
+    inspectPath(repoRelativePath) {
+      try {
+        const found = lstatSync(join(repoRoot, repoRelativePath));
+        const kind = found.isSymbolicLink() ? "link" : found.isDirectory() ? "directory" : "file";
+        return { kind, size: found.size };
+      } catch {
+        return { kind: "missing", size: 0 };
+      }
+    },
     listDirectory(repoRelativePath) {
       const directory = join(repoRoot, repoRelativePath);
       return existsSync(directory) && statSync(directory).isDirectory()

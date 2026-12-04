@@ -1,5 +1,7 @@
 # Kumo integration
 
+<!-- summary: How the kit wraps Kumo components -->
+
 [Kumo](https://github.com/cloudflare/kumo) is Cloudflare's React component library, built on Base UI and Tailwind v4. The kit uses Kumo for every control and themes it to the [design system](design-system.md) in CSS, so components need no per-use styling. This page explains how the theme is layered, which Kumo defaults the kit overrides and why, and the rules for adding components.
 
 ## How the layers fit
@@ -23,7 +25,7 @@ The document root carries two attributes (baseline rule `BL-403`), set by the ap
 | `data-theme` | `secretcity` (default), `kumo` | Brand theme, or Kumo's own look for comparison       |
 | `data-mode`  | `light`, `dark`                | The resolved mode; "system" resolves to one of these |
 
-Both work on any element too, which is how `/kumo/themes` previews all four combinations side by side.
+Both work on any element too, which is how the reference site's https://kit.secretcity.dev/kumo/themes previews all four combinations side by side.
 
 ## What the kit overrides, and why
 
@@ -228,8 +230,8 @@ Use `Tabs` with the `underline` variant for the sub-sections of a page: a settin
 
 ## Rules for components
 
-- **Use Kumo first.** Look in the running app's `/kumo` pages and Kumo's component catalogue before writing a control. A Kumo component styled by the theme beats a hand-made one styled by hand.
-- **Import per component** (`@cloudflare/kumo/components/button`) to keep bundles small. Charts take an ECharts core instance; register only the chart types and components you use, as `/kumo/metrics` does.
+- **Use Kumo first.** Look at the reference site's Kumo pages (https://kit.secretcity.dev/kumo/components) and Kumo's component catalogue before writing a control. A Kumo component styled by the theme beats a hand-made one styled by hand.
+- **Import per component** (`@cloudflare/kumo/components/button`) to keep bundles small. Charts take an ECharts core instance; register only the chart types and components you use, as https://kit.secretcity.dev/kumo/metrics does.
 - **Style with design-system utilities.** `bg-surface`, `text-ink`, `border-line`, `text-small`. Kumo's own `kumo-*` utilities (`bg-kumo-*`, `text-kumo-*`, `border-kumo-*`) still resolve under the secretcity theme, but app code uses the design-system utilities and `baseline-check` warns on the `kumo-*` ones (BL-405). Tailwind's palettes are removed except neutral, blue and red, which stay because Kumo is built from them and which resolve to brand values under the secretcity theme. Use tokens rather than palette classes or arbitrary hex values.
 - **Variants for intent.** Button `primary` for the one main action, `secondary` or `outline` for the rest, `ghost` in toolbars. A badge goes through its typed wrapper, which fixes the variant and the colours; Kumo's own colour variants render in ink.
 - **Health is a badge.** `HealthBadge` is a green, yellow or red pill with a dot and the word ("Healthy", "Degraded", "Down"); never the dot alone and never the word in plain ink. Severity is a `SeverityBadge` and starts at the danger red. Gains and losses use `text-data-good-text` or `text-data-critical-text` with ▲ or ▼, never colour alone.

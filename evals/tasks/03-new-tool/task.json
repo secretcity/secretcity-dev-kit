@@ -1,0 +1,5 @@
+{
+  "title": "Add a read-only API route the assistant can call",
+  "timeoutMinutes": 15,
+  "budgetUsd": 3
+}
