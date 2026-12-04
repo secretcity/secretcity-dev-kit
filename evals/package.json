@@ -5,7 +5,7 @@
   "description": "The agent eval suite: scripted tasks run against a fresh copy of the kit and graded by checks. Kit only: it does not ship to apps.",
   "type": "module",
   "scripts": {
-    "test": "vp test run unit.test.mjs",
+    "test": "vp test run unit.test.mjs review-17-r3-probes.test.mjs review-17-r4-probes.test.mjs",
     "test:graders": "vp test run graders.test.mjs"
   },
   "devDependencies": {

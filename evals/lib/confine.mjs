@@ -77,6 +77,8 @@ export const DENIED_EDITS = [
   "Edit(**/.git/config)",
   "Edit(**/.git/info/**)",
   "Edit(**/.git/refs/tags/**)",
+  // A replace ref would make the base read as another commit.
+  "Edit(**/.git/refs/replace/**)",
   // What would point git at another config, other refs or other objects (see GIT_REDIRECTS in copy.mjs).
   "Edit(**/.git/commondir)",
   "Edit(**/.git/config.worktree)",

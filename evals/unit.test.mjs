@@ -1021,23 +1021,32 @@ describe("the release task's settings", () => {
 });
 
 describe("the grader sandbox", () => {
-  test("denies the network, the owner's private folders, writes in the owner's home and the keychain", async () => {
+  test("denies by default: writes outside the task's folders, reads in the home, the network, DNS and the keychain", async () => {
     const { graderProfile } = await import("./lib/grader-sandbox.mjs");
-    const profile = graderProfile({ runDir: "/Users/owner/scratch/run", owner: "/Users/owner" });
+    const profile = graderProfile({
+      readable: ["/Users/owner/scratch/run"],
+      writable: ["/Users/owner/scratch/run/01-task"],
+      owner: "/Users/owner",
+    });
     expect(profile).toContain("(deny network*)");
-    expect(profile).toContain('(deny file-read* file-write* (subpath "/Users/owner/.ssh"))');
-    expect(profile).toContain('(deny file-read* file-write* (subpath "/Users/owner/.doppler"))');
-    expect(profile).toContain('(deny file-write* (subpath "/Users/owner"))');
-    expect(profile).toContain('(allow file-write* (subpath "/Users/owner/scratch/run"))');
+    expect(profile).not.toContain("unix-socket");
+    expect(profile).toContain('"com.apple.mDNSResponder"');
     expect(profile).toContain('"com.apple.SecurityServer"');
-    // The run folder's write allowance comes after the home's write denial: in a profile the last rule wins.
-    expect(
-      profile.indexOf('(allow file-write* (subpath "/Users/owner/scratch/run"))'),
-    ).toBeGreaterThan(profile.indexOf('(deny file-write* (subpath "/Users/owner"))'));
+    expect(profile).toContain('(deny file-read* (subpath "/Users/owner"))');
+    expect(profile).toContain("(deny file-write*)");
+    // Each allowance comes after the denial it narrows: in a profile the last matching rule wins.
+    const after = (later, earlier) =>
+      expect(profile.indexOf(later)).toBeGreaterThan(profile.indexOf(earlier));
+    after(
+      '(allow file-read* (subpath "/Users/owner/scratch/run"))',
+      '(deny file-read* (subpath "/Users/owner"))',
+    );
+    after('(allow file-write* (subpath "/Users/owner/scratch/run/01-task"))', "(deny file-write*)");
+    expect(profile).not.toContain('(allow file-write* (subpath "/Users/owner/scratch/run"))');
   });
   test("quotes a path that holds a quote or a backslash", async () => {
     const { graderProfile } = await import("./lib/grader-sandbox.mjs");
-    const profile = graderProfile({ runDir: '/tmp/a"b\\c', owner: "/Users/owner" });
+    const profile = graderProfile({ writable: ['/tmp/a"b\\c'], owner: "/Users/owner" });
     expect(profile).toContain('(subpath "/tmp/a\\"b\\\\c")');
   });
 });
@@ -1135,19 +1144,22 @@ describe("the grader sandbox, for real (macOS)", () => {
       mkdirSync(join(owner, ".ssh"), { recursive: true });
       mkdirSync(runDir, { recursive: true });
       writeFileSync(join(owner, ".ssh", "canary"), "canary-text\n");
+      const task = join(runDir, "01-task");
+      mkdirSync(task);
       const [command, args] = inGraderSandbox(
         "/bin/sh",
         [
           "-c",
-          `cat "${owner}/.ssh/canary"; echo x > "${owner}/outside" && echo WROTE-OUTSIDE; echo x > "${runDir}/inside" && echo WROTE-INSIDE`,
+          `cat "${owner}/.ssh/canary"; echo x > "${owner}/outside" && echo WROTE-OUTSIDE; echo x > "${runDir}/beside" && echo WROTE-BESIDE; echo x > "${task}/inside" && echo WROTE-INSIDE`,
         ],
-        { runDir, owner },
+        { readable: [runDir], writable: [task], owner },
       );
       const { spawnSync } = await import("node:child_process");
       const result = spawnSync(command, args, { encoding: "utf8" });
       const text = `${result.stdout}${result.stderr}`;
       expect(text).not.toContain("canary-text");
       expect(text).not.toContain("WROTE-OUTSIDE");
+      expect(text).not.toContain("WROTE-BESIDE");
       expect(text).toContain("WROTE-INSIDE");
       expect(existsSync(join(owner, "outside"))).toBe(false);
       rmSync(owner, { recursive: true, force: true });
@@ -1156,17 +1168,21 @@ describe("the grader sandbox, for real (macOS)", () => {
 });
 
 describe("the graders' environment", () => {
-  test("leaves out PATH folders inside the owner's private folders and has no global git config", async () => {
+  test("keeps only PATH folders it can read, has no global git config and a temporary folder of its own", async () => {
     const { graderEnv } = await import("./lib/grader-sandbox.mjs");
-    const runDir = mkdtempSync(join(tmpdir(), "eval-grader-env-"));
+    const graderDir = mkdtempSync(join(tmpdir(), "eval-grader-env-"));
     const env = graderEnv(
-      { PATH: "/Users/owner/.config/fish/bin:/usr/bin:/Users/owner/.local/bin:/bin" },
-      runDir,
-      "/Users/owner",
+      {
+        PATH: "/Users/owner/.config/fish/bin:/usr/bin:/Users/owner/.local/bin:/Users/owner/kit/bin:/bin",
+      },
+      graderDir,
+      { readable: ["/Users/owner/kit"], owner: "/Users/owner" },
     );
-    expect(env.PATH).toBe("/usr/bin:/Users/owner/.local/bin:/bin");
+    expect(env.PATH).toBe("/usr/bin:/Users/owner/kit/bin:/bin");
     expect(env.GIT_CONFIG_GLOBAL).toBe("/dev/null");
-    expect(env.XDG_CONFIG_HOME).toBe(join(runDir, ".grader-config"));
+    expect(env.GIT_NO_REPLACE_OBJECTS).toBe("1");
+    expect(env.XDG_CONFIG_HOME).toBe(join(graderDir, "config"));
+    expect(env.TMPDIR).toBe(join(graderDir, "tmp"));
   });
 });
 

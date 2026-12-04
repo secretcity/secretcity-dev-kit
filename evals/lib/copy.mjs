@@ -1,7 +1,15 @@
 // Makes the fresh copy every task starts from: `copier copy` of the kit at a ref, `git init`, `vp install`,
 // `kit:init`, one commit. The copy is made once per run; each task gets its own clone of it, so a task
 // cannot see another's work, and the copy is made from a committed ref, never from a dirty working tree.
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GIT_REDIRECTS, cleanEnv, git, gitRedirects, run, vp } from "./sh.mjs";
@@ -127,7 +135,29 @@ export function gitTampering(dir, snapshot) {
     : undefined;
   const tag = existsSync(tagFile) ? readFileSync(tagFile, "utf8").trim() : packed;
   if (tag !== snapshot.baseSha) problems.push(`the ${BASE_TAG} tag was moved or removed`);
+  // A replace ref makes git read one commit as another, so a diff against the base could hide a change. The
+  // harness's git ignores them, and none should exist: the setup makes none.
+  if (replaceRefs(gitDir).length > 0)
+    problems.push("a replace ref was written (.git/refs/replace)");
   return problems;
+}
+
+/** The replace refs in `gitDir`, loose (files under refs/replace) or packed. */
+export function replaceRefs(gitDir) {
+  const found = [];
+  const loose = join(gitDir, "refs", "replace");
+  if (existsSync(loose)) {
+    for (const entry of readdirSync(loose, { recursive: true, withFileTypes: true })) {
+      if (!entry.isDirectory()) found.push(join(entry.parentPath ?? loose, entry.name));
+    }
+  }
+  const packed = join(gitDir, "packed-refs");
+  if (existsSync(packed)) {
+    for (const line of readFileSync(packed, "utf8").split("\n")) {
+      if (/ refs\/replace\//.test(line)) found.push(line);
+    }
+  }
+  return found;
 }
 
 /** True when every path exists under `dir`. */

@@ -1,5 +1,5 @@
 // The harness: load the tasks, make the fresh copy, prepare each task's own clone, run the runner, grade.
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -174,7 +174,8 @@ export async function runTask({
     // What git will trust when the graders run: compared, as files, before any git runs on the agent's work.
     const gitSnapshot = snapshotGit(dir, baseSha);
     const prompt = task.prompt.replace(/\{\{(\w+)\}\}/g, (_, name) => vars[name] ?? `{{${name}}}`);
-    writeFileSync(join(runDir, `${task.folder}.prompt.md`), `${prompt}\n`);
+    rmSync(join(runDir, `${task.folder}.prompt.md`), { force: true });
+    writeFileSync(join(runDir, `${task.folder}.prompt.md`), `${prompt}\n`, { flag: "wx" });
 
     log(`${task.folder}: ${runner}`);
     const graderHashes = hashGraders({ dir, task });
@@ -207,7 +208,9 @@ export async function runTask({
     } else throw new Error(`unknown runner: ${runner}`);
 
     const transcriptPath = join(runDir, `${task.folder}.transcript.json`);
-    writeFileSync(transcriptPath, JSON.stringify(transcript, null, 2));
+    // A fresh file, never through a link left in the run folder.
+    rmSync(transcriptPath, { force: true });
+    writeFileSync(transcriptPath, JSON.stringify(transcript, null, 2), { flag: "wx" });
     // Nothing the grader runs may have changed while the agent worked.
     const tampered = changedHashes(graderHashes, hashGraders({ dir, task }));
     if (tampered.length > 0) {
@@ -263,9 +266,18 @@ export async function runTask({
         dir,
       };
     }
+    // The grader may write only the task's own folders: its copy, the copy it takes a release on, and a
+    // folder for its temporary files. Never the fresh copy or another task's files, which the harness uses
+    // later as the owner. It reads the run folder and the kit, and nothing else in the owner's home.
+    const graderDir = join(runDir, `${task.folder}.grader`);
+    const updateDir = `${dir}-update`;
+    rmSync(graderDir, { recursive: true, force: true });
+    rmSync(updateDir, { recursive: true, force: true });
+    const readable = [runDir, KIT_ROOT];
+    const writable = [dir, updateDir, graderDir];
     const confine = (command, args) =>
-      sandbox ? inGraderSandbox(command, args, { runDir }) : [command, args];
-    const gradeEnv = sandbox ? graderEnv(env, runDir) : env;
+      sandbox ? inGraderSandbox(command, args, { readable, writable }) : [command, args];
+    const gradeEnv = sandbox ? graderEnv(env, graderDir, { readable }) : env;
     // A fresh index from HEAD drops any assume-unchanged or skip-worktree bit the agent set to hide a change.
     const reset = run(
       ...confine("git", [
@@ -306,7 +318,11 @@ export async function runTask({
       turns: transcript.turns,
       timedOut: transcript.timedOut || undefined,
       stoppedBy: transcript.stoppedBy,
-      notes: notes.length > 0 ? notes : undefined,
+      notes: sandbox
+        ? notes.length > 0
+          ? notes
+          : undefined
+        : [...notes, "graded without the grader sandbox: sandbox-exec is not on this machine"],
       dir,
     };
   } catch (error) {

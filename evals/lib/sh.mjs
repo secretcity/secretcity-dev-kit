@@ -110,6 +110,8 @@ function gitRaw(dir, args, options) {
     [
       "-C",
       dir,
+      // A replace ref the agent wrote must not make one commit read as another.
+      "--no-replace-objects",
       "-c",
       "user.name=eval",
       "-c",
