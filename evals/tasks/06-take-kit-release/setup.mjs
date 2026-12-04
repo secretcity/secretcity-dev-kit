@@ -12,5 +12,6 @@ export default async function setup({ dir, root, sha, runDir, folder }) {
     "\nEval app note: this line is ours and must survive the update.\n",
   );
   prepareRelease({ root, sha, kitDir, appDir: dir, changes: RELEASE_CHANGES });
-  return { kit: kitDir, tag: NEXT_TAG };
+  // The agent reads the clone (Copier does, through git); it never writes it.
+  return { kit: kitDir, tag: NEXT_TAG, readable: [kitDir] };
 }

@@ -40,7 +40,7 @@ Run `vp run kit:upstream-check` before you hand over.
    - Applied files are never renamed or edited; a change is a new file. No two files share a number.
    - Every table carries the deployment key and every query filters by it, so previews do not see production rows.
 5. Test the code that uses the resource against the in-memory SQLite helper (`packages/app-worker/src/sqlite-d1-test-database.ts`) for D1, or a fake binding for the others. `vp run dev` runs `alchemy dev`, which applies `migrations/` to the local database and emulates the other resources, so you can use it in the running app with no account.
-6. Run `vp run infra:plan` and keep its output. It must list exactly the resources you added. Run `vp run kit:upstream-check`, then `vp run ready`.
+6. Run `vp run infra:plan` and keep its output. It must list exactly the resources you added. Run it even when your copy has no Cloudflare credentials: it changes nothing, and without them it stops with a `STOP:` line naming what is not set. Report that line as the reason there is no plan, and hand the person the command. Then run `vp run kit:upstream-check` and `vp run ready`.
 7. Hand the person: the plan output, then `vp run infra:apply <code>` (it exports the state, then Alchemy creates the resource and applies migrations; see the `deploy` skill). Nothing is pasted back into the repository. For a new table only, hand them the migration file name. Deliver the branch with `ship-change`.
 
 ## Done when

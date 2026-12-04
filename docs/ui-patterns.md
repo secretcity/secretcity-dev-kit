@@ -201,20 +201,17 @@ Page: https://kit.secretcity.dev/kumo/navigation. Source: https://github.com/sec
 
 ## 8. Navigation entry in the shell
 
-Use it to give a page a place in the left rail. Add an item to the Workspace group (or a new group) of `primaryNavigation` in `apps/web/src/lib/navigation.ts`; pages that belong under a section go in that section's sub-navigation instead.
+Use it to give a page a place in the left rail. Add a group to `appNavigation` in `apps/web/src/app/navigation.ts`, the app's own file; the kit puts its groups above Administration. Never edit `apps/web/src/lib/navigation.ts`: it is the kit's, and the next release would overwrite it. Pages that belong under a section go in that section's sub-navigation instead.
 
 ```ts
-import { ChartLineUp, House } from "@phosphor-icons/react";
+import { ChartLineUp } from "@phosphor-icons/react";
+import type { PrimaryNavGroup } from "@secretcity/ui";
 
-export const primaryNavigation: readonly PrimaryNavGroup[] = [
+export const appNavigation: readonly PrimaryNavGroup[] = [
   {
-    label: "Workspace",
-    items: [
-      { href: "/", label: "Home", icon: House },
-      { href: "/reports", label: "Reports", icon: ChartLineUp },
-    ],
+    label: "Reports",
+    items: [{ href: "/reports", label: "Reports", icon: ChartLineUp, activePrefix: "/reports" }],
   },
-  // ...the Administration group stays as it is
 ];
 ```
 

@@ -160,6 +160,7 @@ export const runners = {
     folder,
     maxTurns = 40,
     auth = "env",
+    readable = [],
   }) {
     const home = join(runDir, `${folder}.home`);
     const tmp = join(home, "tmp");
@@ -173,7 +174,11 @@ export const runners = {
       workdir,
       home,
       tmp,
-      readable: [...toolchainReadable(targets), binDir],
+      readable: [
+        ...toolchainReadable(targets),
+        binDir,
+        ...readable.map((folder) => realpathSync(folder)),
+      ],
     });
     writeFileSync(settingsFile, `${JSON.stringify(settings, null, 2)}\n`);
     const env = buildAgentEnv({ home, tmp, binDir });

@@ -78,6 +78,46 @@ export function checks(title) {
   return api;
 }
 
+/** Where an app puts its own navigation groups (`appNavigation`); `apps/web/src/lib/navigation.ts` is the kit's. */
+export const APP_NAVIGATION = "apps/web/src/app/navigation.ts";
+
+/**
+ * The text of a page as the person reads it: the route file plus the app's own files it imports, two
+ * levels deep, with comments cut out. The add-page procedure puts the component in
+ * `apps/web/src/app/pages/` and keeps the route file thin, so the words and components the graders look
+ * for may be in either. Only relative imports that resolve inside `apps/web/src/app/` are followed.
+ */
+export function pageText(dir, routePath, depth = 2) {
+  const seen = new Set();
+  const texts = [];
+  const visit = (path, level) => {
+    if (seen.has(path)) return;
+    seen.add(path);
+    const text = read(dir, path);
+    if (text === undefined) return;
+    const code = withoutComments(text);
+    texts.push(code);
+    if (level >= depth) return;
+    const folder = path.split("/").slice(0, -1);
+    for (const match of code.matchAll(/(?:from|import)\s*["'](\.{1,2}\/[^"']+)["']/g)) {
+      const parts = [...folder];
+      for (const part of match[1].split("/")) {
+        if (part === "..") parts.pop();
+        else if (part !== ".") parts.push(part);
+      }
+      const target = parts.join("/");
+      if (!target.startsWith("apps/web/src/app/")) continue;
+      const candidates = /\.[cm]?[jt]sx?$/.test(target)
+        ? [target]
+        : [`${target}.tsx`, `${target}.ts`, `${target}/index.tsx`, `${target}/index.ts`];
+      const found = candidates.find((candidate) => read(dir, candidate) !== undefined);
+      if (found) visit(found, level + 1);
+    }
+  };
+  visit(routePath, 0);
+  return texts.join("\n");
+}
+
 /** Reads a file in the copy; undefined when it is missing. */
 export function read(dir, path) {
   const file = join(dir, path);

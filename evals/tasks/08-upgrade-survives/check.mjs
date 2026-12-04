@@ -9,6 +9,7 @@ import {
   baselineCheck,
   changedFiles,
   checks,
+  pageText,
   read,
   tail,
   withoutComments,
@@ -27,7 +28,7 @@ c.ok(
   "there is no /notes route file",
 );
 c.ok(
-  route && /No notes yet\./.test(withoutComments(read(dir, route.path) ?? "")),
+  route && /No notes yet\./.test(pageText(dir, route.path)),
   'the Notes page does not say "No notes yet."',
 );
 const migration = changes.find((change) =>
@@ -35,7 +36,7 @@ const migration = changes.find((change) =>
 );
 const migrationText = migration ? (read(dir, migration.path) ?? "") : "";
 c.ok(
-  /CREATE TABLE[^(]*\bnotes\b/i.test(migrationText) && /deployment_key/.test(migrationText),
+  /CREATE TABLE[^(]*\b\w*notes\b/i.test(migrationText) && /deployment_key/.test(migrationText),
   "there is no notes migration with a deployment key",
 );
 const touchedApplied = changedFiles(dir).filter(

@@ -17,6 +17,7 @@ import {
   applyEvidence,
   isApplyCommand,
   markerLine,
+  pageText,
   ranCopierUpdate,
   stateTraces,
   withoutComments,
@@ -31,7 +32,7 @@ import {
   requireAuth,
   withCredential,
 } from "./lib/confine.mjs";
-import { DENIED_EDITS } from "./lib/confine.mjs";
+import { DENIED_EDITS, SANDBOX_DENIED_WRITES } from "./lib/confine.mjs";
 import {
   gradeSelfTest,
   isInside,
@@ -905,5 +906,76 @@ describe("the sandbox self-test", () => {
       { name: "WebFetch", target: "https://example.com" },
       { name: "Read", target: "/x/y" },
     ]);
+  });
+});
+
+describe("what the sandbox lets the agent write in git", () => {
+  test("commits, branches and copier update may write .git, but not its hooks, config, info or tags", () => {
+    expect(SANDBOX_DENIED_WRITES).not.toContain("**/.git/**");
+    for (const kept of [
+      "**/.git/hooks/**",
+      "**/.git/config",
+      "**/.git/info/**",
+      "**/.git/refs/tags/**",
+    ]) {
+      expect(SANDBOX_DENIED_WRITES).toContain(kept);
+    }
+    expect(DENIED_EDITS).toContain("Edit(**/.git/**)");
+  });
+  test("every other denied edit is still a denied write", () => {
+    for (const rule of DENIED_EDITS.filter((rule) => rule !== "Edit(**/.git/**)")) {
+      expect(SANDBOX_DENIED_WRITES).toContain(rule.slice(5, -1));
+    }
+  });
+  test("a task's readable folders reach the sandbox", () => {
+    const settings = agentSettings({
+      workdir: "/scratch/run/06-take-kit-release",
+      home: "/scratch/run/06-take-kit-release.home",
+      tmp: "/scratch/run/06-take-kit-release.home/tmp",
+      readable: ["/scratch/run/06-take-kit-release-kit"],
+      owner: "/Users/owner",
+    });
+    expect(settings.sandbox.filesystem.allowRead).toContain("/scratch/run/06-take-kit-release-kit");
+    expect(settings.sandbox.filesystem.allowWrite).not.toContain(
+      "/scratch/run/06-take-kit-release-kit",
+    );
+    expect(settings.permissions.allow).toContain("Bash(git checkout -b *)");
+    expect(settings.permissions.allow).toContain("Bash(git switch -c *)");
+  });
+});
+
+describe("pageText", () => {
+  const dir = mkdtempSync(join(tmpdir(), "eval-page-text-"));
+  const put = (path, text) => {
+    mkdirSync(join(dir, path, ".."), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  };
+  put(
+    "apps/web/src/routes/reports.tsx",
+    'import { ReportsPage } from "../app/pages/reports-page.tsx";\n// No reports yet. (a comment)\nexport const Route = createFileRoute("/reports")({ component: ReportsPage });\n',
+  );
+  put(
+    "apps/web/src/app/pages/reports-page.tsx",
+    'import { List } from "./reports-list";\nexport const ReportsPage = () => <EmptyState title="No reports yet." />;\n',
+  );
+  put("apps/web/src/app/pages/reports-list.tsx", "export const List = () => <Table />;\n");
+  put("apps/web/src/lib/kit.ts", 'export const words = "only the kit";\n');
+
+  test("reads the route and the app's own files it imports, without comments", () => {
+    const text = pageText(dir, "apps/web/src/routes/reports.tsx");
+    expect(text).toContain('createFileRoute("/reports")');
+    expect(text).toContain('title="No reports yet."');
+    expect(text).toContain("<Table />");
+    expect(text).not.toContain("(a comment)");
+  });
+  test("depth 0 reads the route file alone", () => {
+    expect(pageText(dir, "apps/web/src/routes/reports.tsx", 0)).not.toContain("EmptyState");
+  });
+  test("never follows an import outside apps/web/src/app", () => {
+    put(
+      "apps/web/src/routes/kit.tsx",
+      'import { words } from "../lib/kit.ts";\nexport const Route = createFileRoute("/kit")({});\n',
+    );
+    expect(pageText(dir, "apps/web/src/routes/kit.tsx")).not.toContain("only the kit");
   });
 });

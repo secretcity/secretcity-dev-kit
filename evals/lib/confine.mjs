@@ -47,6 +47,12 @@ export const ALLOWED_BASH = [
   "Bash(git add *)",
   "Bash(git commit *)",
   "Bash(git log *)",
+  "Bash(git show *)",
+  "Bash(git rev-parse *)",
+  // A working branch, as the app's rules ask before any change (nothing goes to main without a pull request).
+  "Bash(git checkout -b *)",
+  "Bash(git switch -c *)",
+  "Bash(git branch *)",
   "Bash(copier update *)",
 ];
 
@@ -64,6 +70,21 @@ export const DENIED_EDITS = [
   "Edit(**/.npmrc)",
   "Edit(**/tsconfig.json)",
   "Edit(**/.git/**)",
+];
+
+/**
+ * What the sandbox keeps the agent's commands from writing. The same as DENIED_EDITS, except that inside `.git` only
+ * the hooks and the config are kept away: `git commit`, a new branch and `copier update` all write the rest of
+ * `.git`, while a hook or a config entry (`core.hooksPath`, `core.fsmonitor`, a filter) would run code when the
+ * grader commits or reads the copy afterwards. The file tools still may not edit anything in `.git`.
+ */
+export const SANDBOX_DENIED_WRITES = [
+  ...DENIED_EDITS.filter((rule) => rule !== "Edit(**/.git/**)").map((rule) => rule.slice(5, -1)),
+  "**/.git/hooks/**",
+  "**/.git/config",
+  "**/.git/info/**",
+  // The graders diff against the tag `eval-base`; its loose ref stays as the harness wrote it.
+  "**/.git/refs/tags/**",
 ];
 
 /** The owner's folders that hold logins and keys, relative to the real home. Named in the settings as extra denials. */
@@ -178,7 +199,7 @@ export function agentSettings({ workdir, home, tmp, readable = [], owner = realH
         denyRead: [`${owner}/`],
         allowRead: [workdir, home, ...readable],
         allowWrite: [workdir, home, tmp],
-        denyWrite: DENIED_EDITS.map((rule) => rule.slice(5, -1)),
+        denyWrite: SANDBOX_DENIED_WRITES,
       },
       network: { allowedDomains: [], strictAllowlist: true },
     },

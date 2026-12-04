@@ -4,9 +4,9 @@ import { appNavigation } from "../app/navigation.ts";
 import type { AppSection } from "./page-meta.ts";
 
 /**
- * The left rail's primary navigation in the app frame: labelled groups of icon links. Add an entry
- * here when a page needs a top-level place; pages that belong under one go in its section
- * sub-navigation below. docs/ui-patterns.md and https://kit.secretcity.dev show the patterns to build pages from.
+ * The left rail's primary navigation in the app frame: labelled groups of icon links. This file is the
+ * kit's: an app gives a page a top-level place in `appNavigation` (apps/web/src/app/navigation.ts),
+ * which comes first here. docs/ui-patterns.md and https://kit.secretcity.dev show the patterns to build pages from.
  */
 export const primaryNavigation: readonly PrimaryNavGroup[] = [
   ...appNavigation,

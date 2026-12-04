@@ -2,9 +2,11 @@
 // kit's EmptyState and HealthBadge wrappers, not hand-made markup), uses its own sample data and not the
 // reference site's, has a navigation entry, and the build and baseline-check pass.
 import {
+  APP_NAVIGATION,
   baselineCheck,
   changedFiles,
   checks,
+  pageText,
   read,
   tail,
   withoutComments,
@@ -18,8 +20,11 @@ const changes = changedFiles(dir).filter((change) => change.status !== "D");
 const route = changes.find((change) =>
   /^apps\/web\/src\/routes\/orders[.\w]*\.tsx$/.test(change.path),
 );
-const text = route ? withoutComments(read(dir, route.path) ?? "") : "";
-c.ok(/createFileRoute\(\s*["']\/orders["']/.test(text), "there is no file route for /orders");
+// The page is the route file plus the app's own components it imports (add-page puts them in
+// apps/web/src/app/pages/), with comments cut out.
+const routeText = route ? pageText(dir, route.path, 0) : "";
+const text = route ? pageText(dir, route.path) : "";
+c.ok(/createFileRoute\(\s*["']\/orders["']/.test(routeText), "there is no file route for /orders");
 c.ok(
   /@cloudflare\/kumo\/components\/table/.test(text) && /<Table[\s>]/.test(text),
   "the list does not use the Kumo table the pattern shows",
@@ -36,8 +41,12 @@ c.ok(
 c.ok(!/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/.test(text), "the page has a colour literal");
 c.ok(!/Service [A-M]\b/.test(text), "the reference site's sample data was copied");
 c.ok(
-  /["']\/orders["']/.test(read(dir, "apps/web/src/lib/navigation.ts") ?? ""),
-  "apps/web/src/lib/navigation.ts has no entry for /orders",
+  /["']\/orders["']/.test(withoutComments(read(dir, APP_NAVIGATION) ?? "")),
+  `${APP_NAVIGATION} (the app's navigation) has no entry for /orders`,
+);
+c.ok(
+  !changes.some((change) => change.path === "apps/web/src/lib/navigation.ts"),
+  "the kit's apps/web/src/lib/navigation.ts was edited instead of the app's own navigation",
 );
 c.ok(
   !changes.some((change) => change.path.startsWith("packages/")),

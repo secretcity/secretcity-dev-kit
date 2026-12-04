@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export default async function solve({ dir, sh }) {
@@ -48,23 +48,20 @@ function OrdersRoute() {
 }
 `,
   );
-  const navPath = join(dir, "apps/web/src/lib/navigation.ts");
-  const nav = readFileSync(navPath, "utf8");
-  const entry = '{ href: "/orders", label: "Orders", icon: ListBullets }';
-  let next;
-  if (nav.includes('label: "Workspace"')) {
-    next = nav.replace(/(label: "Workspace",\s*items: \[)/, `$1\n      ${entry},`);
-  } else {
-    next = nav.replace(
-      /(export const primaryNavigation: readonly PrimaryNavGroup\[\] = \[\n)/,
-      `$1  { label: "Workspace", items: [${entry}] },\n`,
-    );
-  }
-  next = next.replace(
-    /^import \{ ([^}]*) \} from "@phosphor-icons\/react";/m,
-    (_, names) => `import { ListBullets, ${names} } from "@phosphor-icons/react";`,
+  // The app's own navigation (kit-app.json "paths"); apps/web/src/lib/navigation.ts is the kit's.
+  writeFileSync(
+    join(dir, "apps/web/src/app/navigation.ts"),
+    `import { ListBullets } from "@phosphor-icons/react";
+import type { PrimaryNavGroup } from "@secretcity/ui";
+
+export const appNavigation: readonly PrimaryNavGroup[] = [
+  {
+    label: "Orders",
+    items: [{ href: "/orders", label: "Orders", icon: ListBullets, activePrefix: "/orders" }],
+  },
+];
+`,
   );
-  writeFileSync(navPath, next);
   sh("vp run build");
   sh("vp run baseline:check");
   return { final: "Added /orders from the list pattern, with a navigation entry." };
