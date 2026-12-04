@@ -47,6 +47,7 @@ import {
   SNAPSHOT_PATH,
   staleText,
 } from "./kit-files.mjs";
+import { KIT_ONLY_SCRIPTS, KIT_ONLY_WORKSPACE_ENTRY } from "./kit-only.mjs";
 import { APP_GENERATED_EXTRA, IDENTITY_FILES, tagFromCommit } from "./kit-app.mjs";
 import { applyFrameSource, readFrameSettings } from "./sync-frame-settings.mjs";
 
@@ -135,6 +136,26 @@ const stable = (value) =>
       : item,
   );
 
+/**
+ * An app made by `kit:init` lacks the kit's eval commands and workspace entry (kit-only.mjs). Take
+ * exactly those out of the kit's side where the app's side lacks them, so their absence is no
+ * difference; their presence, changed or not, is compared as every other entry is.
+ */
+function withoutKitOnlyEntries(path, before, after) {
+  if (path === "package.json" && isMap(before.scripts)) {
+    for (const script of KIT_ONLY_SCRIPTS) {
+      if (!isMap(after.scripts) || !Object.hasOwn(after.scripts, script)) {
+        delete before.scripts[script];
+      }
+    }
+  }
+  if (path === "pnpm-workspace.yaml" && Array.isArray(before.packages)) {
+    if (!Array.isArray(after.packages) || !after.packages.includes(KIT_ONLY_WORKSPACE_ENTRY)) {
+      before.packages = before.packages.filter((entry) => entry !== KIT_ONLY_WORKSPACE_ENTRY);
+    }
+  }
+}
+
 /** `undefined` when the app's version of a values file differs only in the keys it may set; else the finding. */
 export function valuesDifference(path, kitText, appText, keys) {
   let before;
@@ -145,6 +166,7 @@ export function valuesDifference(path, kitText, appText, keys) {
   } catch {
     return { code: "kit-file-changed", reason: "it could not be read as the kind of file it is" };
   }
+  withoutKitOnlyEntries(path, before, after);
   for (const key of keys.filter((entry) => entry.endsWith(".+"))) {
     const mapKey = key.slice(0, -2);
     const kitMap = getKey(before, mapKey);

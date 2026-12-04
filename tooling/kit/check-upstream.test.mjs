@@ -10,6 +10,7 @@ import {
   REPOSITORY,
 } from "./upgrade-fixture.mjs";
 import { inKit } from "./upgrade-fixture.mjs";
+import { KIT_ONLY_SCRIPTS, KIT_ONLY_WORKSPACE_LINE } from "./kit-only.mjs";
 
 // These tests exercise the kit's own files (copier.yml, the snapshot), so they run in the kit and not in an app made from it.
 describe.skipIf(!inKit)("kit tooling", () => {
@@ -42,6 +43,22 @@ describe.skipIf(!inKit)("kit tooling", () => {
         /^kit:upstream-check: no kit file differs from v1\.2\.0: 12 owned path\(s\), values in service\.yaml, package\.json/,
       );
       expect((await report(app)).state).toBe("tracked");
+    });
+
+    test("the kit-only eval scripts and workspace entry are accepted whether present or absent", async () => {
+      const app = fresh();
+      const pkg = JSON.parse(app.read("package.json"));
+      for (const script of KIT_ONLY_SCRIPTS) expect(pkg.scripts).toHaveProperty([script]);
+      // Present, as the kit ships them: the fresh copy above passes. Absent, as kit:init leaves them:
+      for (const script of KIT_ONLY_SCRIPTS) delete pkg.scripts[script];
+      app.write("package.json", `${JSON.stringify(pkg, null, 2)}\n`);
+      app.write(
+        "pnpm-workspace.yaml",
+        app.read("pnpm-workspace.yaml").replace(KIT_ONLY_WORKSPACE_LINE, ""),
+      );
+      const result = await report(app);
+      expect(result.pairs).toEqual([]);
+      expect(result.exitCode).toBe(0);
     });
 
     const edits = [
@@ -120,6 +137,37 @@ describe.skipIf(!inKit)("kit tooling", () => {
         "a new top-level key",
         (a) => a.write("service.yaml", `${a.read("service.yaml")}newKey: 1\n`),
         [["service.yaml", "values-outside-keys"]],
+      ],
+      [
+        "an eval script kept but changed",
+        (a) =>
+          a.write(
+            "package.json",
+            a.read("package.json").replace('"evals": "', '"evals": "echo changed && '),
+          ),
+        [["package.json", "values-outside-keys"]],
+      ],
+      [
+        "another script removed along with the eval scripts",
+        (a) => {
+          const pkg = JSON.parse(a.read("package.json"));
+          for (const script of KIT_ONLY_SCRIPTS) delete pkg.scripts[script];
+          delete pkg.scripts.ready;
+          a.write("package.json", `${JSON.stringify(pkg, null, 2)}\n`);
+        },
+        [["package.json", "values-outside-keys"]],
+      ],
+      [
+        "another workspace entry removed along with evals",
+        (a) =>
+          a.write(
+            "pnpm-workspace.yaml",
+            a
+              .read("pnpm-workspace.yaml")
+              .replace(KIT_ONLY_WORKSPACE_LINE, "")
+              .replace("  - tooling/*\n", ""),
+          ),
+        [["pnpm-workspace.yaml", "values-outside-keys"]],
       ],
       [
         "additive key removing a kit entry",

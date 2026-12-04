@@ -11,6 +11,7 @@ import { detectKitMode, parseKitApp } from "@secretcity/baseline-check/upgradabi
 import { parse as parseYaml } from "yaml";
 import { defaultKitApp, kitAppText, kitSource } from "./kit-app.mjs";
 import { readSnapshot } from "./kit-files.mjs";
+import { KIT_ONLY_SCRIPTS, KIT_ONLY_WORKSPACE_LINE } from "./kit-only.mjs";
 
 const root = new URL("../../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
@@ -116,8 +117,10 @@ export function rewriteFiles(identity, files) {
   const pkg = JSON.parse(files["package.json"]);
   pkg.name = identity.id;
   pkg.version = "0.0.0";
-  // `kit:init` changes only `name` and `version` here: the upgrade check holds the rest of
-  // package.json (the kit's `evals` scripts included) and pnpm-workspace.yaml to the kit's text.
+  // The eval suite is the kit's (copier.yml leaves `evals/` out of a copy); its commands and its
+  // workspace entry go with it, so `vp run evals` does not point at a folder the app does not have.
+  // The upgrade check accepts exactly this absence (kit-only.mjs).
+  for (const script of KIT_ONLY_SCRIPTS) delete pkg.scripts?.[script];
 
   // The Worker and database names come from service.yaml `id` when alchemy.run.ts runs, so there is
   // no stack file to rewrite: the new id in service.yaml is the rename.
@@ -128,9 +131,12 @@ export function rewriteFiles(identity, files) {
       `$1${escapeHtml(identity.description)}$2`,
     );
 
+  const workspace = files["pnpm-workspace.yaml"]?.replace(KIT_ONLY_WORKSPACE_LINE, "");
+
   return [
     ["service.yaml", forgedService],
     ["package.json", `${JSON.stringify(pkg, null, 2)}\n`],
+    ...(workspace === undefined ? [] : [["pnpm-workspace.yaml", workspace]]),
     ["apps/web/index.html", html],
   ];
 }
@@ -198,7 +204,7 @@ function run() {
       process.exit(1);
     }
   }
-  const paths = ["service.yaml", "package.json", "apps/web/index.html"];
+  const paths = ["service.yaml", "package.json", "pnpm-workspace.yaml", "apps/web/index.html"];
   const files = Object.fromEntries(paths.map((path) => [path, read(path)]));
   for (const [path, contents] of rewriteFiles(identity, files)) write(path, contents);
   // Lay the rewritten files out the way `vp check` expects.

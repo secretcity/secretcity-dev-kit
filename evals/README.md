@@ -2,7 +2,7 @@
 
 Ten scripted tasks that show whether an agent can work in an app made from this kit. Each task is run against a fresh `copier copy` of the kit, and a grader of plain checks decides the result. No model is asked whether the work is good: a grader reads files, `git`, `vp run` exit codes, the baseline checker's output and a transcript of the run.
 
-The suite is the kit's, not an app's. `copier.yml` leaves `evals/` out of every copy, so an app has no `evals/` folder (its `evals` scripts and workspace entry stay as the kit ships them, because the upgrade check holds `package.json` and `pnpm-workspace.yaml`). A kit release's results are committed in `evals/results/`.
+The suite is the kit's, not an app's. `copier.yml` leaves `evals/` out of every copy, and `kit:init` takes the `evals` and `evals:graders` scripts and the `evals` workspace entry out of a new app's `package.json` and `pnpm-workspace.yaml`, so an app has neither the folder nor a command that points at it. (A raw `copier copy` still lists them until `kit:init` runs, because the kit itself reads those two files and so they cannot be templates.) A kit release's results are committed in `evals/results/`.
 
 ## Run it
 
