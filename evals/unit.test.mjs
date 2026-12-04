@@ -1169,3 +1169,14 @@ describe("the graders' environment", () => {
     expect(env.XDG_CONFIG_HOME).toBe(join(runDir, ".grader-config"));
   });
 });
+
+describe("an empty .git/worktrees folder", () => {
+  test("is not a redirect; one with an entry is", async () => {
+    const { gitRedirects } = await import("./lib/sh.mjs");
+    const dir = mkdtempSync(join(tmpdir(), "eval-worktrees-"));
+    mkdirSync(join(dir, ".git", "worktrees"), { recursive: true });
+    expect(gitRedirects(dir)).toEqual([]);
+    mkdirSync(join(dir, ".git", "worktrees", "other"));
+    expect(gitRedirects(dir)).toEqual(["worktrees"]);
+  });
+});

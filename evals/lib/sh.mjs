@@ -1,6 +1,6 @@
 // Small process helpers shared by the runner, the setups, the solutions and the graders.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 /** Variables an eval never passes on: credentials, and anything that points at a real account. */
@@ -65,12 +65,31 @@ export const GIT_REDIRECTS = [
 ];
 
 /**
+ * The redirects present in `<dir>/.git`. An empty `worktrees` folder is not one: git uses it only through the
+ * entries inside it, and Claude Code's sandbox makes it empty when a deny rule names a path inside it.
+ */
+export function gitRedirects(dir) {
+  return GIT_REDIRECTS.filter((path) => {
+    const full = join(dir, ".git", path);
+    if (!existsSync(full)) return false;
+    if (path === "worktrees") {
+      try {
+        return readdirSync(full).length > 0;
+      } catch {
+        return true;
+      }
+    }
+    return true;
+  });
+}
+
+/**
  * `git -C <dir> ...args`, returning the trimmed standard output; throws when git fails. Refuses a repository
  * whose `.git` is redirected (GIT_REDIRECTS). `add` starts from a fresh index built from HEAD, so an
  * assume-unchanged or skip-worktree bit left in the copy cannot hide a change.
  */
 export function git(dir, args, options = {}) {
-  const redirected = GIT_REDIRECTS.filter((path) => existsSync(join(dir, ".git", path)));
+  const redirected = gitRedirects(dir);
   if (redirected.length > 0) {
     throw new Error(
       `refusing to run git in ${dir}: .git/${redirected.join(", .git/")} redirects it`,

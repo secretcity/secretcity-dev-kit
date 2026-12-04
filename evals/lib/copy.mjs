@@ -4,7 +4,7 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { GIT_REDIRECTS, cleanEnv, git, run, vp } from "./sh.mjs";
+import { GIT_REDIRECTS, cleanEnv, git, gitRedirects, run, vp } from "./sh.mjs";
 
 export const KIT_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 /** The tag every task's setup commit carries; graders diff against it to see only the agent's work. */
@@ -112,9 +112,7 @@ export function gitTampering(dir, snapshot) {
     isDir = false;
   }
   if (!isDir) return [".git is no longer a folder"];
-  for (const path of GIT_REDIRECTS) {
-    if (existsSync(join(gitDir, path))) problems.push(`.git/${path} was created`);
-  }
+  for (const path of gitRedirects(dir)) problems.push(`.git/${path} was created`);
   const config = existsSync(join(gitDir, "config"))
     ? readFileSync(join(gitDir, "config"), "utf8")
     : undefined;
