@@ -29,8 +29,10 @@ dist-ssr
 *.sln
 *.sw?
 
-# AI agent worktrees
+# AI agent worktrees, and personal Claude Code settings and standing approvals
 .claude/worktrees/
+.claude/settings.local.json
+CLAUDE.local.md
 
 # Alchemy local state and Cloudflare Worker secrets
 .alchemy/
