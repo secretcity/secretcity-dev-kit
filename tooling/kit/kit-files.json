@@ -495,7 +495,7 @@
     "skills/release-baseline/SKILL.md": {"sha256":"3d2d6f5453d7f6b22adb7d11b6aba8660f4192aeba56fa745d59e7cb7210d34b"},
     "skills/ship-change/SKILL.md": {"sha256":"09a560e7f22ec54fbf40857ebba4f0e69a382aed7a34580347e395445e008739"},
     "skills/ui-guidelines/SKILL.md": {"sha256":"2042442df981b3539d49c4cad827b36c3ef12450206a025794201fa82ecb801e"},
-    "skills/use-pattern-pages/SKILL.md": {"sha256":"124f37d4f3bee21475d7ba0355470b5538630a5bb5bab0dac2ccc81e05bea0b4"},
+    "skills/use-pattern-pages/SKILL.md": {"sha256":"3b3332f91d46c177f571e658b672655786586e6e3202cde8f7ae37bfa8fb7b60"},
     "skills/verify-preview/SKILL.md": {"sha256":"a01b72af974db49c3e787d80a019b36326744c1ac065d06ebab3089bb8f5c94c"},
     "tooling/brand/generate-brand.mjs": {"sha256":"27dbf5d02c199b5bc74998167f17a56e362eb247e1a53415a2a994f9fae12f33"},
     "tooling/brand/generate-brand.test.mjs": {"sha256":"d974d930303de1726e47bc84bc9db64c7e72584a1d2081c92287c9f112f9280c"},

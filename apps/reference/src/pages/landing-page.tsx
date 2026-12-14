@@ -82,7 +82,7 @@ const ENTRIES = [
 const START_CODE = `# Start an app from the kit
 vp create app -- --name my-app --tile m --description "One line"
 # Add a page: copy the pattern page that answers your question
-cp apps/web/src/pages/patterns-overview-page.tsx apps/web/src/pages/my-page.tsx`;
+cp apps/reference/src/pages/patterns-overview-page.tsx apps/web/src/app/pages/my-page.tsx`;
 
 function Swatches({ tokens }: { readonly tokens: readonly string[] }) {
   return (
