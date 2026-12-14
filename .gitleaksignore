@@ -1,2 +1,4 @@
 # A made-up canary token in a test fixture (the sandbox self-test), replaced in 77059a6. Not a secret.
 ee8379e29c425e73bff4ef6b500b2b65f0810c5e:evals/unit.test.mjs:generic-api-key:806
+# A made-up Access audience tag in a test fixture on the core/kit-explainer-redesign branch (open draft pull request 18). Not a secret.
+e0acc083dd2c34f295643601af6950b69487e98d:tooling/kit/sync-create-app-template.test.mjs:generic-api-key:93
