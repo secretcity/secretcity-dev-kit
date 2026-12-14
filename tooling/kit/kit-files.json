@@ -3,7 +3,7 @@
   "kit": {"repository":"https://github.com/secretcity/secretcity-dev-kit.git","version":"2.0.0"},
   "forgeFiles": {"github":[".github/"],"gitlab":[".gitlab-ci.yml"]},
   "files": {
-    ".claude/settings.json": {"sha256":"a5928c77307b7e2d401824e99c47e6b4bc36ac01476ec52ff572b2f03590c2a1"},
+    ".claude/settings.json": {"sha256":"b002a631af50fb715d30508ef2c876a5e582f0d9624130d1e96ad8c59835f368"},
     ".claude/skills": {"link":"../skills"},
     ".dev.vars.example": {"sha256":"2cf27158bc4ff5482c04b00777a65661c764ccb6cafa1a356a307eb01ad0a728"},
     ".env.example": {"sha256":"64766b8ed24c58898060ce184b8709477865903e6b5e72c805ce19bbec544ab1"},
