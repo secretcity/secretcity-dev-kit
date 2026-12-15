@@ -53,12 +53,13 @@ Tell a coding agent to do the work for you. For example:
 
 ```text
 Clone https://github.com/secretcity/secretcity-dev-kit.git, read AGENTS.md, and start a new app from
-it called "Chores": a small app my family can use to track chores. Run `vp run ready` before you
-hand back, tell me which checks ran, and give me the exact commands for any step that changes my
-Cloudflare account. Do not deploy it yourself.
+it called "Chores": a small app my family can use to track chores. Run `vp run ready`, have a
+different model review your pull request and merge it yourself, then give me one release card with
+the Preview, screenshots and the exact command for the step that changes my Cloudflare account. Do
+not deploy it yourself.
 ```
 
-[`AGENTS.md`](AGENTS.md) is written for the agent: how to start an app, where everything lives, which files are generated and which steps it hands back to you. It also finds the kit's task skills in [`skills/`](skills) (`.claude/skills` links to it for Claude Code). Each skill ends in a check the agent must pass.
+[`AGENTS.md`](AGENTS.md) is written for the agent: how to start an app, where everything lives, which files are generated, and the only steps that come back to you: the production apply and any data migration. It also finds the kit's task skills in [`skills/`](skills) (`.claude/skills` links to it for Claude Code). Each skill ends in a check the agent must pass.
 
 ## What you get
 
