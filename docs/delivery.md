@@ -2,7 +2,7 @@
 
 <!-- summary: Build, preview and promote a change -->
 
-Part of the [baseline](baseline.md) (rules `BL-7xx`). One pathway for every app and service on one Cloudflare account: a change is built, previewed, verified by an agent and by a person on its Preview, and promoted to production only when a person approves its pull request. Nothing reaches production any other way.
+Part of the [baseline](baseline.md) (rules `BL-7xx`). One pathway for every app and service on one Cloudflare account: a change is built, previewed, verified by an agent on its Preview, reviewed by a different model, and merged by the agent (a merge to `main` deploys nothing). It reaches production only when a person applies it from one release card that shows the Preview, screenshots and the integration impact in plain words, never code; a data migration gets its own card. Nothing reaches production any other way.
 
 ## Tools
 
@@ -40,11 +40,11 @@ The store Worker (`alchemy-state-store`, or the name `service.yaml` `alchemy.sta
 
 ## Environments
 
-| Lane        | Built from                                                                                  | URL                                            | Data                                                                       | Who uses it                                        |
-| ----------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------- |
-| Local       | the working tree, `vp run dev` (`alchemy dev`)                                              | `localhost`                                    | local emulation of D1 and every other binding, state under `.alchemy/`     | the agent while building                           |
-| **Preview** | the stack's `pr-<n>` stage for a pull request                                               | `<id>-pr-<n>.<subdomain>.workers.dev`          | resources named for the stage (`<id>-users-pr-<n>`), never production data | the agent's verification, then the person's review |
-| Production  | the stack's `prod` stage, deployed by a person with `vp run infra:apply <code>` from `main` | the app's hostname, or its workers.dev address | production resources                                                       | everyone                                           |
+| Lane        | Built from                                                                                  | URL                                            | Data                                                                       | Who uses it                                   |
+| ----------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------- |
+| Local       | the working tree, `vp run dev` (`alchemy dev`)                                              | `localhost`                                    | local emulation of D1 and every other binding, state under `.alchemy/`     | the agent while building                      |
+| **Preview** | the stack's `pr-<n>` stage for a pull request                                               | `<id>-pr-<n>.<subdomain>.workers.dev`          | resources named for the stage (`<id>-users-pr-<n>`), never production data | the agent's verification, then the reviewer's |
+| Production  | the stack's `prod` stage, deployed by a person with `vp run infra:apply <code>` from `main` | the app's hostname, or its workers.dev address | production resources                                                       | everyone                                      |
 
 A Preview declares no Access application of its own: the CI token that deploys it cannot create one. Its `ACCESS_AUD` and `ACCESS_TEAM_DOMAIN` bindings come from `PREVIEW_ACCESS_AUD` and `PREVIEW_ACCESS_TEAM_DOMAIN` in the environment of the run, and while they are empty the Worker refuses every request. People sign in as themselves through the Access application those values name. Agents use the `preview-verifier` Access service token (`PREVIEW_AGENT_CLIENT_ID`), and each app maps that token to a seeded preview user in its **preview environment only** (`APP_ENV=preview`; `@secretcity/app-worker` refuses the mapping anywhere else).
 
@@ -59,9 +59,10 @@ flowchart LR
   pr --> pv["Preview: the pr-n stage of the stack"]
   pv --> av["agent verification on the Preview"]
   ci --> av
-  av --> rq["review request to the person"]
-  rq --> ok{"approved?"}
-  ok -- "yes: person merges" --> main["main"] --> prod["person runs vp run infra:apply <code>"]
+  av --> rv["independent review (a different model)"]
+  rv --> ok{"pass?"}
+  ok -- "yes: the agent merges" --> main["main"] --> card["release card to the person"]
+  card --> prod["person runs vp run infra:apply <code>"]
   ok -- "no" --> b
   prod --> post["post-deploy check"]
 ```
@@ -73,29 +74,31 @@ flowchart LR
    - **Preview smoke:** `PREVIEW_URL=<preview URL> vp run preview:verify --pages <paths>` (the root script runs the app's `preview-verify`, [`packages/preview-verify`](../packages/preview-verify/README.md)) checks health (the app's health route), the signed-in shell, each changed page and API route, no console errors, no failed requests, and the contrast audit.
    - **Visual inspection:** the same run captures light- and dark-mode screenshots of every changed page at 1280 and 390 px. The agent looks at them against [design-system.md](design-system.md) (one red per view, square, no shadows, tokens only, sentence case) and records what it checked.
    - The agent posts one **verification report** comment on the PR: Preview URLs, commands and results, pages and screenshots reviewed, anything it could not verify. A PR without a passing report is not ready for review.
-4. **Review request.** Only then does the agent ask the person to review, linking the PR and the Preview. The person checks the Preview themselves.
-5. **Promotion.** The person approves and merges to `main`. A person then runs `vp run infra:apply <code>`, after `vp run infra:plan` showed the plan and its code. Agents never merge to `main`, never deploy, and never apply Alchemy, migrations or secrets; those are operator actions with prepared commands. Clearing a stale apply lock (`vp run infra:unlock -- <lock id>`) is a person's step too, after checking that nothing is applying.
+4. **Independent review.** A reviewer of a different model from the builder (Sonnet 5.5 for Opus 5.5's work; an adversarial reviewer for identity, Access, secrets, infrastructure, CI or the harness) reviews the head commit and posts its verdict. The person is never asked to review, approve or merge, and is never shown code.
+5. **Merge and promotion.** The agent squash-merges the reviewed pull request; a merge to `main` deploys nothing. When production should change, the agent gives the person one release card: the Preview, screenshots, the integration impact and the `vp run infra:plan` result in plain words, and the command `vp run infra:apply <code>`, which the person runs. A data migration gets its own separate card. Agents never deploy, and never apply Alchemy, migrations or secrets. Clearing a stale apply lock (`vp run infra:unlock -- <lock id>`) is a person's step too, after checking that nothing is applying.
 6. **Post-deploy check.** The agent confirms the deploy finished (the address answers and `/api/health` signs in) and re-runs the smoke check against production read-only, and reports. Rollback is a pull request that reverts the change, merged to `main`, then `vp run infra:plan` and `vp run infra:apply <code>` by the person.
 
 ### PR template (summary section)
 
 ```
-Goal:
+Before:
+After:
+What: (one line)
+How:
 Depends on #
-## What and why
 ## Apps touched (and their Preview URLs)
-## Operator steps after merge (exact commands), if any
+## Release and migration impact (none, or what the release card will carry)
 ## Verification report: link to the comment
 ```
 
 ## The PR queue
 
-Several workstreams finish at once. One person (or agent) owns the queue for each repository so the person reviews a short, ordered list instead of a pile:
+Several workstreams finish at once. One agent owns the queue for each repository, has each pull request reviewed by a different model and merges it, so the person sees one release card instead of a pile:
 
 - **Collapse** related branches into one integration branch and one PR when they must ship together or touch the same app (for example, a kit release plus each app's alignment). Close the superseded PRs with a link to the integration PR.
 - **Order** PRs so that dependencies merge first (account stacks before app stacks, the baseline sync before apps that need it). Mark the order in each PR title prefix (`[1/3]`).
 - **Keep fresh**: rebase or merge `main` into queued branches after each merge, re-run CI and the Preview verification, and update the report.
-- **One ask**: the queue's owner sends the reviewer one review request per batch with the PRs in merge order, each with its Preview and report.
+- **One card**: one release card per production apply, with what changed in plain words, each Preview and screenshots; account steps only the person can do are bundled into the same message with every value inline. No review requests.
 - The queue state is visible with `vp run pr:queue` (monorepo only, not in this kit: open PRs, checks, Previews, verification status, conflicts, suggested order).
 
 ## Rules

@@ -6,7 +6,7 @@ summary: Prove a Preview works
 
 # Verify a Preview
 
-The report is what lets a person trust the Preview without redoing your work. Policy: [`docs/delivery.md`](../../docs/delivery.md). The tool: [`packages/preview-verify/README.md`](../../packages/preview-verify/README.md).
+The report is what lets the independent reviewer, and the person's release card, trust the Preview without redoing your work. Policy: [`docs/delivery.md`](../../docs/delivery.md). The tool: [`packages/preview-verify/README.md`](../../packages/preview-verify/README.md).
 
 ## Procedure
 
@@ -24,7 +24,7 @@ Where the repository deploys Previews, the `PR Preview` workflow already ran `pr
 
    Exit code 0 means every check passed. Fix what fails and run again; a failing check goes in the report with its cause only when you could not fix it.
 
-6. **Count operations per request** before asking a person to test. Exercise each changed route locally and read the request's D1 and KV operations from the local explorer observability API. Compare them with production limits: D1 under 1,000 queries per request, KV under 1,000 operations per request, and no write to the same KV key within 1 second of the last. A route over a limit is a defect: fix it (batch queries, cache, debounce the write) and count again; put the counts for each changed route in the report.
+6. **Count operations per request** before review. Exercise each changed route locally and read the request's D1 and KV operations from the local explorer observability API. Compare them with production limits: D1 under 1,000 queries per request, KV under 1,000 operations per request, and no write to the same KV key within 1 second of the last. A route over a limit is a defect: fix it (batch queries, cache, debounce the write) and count again; put the counts for each changed route in the report.
 7. **Separate visual check.** When pages changed (`uiAffected`), hand the work to a separate visual check (another agent or a person) with the Preview URL, the pull request number and the page list. It checks every screenshot against [`docs/design-system.md`](../../docs/design-system.md) (light and dark, 1280 and 390 px) and posts a separate `## UI verification` comment whose `Verdict:` line is `approved`, `approved with notes` or `changes requested`. The automated audit finds contrast; only a viewer sees layout.
 8. **Report.** Take `report.md` (it starts with `## Verification report`), fill its "Looked at" section with the pages checked and what the visual check found (link its comment), and add the original-report result from step 4 and anything you could not verify: data states the Preview lacks, flows behind approval, a feature needing a service the Preview cannot reach. Attach the full command output (a collapsed block or a file link), not only the summary, so anyone can audit what ran. Post it as one pull request comment (a merge request note on `forge: gitlab`; `ship-change` lists the commands).
 9. **Link the `## UI verification` comment** in your report; its screenshots are on the `ui-verification` branch.
