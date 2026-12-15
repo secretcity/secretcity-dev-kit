@@ -3,6 +3,7 @@
   "kit": {"repository":"https://github.com/secretcity/secretcity-dev-kit.git","version":"2.0.0"},
   "forgeFiles": {"github":[".github/"],"gitlab":[".gitlab-ci.yml"]},
   "files": {
+    ".claude/settings.json": {"sha256":"b002a631af50fb715d30508ef2c876a5e582f0d9624130d1e96ad8c59835f368"},
     ".claude/skills": {"link":"../skills"},
     ".dev.vars.example": {"sha256":"2cf27158bc4ff5482c04b00777a65661c764ccb6cafa1a356a307eb01ad0a728"},
     ".env.example": {"sha256":"64766b8ed24c58898060ce184b8709477865903e6b5e72c805ce19bbec544ab1"},
@@ -494,7 +495,7 @@
     "skills/release-baseline/SKILL.md": {"sha256":"3d2d6f5453d7f6b22adb7d11b6aba8660f4192aeba56fa745d59e7cb7210d34b"},
     "skills/ship-change/SKILL.md": {"sha256":"f74262477c101c7d700da3fc9cfa39a0b9b6886bb6075fb36d0114cc14d7c70f"},
     "skills/ui-guidelines/SKILL.md": {"sha256":"2042442df981b3539d49c4cad827b36c3ef12450206a025794201fa82ecb801e"},
-    "skills/use-pattern-pages/SKILL.md": {"sha256":"124f37d4f3bee21475d7ba0355470b5538630a5bb5bab0dac2ccc81e05bea0b4"},
+    "skills/use-pattern-pages/SKILL.md": {"sha256":"3b3332f91d46c177f571e658b672655786586e6e3202cde8f7ae37bfa8fb7b60"},
     "skills/verify-preview/SKILL.md": {"sha256":"775b89a15e74066e99fd3d3491ab4e00373b46b9423dcd74d77e97b4c92bf888"},
     "tooling/brand/generate-brand.mjs": {"sha256":"27dbf5d02c199b5bc74998167f17a56e362eb247e1a53415a2a994f9fae12f33"},
     "tooling/brand/generate-brand.test.mjs": {"sha256":"d974d930303de1726e47bc84bc9db64c7e72584a1d2081c92287c9f112f9280c"},

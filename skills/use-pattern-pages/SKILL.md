@@ -12,7 +12,7 @@ The kit's patterns are on its reference site, https://kit.secretcity.dev, which 
 
 1. Name what you are building in one phrase: a dashboard, a chart, a table, a detail view, a status board, a form, a content page, the shell.
 2. Check `docs/ui-patterns.md` for a recipe. If none fits, pick the nearest page from the tables below and open it on the site.
-3. Read the page's source through the pinned link, copy its structure into `apps/web/src/pages/<name>-page.tsx`, and replace the sample data and words with yours. Keep the components; do not rebuild them by hand. Leave out helpers that only the reference site has.
+3. Read the page's source through the pinned link, copy its structure into `apps/web/src/app/pages/<name>-page.tsx` (the app's folder; `apps/web/src/pages/` is the kit's), and replace the sample data and words with yours. Keep the components; do not rebuild them by hand. Leave out helpers that only the reference site has.
 4. Open the pattern's page on the site beside your page in the app.
 5. Compare in light and dark, at a narrow and a wide width: spacing, heading levels, badge tones, chart colours, empty state.
 
