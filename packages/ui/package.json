@@ -1,11 +1,12 @@
 {
   "name": "@secretcity/ui",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./reading-dashboard.css": "./src/reading-dashboard.css",
     "./tokens.css": "./src/tokens.css",
     "./tailwind-theme.css": "./src/tailwind-theme.css",
     "./secretcity-theme.css": "./src/secretcity-theme.css",

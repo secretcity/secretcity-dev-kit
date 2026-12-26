@@ -1,0 +1,47 @@
+.reading-choice {
+  width: 100%;
+  display: block;
+  text-align: start;
+  color: var(--reading-muted);
+  padding: 12px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.reading-choice strong {
+  color: var(--reading-ink);
+}
+.reading-choice:hover {
+  text-decoration: underline;
+}
+.reading-choice[aria-pressed="true"] {
+  color: var(--reading-selected);
+  background: var(--reading-wash);
+}
+.reading-choice[aria-pressed="true"] strong {
+  color: inherit;
+}
+.reading-chart {
+  position: relative;
+  margin-inline: 6px;
+}
+[data-theme="secretcity"] .reading-chart input[type="range"] {
+  appearance: none;
+  position: absolute;
+  inset: 0 -8px;
+  width: calc(100% + 16px);
+  height: 100%;
+  background: transparent;
+  border: 1px solid var(--reading-muted);
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.reading-chart input::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 100%;
+  background: transparent;
+}
+.reading-chart input::-moz-range-thumb {
+  background: transparent;
+  border: none;
+}

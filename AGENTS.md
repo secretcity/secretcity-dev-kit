@@ -73,7 +73,7 @@ Load the matching skill first; each has a done-check.
 - [Pull request Previews](docs/previews.md): How Previews are built and removed
 - [State](docs/state.md): Where Alchemy keeps state, and backups
 - [Troubleshooting, costs and upgrades](docs/troubleshooting.md): Symptoms, costs and upgrades
-- [UI patterns](docs/ui-patterns.md): Eight recipes for screens
+- [UI patterns](docs/ui-patterns.md): Nine recipes for screens
 - [Keeping an app upgradable](docs/upgrades.md): What an app owns; extension points
 - [Vite+, the toolchain](docs/vite-plus.md): The vp commands and scripts
 

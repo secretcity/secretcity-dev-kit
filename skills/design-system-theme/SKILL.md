@@ -8,6 +8,8 @@ summary: Tokens, app name, tile, rebrand
 
 Colour values live in the selected theme's `tokens.json`, `packages/ui/themes/<brand.theme>/tokens.json` (the kit's own is [`themes/secretcity`](../../packages/ui/themes/secretcity/tokens.json)), and nowhere else. The name, tile and theme come from `service.yaml` `brand`. Everything else is generated, so you edit two sources and regenerate. [Themes](../../docs/design-system.md#themes) describes the theme folder.
 
+Keep a tracked palette under its own declared theme path in `kit-app.json`. A v2.0 theme inherits the new reading roles from its own colours. Override only the roles you need and check selected rows and focus in both modes. In the secretcity.dev wordmark only the dot uses brand red, including on hover.
+
 ## Change the tokens
 
 1. Edit the theme's `tokens.json`. Record anything the kit adds to the upstream system in its `localAdditions` field.

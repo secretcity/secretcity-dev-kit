@@ -14,6 +14,7 @@
 // `kumo` remains the unthemed preset.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { withReadingRoles } from "../../packages/ui/src/theme-files.ts";
 import { parseDocument } from "yaml";
 
 export const root = new URL("../../", import.meta.url);
@@ -59,7 +60,7 @@ export function readTheme(id, base = themesRoot) {
     id,
     dir,
     tokensPath: fileURLToPath(tokensUrl),
-    tokens: JSON.parse(readFileSync(tokensUrl, "utf8")),
+    tokens: withReadingRoles(JSON.parse(readFileSync(tokensUrl, "utf8"))),
     css: existsSync(cssUrl) ? readFileSync(cssUrl, "utf8") : "",
     brandModule: existsSync(new URL("brand.mjs", dir)) ? new URL("brand.mjs", dir) : undefined,
   };

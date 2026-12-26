@@ -31,6 +31,7 @@ export const primaryNavigation: readonly PrimaryNavGroup[] = [
     label: "Patterns",
     items: [
       { href: "/patterns", label: "Overview", icon: SquaresFour },
+      { href: "/patterns/readings", label: "Service health", icon: Pulse },
       { href: "/patterns/charts", label: "Charts", icon: ChartLine },
       { href: "/patterns/status", label: "Status", icon: Pulse },
       { href: "/patterns/services", label: "Services", icon: Table },
@@ -80,6 +81,7 @@ export const siteFooterColumns: readonly SiteFooterColumn[] = [
     title: "Patterns",
     links: [
       { href: "/patterns", label: "Overview dashboard" },
+      { href: "/patterns/readings", label: "Service health" },
       { href: "/patterns/charts", label: "Charts" },
       { href: "/patterns/status", label: "Status lines" },
       { href: "/patterns/services", label: "Tables" },

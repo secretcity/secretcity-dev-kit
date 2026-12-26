@@ -23,6 +23,7 @@ import { Route as KumoThemesRouteImport } from './routes/kumo.themes'
 import { Route as PatternsIndexRouteImport } from './routes/patterns.index'
 import { Route as PatternsChartsRouteImport } from './routes/patterns.charts'
 import { Route as PatternsFlowsRouteImport } from './routes/patterns.flows'
+import { Route as PatternsReadingsRouteImport } from './routes/patterns.readings'
 import { Route as PatternsStatusRouteImport } from './routes/patterns.status'
 import { Route as GuidesDataDisplayIndexRouteImport } from './routes/guides.data-display.index'
 import { Route as GuidesDataDisplayChoosingAChartRouteImport } from './routes/guides.data-display.choosing-a-chart'
@@ -99,6 +100,11 @@ const PatternsFlowsRoute = PatternsFlowsRouteImport.update({
   path: '/patterns/flows',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PatternsReadingsRoute = PatternsReadingsRouteImport.update({
+  id: '/patterns/readings',
+  path: '/patterns/readings',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PatternsStatusRoute = PatternsStatusRouteImport.update({
   id: '/patterns/status',
   path: '/patterns/status',
@@ -139,6 +145,7 @@ export interface FileRoutesByFullPath {
   '/kumo/themes': typeof KumoThemesRoute
   '/patterns/charts': typeof PatternsChartsRoute
   '/patterns/flows': typeof PatternsFlowsRoute
+  '/patterns/readings': typeof PatternsReadingsRoute
   '/patterns/status': typeof PatternsStatusRoute
   '/guides/': typeof GuidesIndexRoute
   '/kumo/': typeof KumoIndexRoute
@@ -160,6 +167,7 @@ export interface FileRoutesByTo {
   '/kumo/themes': typeof KumoThemesRoute
   '/patterns/charts': typeof PatternsChartsRoute
   '/patterns/flows': typeof PatternsFlowsRoute
+  '/patterns/readings': typeof PatternsReadingsRoute
   '/patterns/status': typeof PatternsStatusRoute
   '/guides': typeof GuidesIndexRoute
   '/kumo': typeof KumoIndexRoute
@@ -182,6 +190,7 @@ export interface FileRoutesById {
   '/kumo/themes': typeof KumoThemesRoute
   '/patterns/charts': typeof PatternsChartsRoute
   '/patterns/flows': typeof PatternsFlowsRoute
+  '/patterns/readings': typeof PatternsReadingsRoute
   '/patterns/status': typeof PatternsStatusRoute
   '/guides/': typeof GuidesIndexRoute
   '/kumo/': typeof KumoIndexRoute
@@ -205,6 +214,7 @@ export interface FileRouteTypes {
     | '/kumo/themes'
     | '/patterns/charts'
     | '/patterns/flows'
+    | '/patterns/readings'
     | '/patterns/status'
     | '/guides/'
     | '/kumo/'
@@ -226,6 +236,7 @@ export interface FileRouteTypes {
     | '/kumo/themes'
     | '/patterns/charts'
     | '/patterns/flows'
+    | '/patterns/readings'
     | '/patterns/status'
     | '/guides'
     | '/kumo'
@@ -247,6 +258,7 @@ export interface FileRouteTypes {
     | '/kumo/themes'
     | '/patterns/charts'
     | '/patterns/flows'
+    | '/patterns/readings'
     | '/patterns/status'
     | '/guides/'
     | '/kumo/'
@@ -269,6 +281,7 @@ export interface RootRouteChildren {
   KumoThemesRoute: typeof KumoThemesRoute
   PatternsChartsRoute: typeof PatternsChartsRoute
   PatternsFlowsRoute: typeof PatternsFlowsRoute
+  PatternsReadingsRoute: typeof PatternsReadingsRoute
   PatternsStatusRoute: typeof PatternsStatusRoute
   GuidesIndexRoute: typeof GuidesIndexRoute
   KumoIndexRoute: typeof KumoIndexRoute
@@ -379,6 +392,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PatternsFlowsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/patterns/readings': {
+      id: '/patterns/readings'
+      path: '/patterns/readings'
+      fullPath: '/patterns/readings'
+      preLoaderRoute: typeof PatternsReadingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/patterns/status': {
       id: '/patterns/status'
       path: '/patterns/status'
@@ -429,6 +449,7 @@ const rootRouteChildren: RootRouteChildren = {
   KumoThemesRoute: KumoThemesRoute,
   PatternsChartsRoute: PatternsChartsRoute,
   PatternsFlowsRoute: PatternsFlowsRoute,
+  PatternsReadingsRoute: PatternsReadingsRoute,
   PatternsStatusRoute: PatternsStatusRoute,
   GuidesIndexRoute: GuidesIndexRoute,
   KumoIndexRoute: KumoIndexRoute,

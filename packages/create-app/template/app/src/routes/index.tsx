@@ -31,7 +31,14 @@ function HomeRoute() {
           kit.secretcity.dev
         </a>
         , shows every pattern with sample data, and <code>docs/ui-patterns.md</code> has copy-ready
-        recipes.
+        recipes. For a dashboard, start with the{" "}
+        <a
+          href="https://kit.secretcity.dev/patterns/readings"
+          className="text-ink underline underline-offset-[3px]"
+        >
+          service health pattern
+        </a>
+        .
       </p>
     </section>
   );

@@ -1,10 +1,18 @@
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  readlinkSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vite-plus/test";
 import { parse } from "yaml";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
+const inKit = existsSync(join(root, "apps/reference"));
 const MAX_SKILL_LINES = 150;
 const MAX_DESCRIPTION_CHARACTERS = 1024;
 const REPOSITORY_PATH_PREFIXES = ["apps/", "packages/", "docs/", "tooling/", "migrations/"];
@@ -63,6 +71,21 @@ test("the kit ships its task skills", () => {
   ]);
 });
 
+test("native discovery has exactly one portable link per app skill", () => {
+  const native = join(root, ".agents/skills");
+  expect(readdirSync(native).sort()).toEqual(
+    skillNames.filter((name) => name !== "release-baseline"),
+  );
+  for (const name of readdirSync(native)) {
+    expect(readlinkSync(join(native, name))).toBe("../../skills/" + name);
+    expect(realpathSync(join(native, name, "SKILL.md"))).toBe(
+      join(skillsDirectory, name, "SKILL.md"),
+    );
+  }
+  if (inKit)
+    expect(parse(readFileSync(join(root, "copier.yml"), "utf8"))._preserve_symlinks).toBe(true);
+});
+
 test(".claude/skills is a relative symlink to skills/ so Claude Code finds the skills", () => {
   const link = join(root, ".claude/skills");
   expect(lstatSync(link).isSymbolicLink()).toBe(true);
@@ -112,10 +135,8 @@ for (const name of skillNames) {
     const { body } = readSkillFile(readFileSync(file, "utf8"));
     // The kit's reference site is not in an app made from the kit (copier.yml leaves it out), but
     // the skills point at its pages, so those paths are only checked where the site is.
-    const hasReferenceSite = existsSync(join(root, "apps/reference"));
     const missingPaths = findMentionedRepositoryPaths(body).filter(
-      (path) =>
-        !existsSync(join(root, path)) && (hasReferenceSite || !path.startsWith("apps/reference")),
+      (path) => !existsSync(join(root, path)) && (inKit || !path.startsWith("apps/reference")),
     );
     expect(missingPaths, "paths in backticks that do not exist").toEqual([]);
     const missingLinks = findRelativeLinkTargets(body).filter(

@@ -25,7 +25,7 @@ Start with AGENTS.md: it holds the rules and indexes every doc and skill below.
 - [The reference site](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/reference-site.md): Public site and how it ships
 - [State](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/state.md): Where Alchemy keeps state, and backups
 - [Troubleshooting, costs and upgrades](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/troubleshooting.md): Symptoms, costs and upgrades
-- [UI patterns](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/ui-patterns.md): Eight recipes for screens
+- [UI patterns](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/ui-patterns.md): Nine recipes for screens
 - [Keeping an app upgradable](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/upgrades.md): What an app owns; extension points
 - [Vite+, the toolchain](https://github.com/secretcity/secretcity-dev-kit/blob/main/docs/vite-plus.md): The vp commands and scripts
 
