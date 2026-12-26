@@ -111,6 +111,10 @@ test("an admin's switch request is exactly { enabled: boolean }", () => {
   expect(parseAssistantSwitchRequest("true")).toBeUndefined();
 });
 
-test("the kit leaves the assistant panel to the admin switch: code does not lock it", () => {
-  expect(ASSISTANT_ENABLED_IN_CODE).toBeNull();
+test("the configured assistant starts at the code lock or the default", () => {
+  expect(initialAssistantSetting(ASSISTANT_ENABLED_IN_CODE)).toEqual(
+    ASSISTANT_ENABLED_IN_CODE === null
+      ? { enabled: true, source: "default" }
+      : { enabled: ASSISTANT_ENABLED_IN_CODE, source: "code" },
+  );
 });

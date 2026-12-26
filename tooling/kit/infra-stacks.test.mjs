@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, test } from "vite-plus/test";
+import { withoutSignInSettings } from "./sync-create-app-template.mjs";
 import { makeContext } from "./infra.mjs";
 import { runApply } from "./infra-apply.mjs";
 import { cloneBranch, confirmCheckout, makeGit } from "./infra-git.mjs";
@@ -384,7 +385,9 @@ describe("the account inputs a plan needs, per stack", () => {
   const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
   const contextFor = (stack, requests) => {
     const files = {
-      [`${repoRoot}service.yaml`]: readFileSync(join(repoRoot, "service.yaml"), "utf8"),
+      [`${repoRoot}service.yaml`]: withoutSignInSettings(
+        readFileSync(join(repoRoot, "service.yaml"), "utf8"),
+      ),
       [`${repoRoot}.env`]: `CLOUDFLARE_API_TOKEN=${"p".repeat(40)}\nCLOUDFLARE_ACCOUNT_ID=${"0".repeat(32)}\n`,
     };
     return makeContext({

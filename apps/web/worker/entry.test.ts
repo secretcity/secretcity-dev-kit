@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 import { createSqliteD1Database } from "@secretcity/app-worker/sqlite-d1-test-database";
+import { ASSISTANT_ENABLED_IN_CODE } from "../src/assistant-setting.ts";
 import appWorker from "./entry.ts";
 import type { AppWorkerEnvironment } from "./types.ts";
 
@@ -99,8 +100,17 @@ describe("roles come from the access lists (and optional groups)", () => {
       env,
     );
 
-  test("the assistant panel is on by default, and an admin's switch is kept", async () => {
+  test("an assistant lock wins over the admin switch, which is kept when unlocked", async () => {
     const env = withDatabase({ LOCAL_USER_GROUPS: "admins" });
+    if (ASSISTANT_ENABLED_IN_CODE !== null) {
+      const locked = { enabled: ASSISTANT_ENABLED_IN_CODE, source: "code" };
+      expect(await (await get(env, "/api/app/assistant")).json()).toEqual(locked);
+      const change = await putAssistant(env, { enabled: !ASSISTANT_ENABLED_IN_CODE });
+      expect(change.status).toBe(409);
+      expect(await change.json()).toEqual({ error: "assistant-set-in-code" });
+      expect(await (await get(env, "/api/app/assistant")).json()).toEqual(locked);
+      return;
+    }
     expect(await (await get(env, "/api/app/assistant")).json()).toEqual({
       enabled: true,
       source: "default",

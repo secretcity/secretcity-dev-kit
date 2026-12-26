@@ -193,7 +193,14 @@ describe("the built Worker has no local identity (decision 0003, section 1)", ()
         root: join(root, "apps/web"),
         configFile: false,
         logLevel: "silent",
-        build: { ssr: "worker/index.ts", outDir, minify: false, write: true },
+        build: {
+          ssr: "worker/index.ts",
+          outDir,
+          minify: false,
+          write: true,
+          // Workers load compiled Wasm as a separate module. Keep every JS import in this probe.
+          rolldownOptions: { external: /\.wasm$/ },
+        },
         ssr: { noExternal: true, target: "webworker" },
       });
       return readdirSync(outDir)
