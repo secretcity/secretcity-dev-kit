@@ -4,6 +4,7 @@ import type { AccessCredentials } from "./access-credentials.ts";
 import {
   parseContrastAuditResult,
   toFailedRequest,
+  unboundTahananProbe,
   type ObservedRequest,
   type ShellSnapshot,
 } from "./page-checks.ts";
@@ -100,6 +101,7 @@ export async function launchPreviewBrowser(options: {
   readonly executablePath: string;
   readonly previewUrl: string;
   readonly credentials: AccessCredentials;
+  readonly expectUnboundTahanan?: boolean;
 }): Promise<PreviewBrowser> {
   const { executablePath, previewUrl, credentials } = options;
   const previewOrigin = new URL(previewUrl).origin;
@@ -115,6 +117,7 @@ export async function launchPreviewBrowser(options: {
   });
   let consoleErrors = new Set<string>();
   let observed: ObservedRequest[] = [];
+  let probe: ReturnType<typeof unboundTahananProbe> | undefined;
   async function openPage(): Promise<Page> {
     const nextPage = await browser.newPage();
     // An installable app (finance's PWA) registers a service worker on the first page load and the
@@ -133,13 +136,31 @@ export async function launchPreviewBrowser(options: {
     });
 
     nextPage.on("console", (message) => {
-      if (message.type() === "error") consoleErrors.add(message.text());
+      if (message.type() !== "error") return;
+      const text = message.text();
+      if (!probe?.deferDiagnostic(message.location().url, text, message.args().length)) {
+        consoleErrors.add(text);
+      }
     });
     nextPage.on("pageerror", (error) => {
       consoleErrors.add(error instanceof Error ? error.message : String(error));
     });
     nextPage.on("response", (response) => {
-      observed.push({ url: response.url(), status: response.status(), failureText: "" });
+      const request = response.request();
+      const url = response.url();
+      const status = response.status();
+      if (
+        probe?.accepts({
+          url,
+          status,
+          method: request.method(),
+          resourceType: request.resourceType(),
+          redirected: request.redirectChain().length > 0,
+        })
+      ) {
+        return;
+      }
+      observed.push({ url, status, failureText: "" });
     });
     nextPage.on("requestfailed", (request) => {
       observed.push({
@@ -157,6 +178,7 @@ export async function launchPreviewBrowser(options: {
     async visit(path, mode) {
       consoleErrors = new Set();
       observed = [];
+      probe = options.expectUnboundTahanan ? unboundTahananProbe(previewUrl) : undefined;
       await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: mode }]);
       await page.setViewport({ width: 1280, height: VIEWPORT_HEIGHT[1280] ?? 900 });
       let status: number | undefined;
@@ -174,6 +196,7 @@ export async function launchPreviewBrowser(options: {
           `navigation failed: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
+      for (const diagnostic of probe?.unmatched() ?? []) consoleErrors.add(diagnostic);
       const finalUrl = page.url();
       const failed = observed.flatMap((request) => toFailedRequest(request, previewUrl) ?? []);
       if (

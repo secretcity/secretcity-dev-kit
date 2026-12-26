@@ -7,6 +7,7 @@ import {
   parsePagePaths,
   redactSecrets,
   toFailedRequest,
+  unboundTahananProbe,
 } from "./page-checks.ts";
 
 const PREVIEW = "https://pr-4-kit.example.workers.dev/";
@@ -43,6 +44,54 @@ describe("toFailedRequest", () => {
     expect(
       toFailedRequest({ url: "not a url", status: 500, failureText: "" }, PREVIEW),
     ).toBeUndefined();
+  });
+});
+
+describe("unboundTahananProbe", () => {
+  const url = `${PREVIEW}_tahanan/health`;
+  const response = { url, method: "GET", status: 404, resourceType: "fetch", redirected: false };
+  const diagnostic =
+    "Failed to load resource: the server responded with a status of 404 (Not Found)";
+
+  test("only a direct GET to this Preview's exact probe can be absent", () => {
+    const probe = unboundTahananProbe(PREVIEW);
+    expect(probe.accepts(response)).toBe(true);
+    expect(probe.accepts({ ...response, resourceType: "xhr" })).toBe(true);
+    for (const change of [
+      { method: "POST" },
+      { method: "HEAD" },
+      { resourceType: "document" },
+      { resourceType: "script" },
+      { redirected: true },
+      { url: "https://other.example/_tahanan/health" },
+      { url: `${url}?extra=1` },
+      { url: `${url}/` },
+      { url: `${PREVIEW}api/health` },
+      { status: 200 },
+      { status: 401 },
+      { status: 403 },
+      { status: 500 },
+      { status: 503 },
+    ]) {
+      expect(probe.accepts({ ...response, ...change })).toBe(false);
+    }
+    const failureText = "net::ERR_CONNECTION_RESET";
+    expect(toFailedRequest({ url, status: undefined, failureText }, PREVIEW)).toBeDefined();
+    expect(evaluateHealthResponse("/_tahanan/health", 404, {})).toMatchObject({ status: "fail" });
+  });
+
+  test("only one matching Chrome diagnostic is covered per response, in either order", () => {
+    const probe = unboundTahananProbe(PREVIEW);
+    expect(probe.deferDiagnostic(url, diagnostic, 1)).toBe(false);
+    expect(probe.deferDiagnostic(url, "application error", 0)).toBe(false);
+    expect(probe.deferDiagnostic(undefined, diagnostic, 0)).toBe(false);
+    expect(probe.deferDiagnostic(PREVIEW, diagnostic, 0)).toBe(false);
+    expect(probe.deferDiagnostic(url, diagnostic, 0)).toBe(true);
+    expect(probe.unmatched()).toEqual([diagnostic]);
+    expect(probe.accepts(response)).toBe(true);
+    expect(probe.unmatched()).toEqual([]);
+    expect(probe.deferDiagnostic(url, diagnostic, 0)).toBe(true);
+    expect(probe.unmatched()).toEqual([diagnostic]);
   });
 });
 
