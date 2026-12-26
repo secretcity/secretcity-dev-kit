@@ -61,3 +61,21 @@ test("a 2.0 palette supplies missing reading colours without changing any input"
   expect(resolved.color.tokens.find((token) => token.name === "reading-wash")).toBeUndefined();
   expect(theme.color.tokens).toHaveLength(3);
 });
+
+test("inverted information badges in a 2.0 palette do not invert the selected row", () => {
+  const surface = { light: "#ffffff", dark: "#101010" };
+  const ink = { light: "#111111", dark: "#fafafa" };
+  const resolved = withReadingRoles({
+    color: {
+      tokens: [
+        { name: "surface", value: surface },
+        { name: "surface-raised", value: surface },
+        { name: "ink", value: ink },
+        { name: "info-text", value: surface },
+        { name: "info-wash", value: ink },
+      ],
+    },
+  }).color.tokens;
+  expect(resolved.find((token) => token.name === "reading-selected")?.value).toEqual(ink);
+  expect(resolved.find((token) => token.name === "reading-wash")?.value).toEqual(surface);
+});

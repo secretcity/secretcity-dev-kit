@@ -1,6 +1,7 @@
-// Reads the theme folders in packages/ui/themes/ for tests: every theme is held to the same rules.
+// Reads the theme folders for generation and tests. Both use the same compatibility defaults.
 // Node only; never imported by the browser bundle.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { contrastRatio } from "./contrast.ts";
 import type { ColorTokenName } from "./color-tokens.ts";
 
 const themesDir = new URL("../themes/", import.meta.url);
@@ -48,7 +49,7 @@ const readingDefaults = {
   "reading-line": "line",
   "reading-focus": "ink",
   "reading-selected": "info-text",
-  "reading-wash": "info-wash",
+  "reading-wash": "surface-raised",
   "reading-good": "data-good-text",
   "reading-warning": "ink",
   "reading-fault": "data-critical-text",
@@ -59,7 +60,24 @@ export function withReadingRoles(theme: TokenFile): TokenFile {
   for (const [name, source] of Object.entries(readingDefaults)) {
     const fallback = tokens.find((token) => token.name === source);
     if (fallback && !tokens.some((token) => token.name === name)) {
-      tokens.push({ name, value: fallback.value });
+      // 2.0 only required badge text to contrast with its own fill. Preserve
+      // the hue when readable on both reading surfaces, else use proven ink.
+      const ink = tokens.find((token) => token.name === "ink");
+      const isBadgeText = source.endsWith("-text");
+      const readable =
+        !isBadgeText ||
+        tokens
+          .filter((token) => ["surface", "surface-raised"].includes(token.name))
+          .every((surface) =>
+            (["light", "dark"] as const).every(
+              (mode) =>
+                contrastRatio(
+                  typeof fallback.value === "string" ? fallback.value : fallback.value[mode],
+                  typeof surface.value === "string" ? surface.value : surface.value[mode],
+                ) >= 4.5,
+            ),
+          );
+      tokens.push({ name, value: readable || !ink ? fallback.value : ink.value });
     }
   }
   return { ...theme, color: { ...theme.color, tokens } };

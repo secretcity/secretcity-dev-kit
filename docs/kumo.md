@@ -55,6 +55,8 @@ Each override below is in `secretcity-overrides.css` or `secretcity-theme.css`, 
 
 The workspace pins `@cloudflare/kumo` at 2.22.0. Use its per-component imports and keep the Tailwind source scan, theme order and CSP provider. The reading list uses `LayerDialog.Content` with an explicit focus return target. At phone widths Kumo presents a full-width sheet. Check the actual browser interaction with the reference package's `test:readings` command and inspect every Kumo page in light and dark after an upgrade.
 
+Each preset sample on the theme page sets its own colour scheme and a matching token surface so its labels stay readable in the opposite page mode.
+
 Within `.sc-readings` only, Kumo uses these overrides. Outside it the existing mappings below still apply.
 
 | Kumo variables                                                                       | Corresponding reading roles                        |

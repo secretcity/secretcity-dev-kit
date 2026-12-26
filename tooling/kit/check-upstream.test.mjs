@@ -130,7 +130,7 @@ describe.skipIf(!inKit)("kit tooling", () => {
       ],
       [
         "values file outside its keys",
-        (a) => a.edit("service.yaml", "version: 2.0.0", "version: 9.9.9"),
+        (a) => a.edit("service.yaml", /version: \d+\.\d+\.\d+/, "version: 9.9.9"),
         [["service.yaml", "values-outside-keys"]],
       ],
       [
@@ -264,10 +264,7 @@ describe.skipIf(!inKit)("kit tooling", () => {
       app.write("apps/web/src/routeTree.gen.ts", "// regenerated\n");
       app.write("apps/web/src/brand.ts", "// regenerated\n");
       app.edit("service.yaml", "tile: d", "tile: z");
-      app.write(
-        "package.json",
-        app.read("package.json").replace('"version": "2.0.0"', '"version": "0.0.0"'),
-      );
+      app.edit("package.json", /"version": "\d+\.\d+\.\d+"/, '"version": "0.0.0"');
       app.write(
         "apps/web/package.json",
         app

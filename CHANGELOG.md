@@ -17,7 +17,7 @@ Releases are Git tags (`copier copy --vcs-ref <tag>`). The baseline contract the
 
 ### Migrating an app on 2.0.0
 
-1. On a clean branch in a tracked app run `copier update --trust --vcs-ref v2.1.0`. Resolve conflicts keeping your identity, palette, routes and navigation. Detached apps stay detached.
+1. On a clean branch in a tracked app run `copier update --trust --vcs-ref v2.1.0`. Keep the app name and version in `package.json` on conflict. Regenerate the token table in `docs/design-system.md` from your own theme. Keep your routes and navigation. Detached apps stay detached.
 2. Set `kit.tag` to `v2.1.0` in `kit-app.json` and `baseline.version` to `2.1.0` in `service.yaml`. Run `vp install`, then regenerate tokens, brand, frame, baseline migrations and agent index as described in the [README](README.md#taking-a-release).
 3. Run `vp run build`, `vp run create-app:sync-template` and `vp run ready`. Review the diff and custom screens in both modes. Adopt by pull request. To roll back, revert the adoption PR and restore the previous lock and pin together. Never move a released tag.
 

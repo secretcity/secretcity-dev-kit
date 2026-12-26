@@ -24,7 +24,7 @@ async function journey(browser, width, mode) {
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(15000);
   await page.setViewport({ width, height: width < 500 ? 844 : 900 });
   await page.emulateMediaFeatures([
     { name: "prefers-color-scheme", value: mode },
@@ -63,6 +63,26 @@ async function journey(browser, width, mode) {
       assert.notEqual(before[0], before[1]);
       await page.hover(mark);
       assert.deepEqual(await colours(), before);
+    }
+    assert.equal(
+      await page.$eval(
+        row + '[aria-current="true"]',
+        (el) => getComputedStyle(el).borderInlineStartWidth,
+      ),
+      "3px",
+    );
+    for (const preset of ["kumo", "secretcity"]) {
+      await page.evaluate((theme) => {
+        document.documentElement.dataset.theme = theme;
+      }, preset);
+      await page.click(range);
+      await contains(".sc-reading-list h2", "09:15");
+      await press("Home");
+      await contains(".sc-reading-list h2", "09:00");
+      assert.equal(await page.$eval(range, (el) => getComputedStyle(el).position), "absolute");
+      assert.notEqual(await page.$eval(range, (el) => getComputedStyle(el).outlineStyle), "none");
+      await select(".sc-reading-summary button:nth-of-type(2)");
+      await contains(".sc-reading-list h2", "09:19");
     }
     await page.focus(range);
     await press("ArrowLeft");

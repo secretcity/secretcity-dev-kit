@@ -46,6 +46,7 @@
 .sc-reading-controls [aria-pressed="true"] {
   background: var(--reading-wash);
   color: var(--reading-selected);
+  text-decoration: underline;
 }
 .sc-reading-count {
   color: var(--reading-muted);
@@ -73,7 +74,8 @@
 .sc-reading-row[aria-current="true"] {
   color: var(--reading-selected);
   background: var(--reading-wash);
-  box-shadow: inset 3px 0 var(--reading-selected);
+  border-inline-start: 3px solid var(--reading-selected);
+  padding-inline-start: 7px;
 }
 .sc-reading-value {
   text-align: end;
@@ -116,7 +118,7 @@
   .sc-reading-controls button {
     min-height: 44px;
   }
-  .sc-reading-controls [aria-pressed]:last-child {
+  .sc-reading-controls > button[aria-pressed]:last-child {
     display: none;
   }
   .sc-reading-row {
