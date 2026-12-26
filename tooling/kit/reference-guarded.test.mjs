@@ -1,6 +1,7 @@
 // The reference stack through the guarded commands with the stack's own `stackSettings` (read from
 // apps/reference/alchemy.run.ts, not a fake): the adopt guard runs for `--stack reference`, and the
 // reference stack refuses every adopted and every deferred-adoption row, because it never adopts.
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
@@ -28,6 +29,12 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const source = readFileSync(`${root}apps/reference/alchemy.run.ts`, "utf8");
 const exported = readReferenceStackSettings();
 
+test("the release includes a single lowercase account digest", () => {
+  expect(readFileSync(`${root}apps/reference/production-account.sha256`, "utf8")).toMatch(
+    /^[a-f0-9]{64}\n$/,
+  );
+});
+
 const settings = {
   stack: NAME,
   stackKey: "reference",
@@ -35,7 +42,7 @@ const settings = {
   branch: "release",
   stateStore: STORE,
   repository: "acme/demo-app",
-  pinnedAccount: ACCOUNT,
+  pinnedAccount: createHash("sha256").update(ACCOUNT).digest("hex"),
   accountId: ACCOUNT,
   tools: { installed: { ...TOOLS }, catalog: { ...TOOLS } },
 };

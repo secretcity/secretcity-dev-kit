@@ -6,6 +6,12 @@ The reference site (`apps/reference`) is the kit's public showcase: every patter
 
 This page says how the site is built, how a release reaches it, how it gets its address `kit.secretcity.dev`, and what the owner runs.
 
+## Production account
+
+The reference stack checks the lowercase, 32-character Cloudflare account ID against the SHA-256 digest in `apps/reference/production-account.sha256`. The digest covers the ID as UTF-8 without a newline. Plan, apply and unlock refuse a missing, malformed or mismatched pin. The app stack separately requires `service.yaml` to pin its own `cloudflare.accountId`. Copier omits the reference site and its pin.
+
+Before a first release or a change of account, identify the intended zone owner independently with authenticated `cf`, verify the account and review the fingerprint change by PR. Never substitute the deployment credential as the source of the expected pin. A local edit cannot change the guarded clone of the published release. The owner must also confirm the shared store, private export bucket and repository record for this stack before planning. A successful release workflow only verifies the build.
+
 ## What gets deployed
 
 One Cloudflare Worker that serves static assets and runs no code of its own. Its Alchemy stack is `apps/reference/alchemy.run.ts`, separate from the app stack in the repository root:
@@ -27,7 +33,7 @@ The site's headers are in `apps/reference/public/_headers`: the app's policy (sa
 
 Workers Builds is not used. The site is built and uploaded by Alchemy, from the machine of the person who applies it, and it is always built from the `release` branch:
 
-1. A release is an annotated tag (`v2.1.0`). After the tag exists, the owner moves the `release` branch to the same commit (see [Releasing a new version](#releasing-a-new-version)). On this personal repository only the owner and collaborators with write access can push to it, and the owner protects the branch so that every move is a fast-forward and the branch cannot be deleted ([Protect the release branch](#protect-the-release-branch)). Nothing builds the site from `main`.
+1. A release is an annotated tag (`v2.1.1`). After the tag exists, the owner moves the `release` branch to the same commit (see [Releasing a new version](#releasing-a-new-version)). On this personal repository only the owner and collaborators with write access can push to it, and the owner protects the branch so that every move is a fast-forward and the branch cannot be deleted ([Protect the release branch](#protect-the-release-branch)). Nothing builds the site from `main`.
 2. `.github/workflows/reference-release.yml` runs when `release` moves. It uses no Cloudflare credential and applies nothing. It checks that the commit is the one the tag names, builds the site, and prints the offline plan.
 3. The owner then plans and applies from a checkout of `release`, with the guarded commands and `--stack reference`.
 
@@ -168,5 +174,5 @@ To turn the domain off again, plan and apply without the value: the plan shows t
 ## Releasing a new version
 
 1. Tag the release (the release procedure's tag command; the tag is annotated).
-2. Move `release` to the tag: `git push origin 'v2.1.0^{commit}:refs/heads/release'` (a fast-forward when the tag is newer; the protection above refuses anything else).
+2. Move `release` to the tag: `git push origin 'v2.1.1^{commit}:refs/heads/release'` (a fast-forward when the tag is newer; the protection above refuses anything else).
 3. The workflow checks it. Run O5's first command, then the guarded `infra:plan` and `infra:apply`, with `KIT_REFERENCE_DOMAIN=kit.secretcity.dev` set on both so the domain stays on.

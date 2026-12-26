@@ -127,7 +127,7 @@ describe("a generated web app", () => {
     expect(built.text.get("vite.config.ts")).toContain("tanstackRouter(");
     expect(built.text.get("AGENTS.md")).toContain("use-pattern-pages");
     expect(built.text.get("AGENTS.md")).toContain(
-      "blob/v2.1.0/docs/ui-patterns.md#9-linked-readings",
+      "blob/v2.1.1/docs/ui-patterns.md#9-linked-readings",
     );
     // The kit ships a recipe link. A Copier app owns its home page.
     if (!existsSync(resolve(process.cwd(), "../../kit-app.json"))) {

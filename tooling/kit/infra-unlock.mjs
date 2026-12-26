@@ -31,6 +31,7 @@ export async function runUnlock(argv, ctx) {
   const names = namesProblem({ stack: settings.stack, stateStore: settings.stateStore });
   if (names) throw new Stop(names);
   const pin = accountProblem({
+    stackKey: settings.stackKey,
     pinned: settings.pinnedAccount,
     fromEnvironment: settings.accountId,
   });

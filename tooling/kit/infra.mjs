@@ -103,6 +103,7 @@ export function makeContext({
     env,
     readText: overrides.readText ?? readTextFile,
   });
+  if (loaded.accountId) secrets.add(loaded.accountId);
   if (loaded.token) {
     secrets.add(loaded.token);
     secrets.add(createHash("sha256").update(loaded.token).digest("hex"));
@@ -150,7 +151,12 @@ export function makeContext({
       branch: stackChoice.branch,
       stateStore: loaded.stateStore,
       repository: loaded.repository,
-      pinnedAccount: loaded.pinnedAccount,
+      pinnedAccount:
+        stackChoice.key === "reference"
+          ? (overrides.readText ?? readTextFile)(
+              `${base}apps/reference/production-account.sha256`,
+            )?.trim()
+          : loaded.pinnedAccount,
       accountId: loaded.accountId,
       tools: { installed: (overrides.installedTools ?? readInstalledToolVersions)(), catalog },
     };

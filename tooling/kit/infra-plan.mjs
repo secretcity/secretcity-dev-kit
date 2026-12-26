@@ -236,9 +236,11 @@ export async function runPlan(argv, ctx) {
   const checkout = ctx.checkout();
   const reasons = [];
   const pin = accountProblem({
+    stackKey: settings.stackKey,
     pinned: settings.pinnedAccount,
     fromEnvironment: settings.accountId,
   });
+  if (pin && settings.stackKey === "reference") throw new Stop(pin);
   if (pin) reasons.push(pin);
 
   const store = await ctx.storeCheck();

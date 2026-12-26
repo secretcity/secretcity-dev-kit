@@ -2,6 +2,7 @@
 // escaping. Each returns a problem sentence (or nothing); the commands turn it into `STOP:`.
 // docs/design/guarded-apply.md lists the cases in "Must refuse"; infra-guard.test.mjs holds one
 // test per row.
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -232,7 +233,21 @@ const ACCOUNT_ID = /^[0-9a-f]{32}$/;
  * The production account the repository pins (`service.yaml` `cloudflare.accountId`) against the
  * one the credentials name. Returns a problem sentence or `undefined`.
  */
-export function accountProblem({ pinned, fromEnvironment }) {
+export function accountProblem({ stackKey, pinned, fromEnvironment }) {
+  // The public reference has a separate pin. Never accept an app pin or an
+  // environment-provided replacement when its reviewed digest is missing.
+  if (stackKey === "reference") {
+    if (typeof pinned !== "string" || !/^[a-f0-9]{64}$/.test(pinned)) {
+      return "apps/reference/production-account.sha256 must contain one reviewed SHA-256 digest";
+    }
+    if (typeof fromEnvironment !== "string" || !ACCOUNT_ID.test(fromEnvironment)) {
+      return "The reference account requires a 32-character lowercase hexadecimal CLOUDFLARE_ACCOUNT_ID";
+    }
+    if (createHash("sha256").update(fromEnvironment).digest("hex") !== pinned) {
+      return "CLOUDFLARE_ACCOUNT_ID does not match the reviewed reference account";
+    }
+    return undefined;
+  }
   if (pinned === undefined || pinned === null || pinned === "") {
     return "service.yaml cloudflare.accountId is empty. Put the 32-character id of the production account there (it identifies the account and is not a secret), commit it through a pull request, and run infra:plan again";
   }
