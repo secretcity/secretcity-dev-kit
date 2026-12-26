@@ -76,6 +76,53 @@ export function toFailedRequest(
     : undefined;
 }
 
+/**
+ * One visit with an explicitly unbound dock. Chrome can report a failed resource before or after
+ * its HTTP response. Match at most one browser diagnostic per direct, same-origin GET 404.
+ */
+export function unboundTahananProbe(previewUrl: string) {
+  const url = new URL("/_tahanan/health", previewUrl).href;
+  const prefix = "Failed to load resource: the server responded with a status of 404";
+  const diagnostics: string[] = [];
+  let responses = 0;
+  return {
+    accepts(response: {
+      url: string;
+      method: string;
+      status: number;
+      resourceType: string;
+      redirected: boolean;
+    }): boolean {
+      if (
+        response.url !== url ||
+        response.method !== "GET" ||
+        response.status !== 404 ||
+        response.redirected ||
+        (response.resourceType !== "fetch" && response.resourceType !== "xhr")
+      ) {
+        return false;
+      }
+      responses += 1;
+      return true;
+    },
+    deferDiagnostic(location: string | undefined, text: string, argumentCount: number): boolean {
+      // A page's console.error has arguments. Chrome's own network diagnostic has none.
+      if (
+        location !== url ||
+        argumentCount !== 0 ||
+        (text !== `${prefix} (Not Found)` && text !== `${prefix} ()`)
+      ) {
+        return false;
+      }
+      diagnostics.push(text);
+      return true;
+    },
+    unmatched(): readonly string[] {
+      return diagnostics.slice(responses);
+    },
+  };
+}
+
 /** Judges the health route response: 200 and `{ "status": "ok" }`. */
 export function evaluateHealthResponse(
   healthPath: string,

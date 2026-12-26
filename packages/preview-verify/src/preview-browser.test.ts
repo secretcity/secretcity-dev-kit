@@ -1,11 +1,14 @@
 /// <reference types="node" />
 
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import { findChromeExecutable } from "./find-chrome.ts";
 import { launchPreviewBrowser, type PreviewBrowser } from "./preview-browser.ts";
+import { runCommandLine } from "./preview-verify-cli.ts";
 
 function chromeOrUndefined(): string | undefined {
   try {
@@ -41,13 +44,28 @@ const LAZY_IMAGE_HTML = `<!doctype html><title>lazy</title>
 <div style="height: 6000px"></div>
 <img id="lazy" alt="" width="16" height="16" loading="lazy" src="/lazy.png">`;
 
+let probeStatus = 404;
 let server: Server;
 let previewUrl = "";
 let browser: PreviewBrowser | undefined;
 
 beforeAll(async () => {
   server = createServer((request, response) => {
-    if (request.url === "/sw.js") {
+    if (request.url === "/api/health") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end('{"status":"ok"}');
+    } else if (request.url === "/_tahanan/health") {
+      response.writeHead(probeStatus, { "cache-control": "no-store" });
+      response.end(probeStatus === 200 ? "ok" : "unavailable");
+    } else if (request.url === "/dock" || request.url === "/noisy") {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end(`<!doctype html><html data-theme="secretcity"><title>Probe</title>
+        <button aria-label="Account menu for Test">Test</button>
+        <script>
+          fetch("/_tahanan/health");
+          if (location.pathname === "/noisy") console.error("app error");
+        </script></html>`);
+    } else if (request.url === "/sw.js") {
       response.writeHead(200, { "content-type": "text/javascript" });
       response.end(SERVICE_WORKER_JS);
     } else if (request.url === "/lazy") {
@@ -117,4 +135,70 @@ test.skipIf(chrome === undefined)(
     expect(outcome).toMatchObject({ status: 200, consoleErrors: [] });
   },
   30_000,
+);
+
+test.skipIf(chrome === undefined)(
+  "the CLI accepts the unbound 404 only with explicit opt-in",
+  async () => {
+    if (!chrome || !browser) throw new Error("Chrome did not start");
+    const strict = await browser.visit("/dock", "light");
+    expect(strict.failedRequests).toContainEqual(
+      expect.objectContaining({ url: `${previewUrl}/_tahanan/health`, status: 404 }),
+    );
+    const out = mkdtempSync(join(tmpdir(), "preview-probe-"));
+    try {
+      const code = await runCommandLine(
+        [
+          "--url",
+          previewUrl,
+          "--app-dir",
+          out,
+          "--pages",
+          "/dock",
+          "--out",
+          out,
+          "--expect-unbound-tahanan",
+          "--json",
+        ],
+        out,
+        { CHROME_PATH: chrome },
+      );
+      expect(code).toBe(0);
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  },
+  120_000,
+);
+
+test.skipIf(chrome === undefined)(
+  "a healthy dock passes, a 503 and an unrelated console error remain visible",
+  async () => {
+    if (!chrome) throw new Error("Chrome did not start");
+    const optedIn = await launchPreviewBrowser({
+      executablePath: chrome,
+      previewUrl,
+      credentials: { headers: {}, secrets: [] },
+      expectUnboundTahanan: true,
+    });
+    try {
+      probeStatus = 200;
+      const healthy = await optedIn.visit("/dock", "light");
+      expect(healthy.failedRequests).toEqual([]);
+      expect(healthy.consoleErrors).toEqual([]);
+      probeStatus = 503;
+      const broken = await optedIn.visit("/dock", "dark");
+      expect(broken.failedRequests).toContainEqual(
+        expect.objectContaining({ url: `${previewUrl}/_tahanan/health`, status: 503 }),
+      );
+      probeStatus = 404;
+      const noisy = await optedIn.visit("/noisy", "dark");
+      expect(noisy.failedRequests).toEqual([]);
+      expect(noisy.consoleErrors).toEqual(["app error"]);
+    } finally {
+      probeStatus = 404;
+      await optedIn.close();
+    }
+  },
+  120_000,
 );

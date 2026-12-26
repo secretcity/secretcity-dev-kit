@@ -15,7 +15,7 @@ import { DEFAULT_HEADING_TEXT, formatReportHeading } from "./verification-report
 import { PAGE_TIMEOUT_MS, verifyPreview } from "./verify-preview.ts";
 
 const USAGE =
-  "Usage: preview-verify --url <preview url> --app-dir <dir> [--pages /,/profile] [--out <dir>] [--health /api/health] [--heading <text>] [--page-timeout <seconds>] [--site] [--json]";
+  "Usage: preview-verify --url <preview url> --app-dir <dir> [--pages /,/profile] [--out <dir>] [--health /api/health] [--heading <text>] [--page-timeout <seconds>] [--site] [--expect-unbound-tahanan] [--json]";
 
 /** The app identity `preview-verify` reads from the nearest service.yaml. */
 export interface AppIdentity {
@@ -61,6 +61,7 @@ export async function runCommandLine(
         heading: { type: "string", default: DEFAULT_HEADING_TEXT },
         "page-timeout": { type: "string" },
         site: { type: "boolean" },
+        "expect-unbound-tahanan": { type: "boolean" },
         json: { type: "boolean" },
       },
       strict: true,
@@ -101,6 +102,7 @@ export async function runCommandLine(
     const browser = await launchPreviewBrowser({
       executablePath: findChromeExecutable({ env, platform: process.platform, exists: existsSync }),
       previewUrl: values.url,
+      expectUnboundTahanan: values["expect-unbound-tahanan"] === true,
       credentials,
     });
     try {
