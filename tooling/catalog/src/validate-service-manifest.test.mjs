@@ -369,6 +369,23 @@ test("alchemy.stateStore takes a Worker name and a hostname, both optional", () 
   ]);
 });
 
+test("a web app can pin its production account with or without a custom domain", () => {
+  const check = (extra) =>
+    validateServiceManifest(
+      { ...validV3, cloudflare: { ...validV3.cloudflare, ...extra } },
+      process.cwd(),
+    );
+  const accountId = "0123456789abcdef0123456789abcdef";
+  expect(check({ accountId })).toEqual([]);
+  expect(check({ accountId, domain: "app.example.com" })).toEqual([]);
+  for (const invalid of [null, 1, "", "bad", accountId.toUpperCase()]) {
+    expect(check({ accountId: invalid })).toEqual([
+      "service.cloudflare.accountId must be a 32-character lowercase hexadecimal account id.",
+    ]);
+  }
+  expect(check({ accountId, unknown: true })).not.toEqual([]);
+});
+
 test("cloudflare.domain is optional and takes a hostname", () => {
   const check = (domain) =>
     validateServiceManifest(

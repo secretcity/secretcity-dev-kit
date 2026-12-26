@@ -37,6 +37,7 @@ export const DEFAULT_VALUES: Readonly<Record<string, readonly string[]>> = {
     "brand",
     "access",
     "alchemy",
+    "cloudflare.accountId",
     "cloudflare.domain",
     "frame",
     "doppler",

@@ -10,7 +10,7 @@ export interface BuiltApp {
   readonly binary: ReadonlyMap<string, Uint8Array>;
 }
 
-const BINARY_FILE = /\.(?:png|ico|woff2)$/;
+const BINARY_FILE = /\.(?:png|ico|woff2|wasm)$/;
 const decoder = new TextDecoder();
 
 /** Local state and secret files every baseline app keeps out of Git (BL-705), whatever the root ignores. */

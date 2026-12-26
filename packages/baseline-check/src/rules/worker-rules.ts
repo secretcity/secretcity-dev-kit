@@ -247,7 +247,7 @@ const authenticatesWithAccess: StaticRule = {
 
 /**
  * BL-502: ACCESS_TEAM_DOMAIN is the team in `service.yaml` `access.teamDomain`, in production and
- * in the Preview, and has the shape `https://<team>.cloudflareaccess.com`. Empty (sign-in not set
+ * in a configured Preview, and has the shape `https://<team>.cloudflareaccess.com`. Empty (sign-in not set
  * up yet, the Worker answers 503) is a warning, so a fresh copy of the kit passes `ready`.
  */
 const accessTeamDomain: StaticRule = {
@@ -269,6 +269,16 @@ const accessTeamDomain: StaticRule = {
       if (scope === "previews.vars" && vars === undefined) continue;
       const value = vars?.ACCESS_TEAM_DOMAIN;
       const line = lineOfMatch(text, /ACCESS_TEAM_DOMAIN/);
+      // The offline Preview has no CI sign-in values. Its empty audience and team close
+      // sign-in independently of production. BL-706 also checks the Preview audience.
+      if (
+        scope === "previews.vars" &&
+        declared !== "" &&
+        vars?.APP_ENV === "preview" &&
+        vars.ACCESS_AUD === "" &&
+        value === ""
+      )
+        continue;
       if (typeof value !== "string" || value !== declared) {
         found.push(
           finding(

@@ -77,9 +77,11 @@ function validateRepositoryAndConfig(manifest, projectRoot, errors) {
   if (
     validateExactKeys(
       manifest.cloudflare,
-      Object.hasOwn(manifest.cloudflare ?? {}, "domain")
-        ? ["configPath", "deploymentOwner", "domain"]
-        : ["configPath", "deploymentOwner"],
+      [
+        "configPath",
+        "deploymentOwner",
+        ...["domain", "accountId"].filter((key) => Object.hasOwn(manifest.cloudflare ?? {}, key)),
+      ],
       "service.cloudflare",
       errors,
     )
@@ -98,6 +100,15 @@ function validateRepositoryAndConfig(manifest, projectRoot, errors) {
       ) {
         errors.push("service.cloudflare.configPath must stay inside the repository.");
       }
+    }
+    if (
+      Object.hasOwn(manifest.cloudflare, "accountId") &&
+      (typeof manifest.cloudflare.accountId !== "string" ||
+        !/^[a-f0-9]{32}$/.test(manifest.cloudflare.accountId))
+    ) {
+      errors.push(
+        "service.cloudflare.accountId must be a 32-character lowercase hexadecimal account id.",
+      );
     }
     if (
       Object.hasOwn(manifest.cloudflare, "domain") &&

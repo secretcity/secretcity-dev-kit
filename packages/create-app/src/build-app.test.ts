@@ -59,6 +59,15 @@ describe("a generated web app", () => {
     });
   });
 
+  test("copies Wasm modules byte for byte without decoding text", () => {
+    const files = new Map(readTemplateFiles());
+    const bytes = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0, 255);
+    files.set("worker/app/rules.wasm", bytes);
+    const generated = buildApp(choresWeb, files);
+    expect(generated.binary.get("worker/app/rules.wasm")).toEqual(bytes);
+    expect(generated.text.has("worker/app/rules.wasm")).toBe(false);
+  });
+
   test("depends only on the workspace and the catalog", () => {
     const pkg = JSON.parse(built.text.get("package.json") ?? "{}") as {
       dependencies: Record<string, string>;
@@ -120,9 +129,12 @@ describe("a generated web app", () => {
     expect(built.text.get("AGENTS.md")).toContain(
       "blob/v2.1.0/docs/ui-patterns.md#9-linked-readings",
     );
-    expect(built.text.get("src/routes/index.tsx")).toContain(
-      "kit.secretcity.dev/patterns/readings",
-    );
+    // The kit ships a recipe link. A Copier app owns its home page.
+    if (!existsSync(resolve(process.cwd(), "../../kit-app.json"))) {
+      expect(built.text.get("src/routes/index.tsx")).toContain(
+        "kit.secretcity.dev/patterns/readings",
+      );
+    }
     expect([...built.text.keys()].some((path) => path.includes("patterns-readings"))).toBe(false);
     expect([...built.binary.keys()]).toContain("public/fonts/Inter-Variable.woff2");
   });

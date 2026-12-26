@@ -1,12 +1,12 @@
 // Review 12, round 15 probes (reviewer): alchemy.adoptWorker values that are not exactly the id are
 // refused by the stack as it loads and by the catalog validator. Same harness as stack-adopt-worker.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { describe, expect, test, vi } from "vite-plus/test";
-import { stackTestRoot } from "./stack-test-root.mjs";
+import { stackTestManifest, stackTestRoot } from "./stack-test-root.mjs";
 import { validateServiceManifestV3 } from "../catalog/src/validate-service-manifest.mjs";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -16,7 +16,7 @@ const REGISTER = new URL(
   import.meta.url,
 ).href;
 const CHILD = fileURLToPath(new URL("./stack-state-and-dev/evaluate-stack.mjs", import.meta.url));
-const serviceYaml = readFileSync(join(root, "service.yaml"), "utf8");
+const serviceYaml = stackTestManifest(root);
 const ID = /^id:\s*(\S+)/m.exec(serviceYaml)[1];
 
 function load(yamlValue) {

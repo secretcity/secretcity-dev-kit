@@ -55,6 +55,7 @@ test("the template's service.yaml carries no app's sign-in settings", async () =
     "  adminEmails:",
     "    - me@example.com",
     "  memberEmails: []",
+    "  emailDomains: [example.com]",
     '  loginMethod: "Company SSO (Federated)"',
     "",
   ].join("\n");
@@ -65,6 +66,11 @@ test("the template's service.yaml carries no app's sign-in settings", async () =
   expect(blank).toContain('loginMethod: ""');
   expect(blank).not.toMatch(/example\.com|Company SSO|team\.cloudflareaccess/);
   expect(withoutSignInSettings("id: app\n")).toBe("id: app\n");
+  const pinned = withoutSignInSettings(
+    'id: app\ncloudflare:\n  deploymentOwner: alchemy\n  accountId: "0123456789abcdef0123456789abcdef"\n',
+  );
+  expect(pinned).not.toMatch(/accountId|0123456789abcdef/);
+  expect(pinned).toContain("deploymentOwner: alchemy");
   const own = withoutSignInSettings(
     "id: app\nalchemy:\n  stateStore:\n    domain: state.example.com\ncloudflare:\n  x: 1\n  domain: app.example.com\n",
   );

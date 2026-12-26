@@ -24,7 +24,7 @@ import { describe, expect, test, vi } from "vite-plus/test";
 vi.setConfig({ testTimeout: 60_000 });
 import { localDevInvocation } from "./local-dev.mjs";
 import { alchemyInvocation, confirmStoreCurrent } from "./state-store.mjs";
-import { stackTestRoot } from "./stack-test-root.mjs";
+import { stackTestManifest, stackTestRoot } from "./stack-test-root.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const REGISTER = new URL(
@@ -116,10 +116,7 @@ describe("a production or Preview run never uses local state, and dev never the 
   });
 
   test("a pr-<n> stage never runs on local state, even when service.yaml says backend: local", () => {
-    const serviceYaml = readFileSync(join(root, "service.yaml"), "utf8").replace(
-      "# alchemy:\n#   stateStore:\n#     backend: local",
-      "alchemy:\n  stateStore:\n    backend: local",
-    );
+    const serviceYaml = stackTestManifest(root, { stateStore: { backend: "local" } });
     expect(serviceYaml).toContain("\nalchemy:\n  stateStore:\n    backend: local");
     const copy = stackCopy({ serviceYaml });
     try {

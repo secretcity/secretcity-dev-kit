@@ -757,6 +757,22 @@ describe("Worker conventions (BL-501 to BL-505)", () => {
     expect(found.map((f) => f.severity)).toEqual(["error", "error"]);
   });
 
+  test("BL-502 accepts only a closed Preview when the production team is configured", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "alchemy.run.ts",
+      "ACCESS_TEAM_DOMAIN: ",
+      'ACCESS_TEAM_DOMAIN: preview ? "" : ',
+    );
+    expect(findingsFor(project, "BL-502")).toEqual([]);
+    project.replaceInFile(
+      "alchemy.run.ts",
+      'let accessAudience = "";',
+      'let accessAudience = "set";',
+    );
+    expect(findingsFor(project, "BL-502").map((f) => f.severity)).toEqual(["error"]);
+  });
+
   test("BL-502 warns, not fails, while sign-in is not set up (empty in both places)", () => {
     const project = freshFixture();
     project.replaceInFile(

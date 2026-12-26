@@ -17,6 +17,8 @@ Releases are Git tags (`copier copy --vcs-ref <tag>`). The baseline contract the
 
 ### Fixed
 
+- Preserve Wasm bytes in generated apps. Exercise adoption and state settings independently of the consuming app’s own deployment configuration.
+- Let tracked web apps pin their production Cloudflare account for guarded plans. Clear the account and allowed email domains from generated templates. Accept a closed offline Preview when production sign-in is configured.
 - Honour reduced motion when a dialog opens. Keep nested theme samples readable in the opposite page mode.
 - Exercise the lookalike service ID check on generated names such as `sprout` that contain neither `a` nor `e`. The production guard is unchanged.
 

@@ -2,11 +2,11 @@
 // only, and only when the field names the stack id. Any other value stops the stack file as it loads.
 // No account, no network: the stack runs with baseline-check's recorders in place of Alchemy.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test, vi } from "vite-plus/test";
-import { stackTestRoot } from "./stack-test-root.mjs";
+import { stackTestManifest, stackTestRoot } from "./stack-test-root.mjs";
 
 vi.setConfig({ testTimeout: 60_000 });
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -15,7 +15,7 @@ const REGISTER = new URL(
   import.meta.url,
 ).href;
 const CHILD = fileURLToPath(new URL("./stack-state-and-dev/evaluate-stack.mjs", import.meta.url));
-const serviceYaml = readFileSync(join(root, "service.yaml"), "utf8");
+const serviceYaml = stackTestManifest(root);
 const ID = /^id:\s*(\S+)/m.exec(serviceYaml)[1];
 
 /** Runs the kit's stack with `alchemy: { adoptWorker }` added; returns the spawn result. */

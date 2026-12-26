@@ -48,20 +48,28 @@ export function withoutSignInSettings(source) {
     !document.hasIn(["access"]) &&
     !document.hasIn(["alchemy", "stateStore"]) &&
     !document.hasIn(["alchemy", "adoptWorker"]) &&
+    !document.hasIn(["cloudflare", "accountId"]) &&
     !document.hasIn(["cloudflare", "domain"])
   )
     return source;
   for (const key of ["teamDomain", "loginMethod"]) {
     if (document.hasIn(["access", key])) document.setIn(["access", key], "");
   }
-  for (const key of ["adminEmails", "memberEmails", "adminGroups", "memberGroups"]) {
+  for (const key of [
+    "adminEmails",
+    "memberEmails",
+    "emailDomains",
+    "adminGroups",
+    "memberGroups",
+  ]) {
     if (document.hasIn(["access", key])) {
       const empty = document.createNode([]);
       empty.flow = true;
       document.setIn(["access", key], empty);
     }
   }
-  // So is its own hostname.
+  // A new app chooses its own production account and hostname.
+  if (document.hasIn(["cloudflare", "accountId"])) document.deleteIn(["cloudflare", "accountId"]);
   if (document.hasIn(["cloudflare", "domain"])) document.deleteIn(["cloudflare", "domain"]);
   // So is a pending Worker adoption (alchemy.adoptWorker): it names this app's own Worker.
   if (document.hasIn(["alchemy", "adoptWorker"])) document.deleteIn(["alchemy", "adoptWorker"]);

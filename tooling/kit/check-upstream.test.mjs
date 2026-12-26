@@ -35,6 +35,14 @@ describe.skipIf(!inKit)("kit tooling", () => {
     text.slice(text.indexOf(RULE_BEGIN), text.indexOf(RULE_END) + RULE_END.length);
 
   describe("a tracked app with the rule block", () => {
+    test("a tracked app can pin its Cloudflare account while deployment ownership stays fixed", async () => {
+      const app = fresh();
+      app.edit("service.yaml", '# accountId: ""', 'accountId: "0123456789abcdef0123456789abcdef"');
+      expect((await check(app)).exitCode).toBe(0);
+      app.edit("service.yaml", "deploymentOwner: alchemy", "deploymentOwner: other");
+      expect((await report(app)).pairs).toEqual([["service.yaml", "values-outside-keys"]]);
+    });
+
     test("a fresh copy passes", async () => {
       const app = fresh();
       const result = await check(app);
