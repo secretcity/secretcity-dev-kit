@@ -2,6 +2,20 @@
 
 Releases are Git tags (`copier copy --vcs-ref <tag>`). The baseline contract these releases implement is [`docs/baseline.md`](docs/baseline.md).
 
+## 2.1.1 (2026-12-26)
+
+### Fixed
+
+- Tracked web apps can pin the production account required by the deployment guard. The catalog validates its format. Generated templates clear the account and email domains and preserve binary Wasm files.
+- Accept a closed offline Preview only when both the audience and team are explicitly empty. Keep production sign-in checks in place. Run kit tests independently of the consuming app's settings.
+- Check the reference site's production account against its own reviewed SHA-256 fingerprint. The generated app keeps its own account pin and receives no site fingerprint.
+
+### Migrating an app on 2.1.0
+
+1. On a clean branch run `copier update --trust --vcs-ref v2.1.1`. Retain the app's name, version, theme and routes.
+2. Set `kit.tag` to `v2.1.1` and `baseline.version` to `2.1.1`. Use the new default ownership entry for `cloudflare.accountId` if the app pins its deployment account. Keep `cloudflare.deploymentOwner` under kit control.
+3. Follow the [regeneration steps](README.md#taking-a-release), run `vp run ready` and adopt by PR. A rollback reverts the entire adoption including pin and lock.
+
 ## 2.1.0 (2026-12-26)
 
 ### Added

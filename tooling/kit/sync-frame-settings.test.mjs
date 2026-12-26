@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { expect, test } from "vite-plus/test";
 import {
   applyFrameSource,
@@ -17,13 +17,20 @@ const headers = (policy) =>
 test("the kit's own files match its service.yaml", () => {
   const settings = readFrameSettings(read("service.yaml"));
   expect(read("apps/web/src/frame-settings.ts")).toBe(renderFrameSettingsModule(settings));
+  expect(read("apps/web/src/assistant-setting.ts")).toBe(renderAssistantSettingModule(settings));
   expect(applyFrameSource(read("apps/web/public/_headers"), settings.dockOrigin)).toBe(
     read("apps/web/public/_headers"),
   );
 });
 
 test("the kit ships with no dock origin, and its policy is the baseline policy unchanged", () => {
-  // The app id is the copy's own after kit:init; the kit's is `kit`.
+  if (existsSync(new URL("../../kit-app.json", import.meta.url))) {
+    // A configured copy may add one frame origin. The rest of the baseline must still match.
+    expect(applyFrameSource(read("apps/web/public/_headers"), "")).toContain(
+      `Content-Security-Policy: ${BASELINE_POLICY}\n`,
+    );
+    return;
+  }
   const appId = /^app: (.+)$/m.exec(read("service.yaml"))?.[1]?.trim();
   expect(readFrameSettings(read("service.yaml"))).toEqual({
     appId,

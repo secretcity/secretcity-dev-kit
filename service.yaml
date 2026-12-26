@@ -7,7 +7,7 @@ kind: web
 repository: secretcity/secretcity-dev-kit
 lifecycle: active
 baseline:
-  version: 2.1.0
+  version: 2.1.1
 brand:
   name: "secretcity dev kit"
   tile: d

@@ -1,11 +1,13 @@
 // The fixed list of stacks the guarded commands may touch: the app (root, origin/main) and the
 // reference site (apps/reference, origin/release). Nothing in the branch can add one.
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, test } from "vite-plus/test";
+import { withoutSignInSettings } from "./sync-create-app-template.mjs";
 import { makeContext } from "./infra.mjs";
 import { runApply } from "./infra-apply.mjs";
 import { cloneBranch, confirmCheckout, makeGit } from "./infra-git.mjs";
@@ -20,7 +22,8 @@ import {
   stateStoreProblem,
   takeStackFlag,
 } from "./infra-stacks.mjs";
-import { Usage } from "./infra-guard.mjs";
+import { runUnlock } from "./infra-unlock.mjs";
+import { accountProblem, Usage } from "./infra-guard.mjs";
 import { planCode, planDocument } from "./plan-code.mjs";
 import { stateStoreHash } from "./infra-plan.mjs";
 import {
@@ -142,7 +145,7 @@ describe("the reference stack through plan and apply", () => {
     branch: "release",
     stateStore: STORE,
     repository: "acme/demo-app",
-    pinnedAccount: ACCOUNT,
+    pinnedAccount: createHash("sha256").update(ACCOUNT).digest("hex"),
     accountId: ACCOUNT,
     tools: { installed: { ...TOOLS }, catalog: { ...TOOLS } },
   };
@@ -163,6 +166,53 @@ describe("the reference stack through plan and apply", () => {
     done.stack.name = REFERENCE_NAME;
     return makeApplyContext({ plans: [plan, done], ctx: { settings: () => settings, ...extra } });
   };
+
+  test("the reference pin cannot be a raw account or be used for the app", () => {
+    const fromEnvironment = ACCOUNT;
+    const digest = settings.pinnedAccount;
+    expect(
+      accountProblem({ stackKey: "reference", pinned: digest, fromEnvironment }),
+    ).toBeUndefined();
+    expect(accountProblem({ stackKey: "app", pinned: digest, fromEnvironment })).toBeDefined();
+    for (const pinned of [undefined, "", ACCOUNT, digest.toUpperCase(), "z".repeat(64)]) {
+      expect(accountProblem({ stackKey: "reference", pinned, fromEnvironment })).toMatch(
+        /reference/,
+      );
+    }
+  });
+
+  test("plan and drift reject the wrong site account before reading its repository record", async () => {
+    for (const pinnedAccount of [undefined, "", ACCOUNT, "0".repeat(64)]) {
+      for (const command of ["plan", "drift"]) {
+        let lookups = 0;
+        const ctx = reference({
+          settings: () => ({ ...settings, pinnedAccount }),
+          recordedRepository: async () => {
+            lookups++;
+            throw new Error("unexpected repository lookup");
+          },
+        });
+        await expect(runPlanFromClone([], ctx, command)).rejects.toThrow(/reference/);
+        expect(lookups).toBe(0);
+        expect(ctx.log).toEqual([]);
+        expect(ctx.bucket.calls).toEqual([]);
+        await expect(runDrift([], ctx)).rejects.toThrow(/reference/);
+      }
+    }
+  });
+
+  test("wrong reference account refuses plan, apply and unlock before writes", async () => {
+    const mismatch = { ...settings, accountId: "f".repeat(32) };
+    const ctx = reference({
+      settings: () => mismatch,
+      checkout: () => ({ commit: COMMIT, label: "origin/release" }),
+    });
+    await expect(runPlan([], ctx)).rejects.toThrow(/reference/);
+    await expect(runApply([code], ctx)).rejects.toThrow(/reference/);
+    await expect(runUnlock(["0".repeat(32)], ctx)).rejects.toThrow(/reference/);
+    expect(ctx.log).not.toContain("apply");
+    expect(ctx.bucket.objects.size).toBe(0);
+  });
 
   test("an apply names origin/release, passes the branch to the checkout and locks under the stack's own name", async () => {
     const asked = [];
@@ -382,9 +432,12 @@ describe("the stacks a copy offers", () => {
 
 describe("the account inputs a plan needs, per stack", () => {
   const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
-  const contextFor = (stack, requests) => {
+  const contextFor = (stack, requests, pin = "") => {
     const files = {
-      [`${repoRoot}service.yaml`]: readFileSync(join(repoRoot, "service.yaml"), "utf8"),
+      [`${repoRoot}apps/reference/production-account.sha256`]: pin,
+      [`${repoRoot}service.yaml`]: withoutSignInSettings(
+        readFileSync(join(repoRoot, "service.yaml"), "utf8"),
+      ),
       [`${repoRoot}.env`]: `CLOUDFLARE_API_TOKEN=${"p".repeat(40)}\nCLOUDFLARE_ACCOUNT_ID=${"0".repeat(32)}\n`,
     };
     return makeContext({
@@ -412,6 +465,13 @@ describe("the account inputs a plan needs, per stack", () => {
       Object.assign(process.env, before);
     };
   };
+
+  test("the site uses its own reviewed pin and never takes the app pin", () => {
+    const digest = createHash("sha256").update("0".repeat(32)).digest("hex");
+    expect(contextFor(STACKS.reference, [], digest + "\n").settings().pinnedAccount).toBe(digest);
+    expect(contextFor(STACKS.reference, []).settings().pinnedAccount).toBe("");
+    expect(contextFor(STACKS.app, [], digest).settings().pinnedAccount).toBe("");
+  });
 
   test("the reference stack plans without any Access value and never asks for one", async () => {
     const restore = keepEnvironment();

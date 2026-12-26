@@ -89,6 +89,7 @@ async function preflight(ctx, { inClone }) {
   const backend = stateBackendProblem(settings.stateStore);
   if (backend) throw new Stop(backend);
   const pin = accountProblem({
+    stackKey: settings.stackKey,
     pinned: settings.pinnedAccount,
     fromEnvironment: settings.accountId,
   });

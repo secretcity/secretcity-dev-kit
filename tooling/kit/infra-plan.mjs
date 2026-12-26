@@ -203,6 +203,16 @@ function loadSettingsOrStop(ctx) {
   const leftover = baselineCheckRefusal(ctx.env ?? {});
   if (leftover !== "") throw new Stop(leftover);
   const settings = ctx.settings();
+  // Both the trusted parent and the fetched engine must check the reference
+  // account. A different account must never get to choose the clone source.
+  if (settings.stackKey === "reference") {
+    const pin = accountProblem({
+      stackKey: settings.stackKey,
+      pinned: settings.pinnedAccount,
+      fromEnvironment: settings.accountId,
+    });
+    if (pin) throw new Stop(pin);
+  }
   const problem = namesProblem({ stack: settings.stack, stateStore: settings.stateStore });
   if (problem) throw new Stop(problem);
   // Plan, drift and their parent all read the settings that run; local state cannot be planned from a clone.
@@ -235,11 +245,13 @@ export async function runPlan(argv, ctx) {
   const settings = loadSettingsOrStop(ctx);
   const checkout = ctx.checkout();
   const reasons = [];
-  const pin = accountProblem({
-    pinned: settings.pinnedAccount,
-    fromEnvironment: settings.accountId,
-  });
-  if (pin) reasons.push(pin);
+  if (settings.stackKey !== "reference") {
+    const pin = accountProblem({
+      pinned: settings.pinnedAccount,
+      fromEnvironment: settings.accountId,
+    });
+    if (pin) reasons.push(pin);
+  }
 
   const store = await ctx.storeCheck();
   if (store.store !== "current") {

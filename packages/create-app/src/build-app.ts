@@ -10,7 +10,7 @@ export interface BuiltApp {
   readonly binary: ReadonlyMap<string, Uint8Array>;
 }
 
-const BINARY_FILE = /\.(?:png|ico|woff2)$/;
+const BINARY_FILE = /\.(?:png|ico|woff2|wasm)$/;
 const decoder = new TextDecoder();
 
 /** Local state and secret files every baseline app keeps out of Git (BL-705), whatever the root ignores. */
@@ -232,7 +232,7 @@ A ${web ? "web app" : "headless service"} at \`apps/${identity.name}\`, generate
 ${
   web
     ? `- Pages are file routes in \`src/routes\` (TanStack Router; \`routeTree.gen.ts\` is generated, commit it). A route declares its title in \`staticData.page\`; the shell reads it. Add a page with the \`add-page\` skill.
-- For a dashboard, use the host's use-pattern-pages skill or the [linked readings recipe](https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.0/docs/ui-patterns.md#9-linked-readings). Supply your own measurements.
+- For a dashboard, use the host's use-pattern-pages skill or the [linked readings recipe](https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.1/docs/ui-patterns.md#9-linked-readings). Supply your own measurements.
 - The Worker is \`worker/entry.ts\` (routes), exported from \`worker/index.ts\`.
 - Migrations: \`migrations/\` holds the baseline's numbered files (never edit or renumber one); your own take the next free number below 9000.`
     : `- The Worker is \`worker/entry.ts\` (routes), exported from \`worker/index.ts\`. Every request authenticates with Access; machine clients use Access service tokens.`

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "vite-plus/test";
+import { stackTestManifest } from "./stack-test-root.mjs";
 import { EXIT, fixtureFetch, main } from "./pr-preview.mjs";
 
 // The kit is "secretcity-dev-kit"; a copy made from it has its own id, and its Worker names follow.
@@ -596,10 +597,9 @@ describe("outputs", () => {
 describe("the state store a Preview uses", () => {
   it("is the preview account's default even when service.yaml names a production store", async () => {
     const root = mkdtempSync(join(tmpdir(), "pr-preview-root-"));
-    const yaml = readFileSync(`${ROOT}service.yaml`, "utf8").replace(
-      /\n# alchemy:\n#   stateStore:/,
-      "\nalchemy:\n  stateStore:\n    workerName: production-only-store\n    domain: state.example.com\n#   stateStore:",
-    );
+    const yaml = stackTestManifest(ROOT, {
+      stateStore: { workerName: "production-only-store", domain: "state.example.com" },
+    });
     assert.match(yaml, /workerName: production-only-store/);
     writeFileSync(join(root, "service.yaml"), yaml);
     const w = world({ state: ours });

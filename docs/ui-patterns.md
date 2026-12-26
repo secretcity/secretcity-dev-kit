@@ -4,7 +4,7 @@
 
 Nine recipes for the screens an app most often needs. Each is short enough to paste into a route of your own app, then change. An app made from the kit does not carry the reference site, so the full pages live on https://kit.secretcity.dev, which always shows the latest release. The sample data there (Service A to M, regions by compass point) is for looking at, never for copying into an app.
 
-Release tag: `v2.1.0`. Every source link below is pinned to this tag. The release change bumps it here and in the three skills that link the site (`add-page`, `use-pattern-pages`, `ui-guidelines`); a test checks that the tag is the same everywhere.
+Release tag: `v2.1.1`. Every source link below is pinned to this tag. The release change bumps it here and in the three skills that link the site (`add-page`, `use-pattern-pages`, `ui-guidelines`); a test checks that the tag is the same everywhere.
 
 Before you use a recipe, read the rules in [`ui-guidelines`](../skills/ui-guidelines/SKILL.md): colour comes from tokens and wrappers, never a literal, and the theme red appears once per view. Steps for adding the route, the navigation entry and the test are in [`add-page`](../skills/add-page/SKILL.md).
 
@@ -40,7 +40,7 @@ import { renderRouterLink } from "../lib/router-link.tsx";
 </div>;
 ```
 
-Page: https://kit.secretcity.dev/patterns. Source: https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.0/apps/reference/src/pages/patterns-overview-page.tsx
+Page: https://kit.secretcity.dev/patterns. Source: https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.1/apps/reference/src/pages/patterns-overview-page.tsx
 
 ## 2. List page with a sortable table
 
@@ -76,7 +76,7 @@ import { EmptyState, HealthBadge } from "@secretcity/ui";
 }
 ```
 
-Page: https://kit.secretcity.dev/patterns/services. Source: https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.0/apps/reference/src/pages/patterns-services-page.tsx
+Page: https://kit.secretcity.dev/patterns/services. Source: https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.1/apps/reference/src/pages/patterns-services-page.tsx
 
 ## 3. Detail page
 
@@ -104,7 +104,7 @@ import { renderRouterLink } from "../lib/router-link.tsx";
 </div>;
 ```
 
-Page: https://kit.secretcity.dev/patterns/services/service-a. Source: https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.0/apps/reference/src/pages/patterns-service-detail-page.tsx
+Page: https://kit.secretcity.dev/patterns/services/service-a. Source: https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.1/apps/reference/src/pages/patterns-service-detail-page.tsx
 
 ## 4. Form with validation
 
@@ -136,7 +136,7 @@ const submit = (event: FormEvent) => {
 </form>;
 ```
 
-Page: https://kit.secretcity.dev/components. Source: https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.0/apps/reference/src/pages/components-page.tsx
+Page: https://kit.secretcity.dev/components. Source: https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.1/apps/reference/src/pages/components-page.tsx
 
 ## 5. Status badge set and standard forms
 
@@ -155,7 +155,7 @@ import { HealthBadge, SeverityBadge, VersionBadge, ChangeBadge, AbsentBadge, Nee
 <Value unit="ms" value={238} /> <Duration seconds={88} /> <Time at={updatedAt} now={now} />
 ```
 
-Page: https://kit.secretcity.dev/components. Source: https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.0/apps/reference/src/pages/components-page.tsx
+Page: https://kit.secretcity.dev/components. Source: https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.1/apps/reference/src/pages/components-page.tsx
 
 ## 6. Empty, error and warning states
 
@@ -173,7 +173,7 @@ import { Plus } from "@phosphor-icons/react";
 </Callout>
 ```
 
-Page: https://kit.secretcity.dev/shell. Source: https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.0/apps/reference/src/pages/shell-page.tsx
+Page: https://kit.secretcity.dev/shell. Source: https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.1/apps/reference/src/pages/shell-page.tsx
 
 ## 7. Settings page with tabs
 
@@ -197,7 +197,7 @@ import { Tabs } from "@cloudflare/kumo/components/tabs";
 
 Read the tab with `Route.useSearch()` and a Zod `validateSearch` that falls back with `.catch("general")`, as the starter's `apps/web/src/routes/admin.users.tsx` does.
 
-Page: https://kit.secretcity.dev/kumo/navigation. Source: https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.0/apps/reference/src/pages/kumo-navigation-page.tsx
+Page: https://kit.secretcity.dev/kumo/navigation. Source: https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.1/apps/reference/src/pages/kumo-navigation-page.tsx
 
 ## 8. Navigation entry in the shell
 
@@ -215,11 +215,11 @@ export const appNavigation: readonly PrimaryNavGroup[] = [
 ];
 ```
 
-Page: https://kit.secretcity.dev/shell. Source: https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.0/apps/reference/src/pages/shell-page.tsx
+Page: https://kit.secretcity.dev/shell. Source: https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.1/apps/reference/src/pages/shell-page.tsx
 
 ## 9. Linked readings
 
-Use [service health](https://kit.secretcity.dev/patterns/readings) (registry ID `readings`) when someone needs to find which records explain a change. Start from the pinned [page](https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.0/apps/reference/src/pages/patterns-readings-page.tsx), [route](https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.0/apps/reference/src/routes/patterns.readings.tsx) and [plot styles](https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.0/apps/reference/src/pages/patterns-readings.css). Keep the route and styles in app-owned paths. Replace the fixture, permissions, timestamps, targets and recovery action with your own.
+Use [service health](https://kit.secretcity.dev/patterns/readings) (registry ID `readings`) when someone needs to find which records explain a change. Start from the pinned [page](https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.1/apps/reference/src/pages/patterns-readings-page.tsx), [route](https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.1/apps/reference/src/routes/patterns.readings.tsx) and [plot styles](https://github.com/secretcity/secretcity-dev-kit/blob/v2.1.1/apps/reference/src/pages/patterns-readings.css). Keep the route and styles in app-owned paths. Replace the fixture, permissions, timestamps, targets and recovery action with your own.
 
 ```tsx
 import { ReadingFrame, ReadingList } from "@secretcity/ui";
