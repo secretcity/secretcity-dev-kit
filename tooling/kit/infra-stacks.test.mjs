@@ -181,6 +181,26 @@ describe("the reference stack through plan and apply", () => {
     }
   });
 
+  test("plan and drift reject the wrong site account before reading its repository record", async () => {
+    for (const pinnedAccount of [undefined, "", ACCOUNT, "0".repeat(64)]) {
+      for (const command of ["plan", "drift"]) {
+        let lookups = 0;
+        const ctx = reference({
+          settings: () => ({ ...settings, pinnedAccount }),
+          recordedRepository: async () => {
+            lookups++;
+            throw new Error("unexpected repository lookup");
+          },
+        });
+        await expect(runPlanFromClone([], ctx, command)).rejects.toThrow(/reference/);
+        expect(lookups).toBe(0);
+        expect(ctx.log).toEqual([]);
+        expect(ctx.bucket.calls).toEqual([]);
+        await expect(runDrift([], ctx)).rejects.toThrow(/reference/);
+      }
+    }
+  });
+
   test("wrong reference account refuses plan, apply and unlock before writes", async () => {
     const mismatch = { ...settings, accountId: "f".repeat(32) };
     const ctx = reference({

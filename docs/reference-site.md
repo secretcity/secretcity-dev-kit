@@ -8,7 +8,7 @@ This page says how the site is built, how a release reaches it, how it gets its 
 
 ## Production account
 
-The reference stack checks the lowercase, 32-character Cloudflare account ID against the SHA-256 digest in `apps/reference/production-account.sha256`. The digest covers the ID as UTF-8 without a newline. Plan, apply and unlock refuse a missing, malformed or mismatched pin. The app stack separately requires `service.yaml` to pin its own `cloudflare.accountId`. Copier omits the reference site and its pin.
+The reference stack checks the lowercase, 32-character Cloudflare account ID against the SHA-256 digest in `apps/reference/production-account.sha256`. The digest covers the ID as UTF-8 without a newline. Plan, drift, apply and unlock refuse a missing, malformed or mismatched pin. The app stack separately requires `service.yaml` to pin its own `cloudflare.accountId`. Copier omits the reference site and its pin.
 
 Before a first release or a change of account, identify the intended zone owner independently with authenticated `cf`, verify the account and review the fingerprint change by PR. Never substitute the deployment credential as the source of the expected pin. A local edit cannot change the guarded clone of the published release. The owner must also confirm the shared store, private export bucket and repository record for this stack before planning. A successful release workflow only verifies the build.
 
