@@ -107,8 +107,10 @@ async function journey(browser, width, mode) {
     await contains(".sc-reading-plot h2", "Service B");
     if (width < 500)
       assert.ok((await page.$eval(dialog, (el) => el.getBoundingClientRect().width)) >= width - 2);
-    await capture("detail");
     await focused(dialog);
+    assert.equal(await page.$eval(dialog, (el) => getComputedStyle(el).transitionDuration), "0s");
+    assert.equal(await page.$eval(dialog, (el) => getComputedStyle(el).opacity), "1");
+    await capture("detail");
     await press("Escape");
     await focused(row);
     assert.equal(await page.$eval(filter, (el) => el.value), "Service B");
@@ -118,6 +120,7 @@ async function journey(browser, width, mode) {
     await contains(dialog, "Collection failed");
     await contains(dialog, "09:26");
     await focused(dialog);
+    assert.equal(await page.$eval(dialog, (el) => getComputedStyle(el).opacity), "1");
     await capture("failure");
     await select('::-p-aria(Show last complete minute[role="button"])');
     await focused(row);

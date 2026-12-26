@@ -15,6 +15,11 @@ Releases are Git tags (`copier copy --vcs-ref <tag>`). The baseline contract the
 - Pin Kumo 2.22.0. Scope the new theme overrides to the dashboard. The reference wordmark keeps both words in ink and the dot in brand red.
 - The reference registry, code examples and generated web app guide point to this release. No infrastructure, sign-in or database changes.
 
+### Fixed
+
+- Honour reduced motion when a dialog opens. Keep nested theme samples readable in the opposite page mode.
+- Exercise the lookalike service ID check on generated names such as `sprout` that contain neither `a` nor `e`. The production guard is unchanged.
+
 ### Migrating an app on 2.0.0
 
 1. On a clean branch in a tracked app run `copier update --trust --vcs-ref v2.1.0`. Keep the app name and version in `package.json` on conflict. Regenerate the token table in `docs/design-system.md` from your own theme. Keep your routes and navigation. Detached apps stay detached.

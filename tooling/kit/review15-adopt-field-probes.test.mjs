@@ -48,7 +48,9 @@ function load(yamlValue) {
   }
 }
 
-const lookalike = ID.replace(/a/, "а").replace(/e/, "е"); // Cyrillic a / e
+// Replace the first ASCII character with its fullwidth equivalent, even
+// for a generated id such as "sprout" with neither an a nor an e.
+const lookalike = String.fromCharCode(ID.charCodeAt(0) + 0xfee0) + ID.slice(1);
 const refused = {
   upper: JSON.stringify(ID.toUpperCase()),
   "leading space (quoted)": JSON.stringify(` ${ID}`),
@@ -59,7 +61,7 @@ const refused = {
   boolean: "true",
   list: `[${ID}]`,
   map: `{ name: ${ID} }`,
-  "another id": "someone-else",
+  "another id": ID === "someone-else" ? "different" : "someone-else",
 };
 
 describe("round 15: adoptWorker values other than the id", () => {
