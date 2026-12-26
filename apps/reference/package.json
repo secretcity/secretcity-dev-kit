@@ -8,6 +8,7 @@
     "test": "vp test run && vp run typecheck",
     "build": "vp build",
     "preview": "vp preview",
+    "test:readings": "vp build && node build/check-readings.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "plan": "node ../../tooling/kit/reference-site.mjs plan",
     "release-check": "node ../../tooling/kit/reference-site.mjs release-check"
@@ -32,6 +33,7 @@
     "@vitejs/plugin-react": "catalog:",
     "alchemy": "catalog:",
     "effect": "catalog:",
+    "puppeteer-core": "catalog:",
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",

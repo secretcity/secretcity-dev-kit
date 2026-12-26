@@ -18,6 +18,7 @@ const GLOBBED = import.meta.glob(
   [
     "../../../../apps/reference/src/routes/*.tsx",
     "../../../../apps/reference/src/pages/*.tsx",
+    "../../../../apps/reference/src/pages/*.css",
     "!../../../../apps/reference/src/pages/*.test.tsx",
     "../../../../packages/baseline-check/fixtures/patterns/*",
   ],

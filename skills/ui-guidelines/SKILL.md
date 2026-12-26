@@ -16,6 +16,10 @@ The rules, in the order you meet them. Each links the section of [`docs/design-s
 4. A validation error or a destructive action is the critical status colour: `text-data-critical-text` under the field, `data-critical` on its edge. A negative money figure is `text-data-critical-text` with a minus sign.
 5. Style with token utilities (`bg-surface`, `text-ink-muted`, `border-line-strong`, `text-h2`). No hex, `rgb()` or `hsl()` literal (BL-402), no `!important`, no `.kumo-*` selector (BL-405), no second theme, no shadow or gradient, no radius above `radius-md`.
 
+## Linked readings
+
+Use `ReadingFrame`, `ReadingList` and `ReadingStatus` for a linked investigation. Blue marks selection. Status uses a word and icon with its own tone. The wordmark keeps both words in ink and only its dot in red, even on hover. Keep full touch targets when desktop rows are compact.
+
 ## Charts
 
 1. One series, a meter or a spark line is `SINGLE_SERIES_COLOUR` (`data-1`, blue).
@@ -27,7 +31,7 @@ Detail: [Data displays](../../docs/design-system.md#data-displays).
 
 ## Badges and pills
 
-Anything that labels, counts, ranks or states a condition is a badge, drawn by a typed wrapper from `@secretcity/ui`. Never pick a badge colour and never import Kumo's `Badge` (BL-405).
+Outside the reading status above, anything that labels, counts, ranks or states a condition is a badge, drawn by a typed wrapper from `@secretcity/ui`. Never pick a badge colour and never import Kumo's `Badge` (BL-405).
 
 | What it says                    | Wrapper                                                                  | Colour                                      |
 | ------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------- |

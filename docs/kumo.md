@@ -53,7 +53,18 @@ Each override below is in `secretcity-overrides.css` or `secretcity-theme.css`, 
 
 ## The override map
 
-Checked against Kumo 2.19.1: the set of `--color-kumo-*` and `--text-color-kumo-*` variables is the same as in 2.14.0 except one, `--color-kumo-badge-secondary`, which 2.19.1 adds for the `secondary` badge (it replaces the shared `kumo-fill`); the theme maps it to `surface-raised` and the badge net routes `.bg-kumo-badge-secondary` to the information tint. Two Kumo variables are not mapped by the theme on purpose: `--color-kumo-neutral-450` and `--color-kumo-neutral-850` (on main too). Kumo 2.19.1 defines both itself in its own stylesheet (`oklch(89% 0 0)` and `oklch(24% 0 0)`); the only place its components read a neutral 850 is the `Switch` track in dark mode (`dark:bg-neutral-850`, the Tailwind neutral palette, which the theme maps for the other steps but not this one). No mapping was added, because Kumo's own values are defined and nothing in the kit was seen to misrender; a dark `Switch` has not been looked at on a page, so check one at the next Kumo upgrade and, if it looks off-brand, add a mapping to `secretcity-theme.css` beside the neighbouring neutral steps. 2.17.0 moves toast surface styles to an inner `[data-kumo-part="surface"]` element and drops the DatePicker `.rdp-*` rules (use `classNames` instead); the kit's overrides target neither. 2.18.0 to 2.19.1 change `Text` line heights to follow their `--text-*` token, make `Radio.Group` render as one `<fieldset role="radiogroup">` and give Button, Badge and Dialog small layout fixes; none needed a code change in the kit.
+The workspace pins `@cloudflare/kumo` at 2.22.0. Use its per-component imports and keep the Tailwind source scan, theme order and CSP provider. The reading list uses `LayerDialog.Content` with an explicit focus return target. At phone widths Kumo presents a full-width sheet. Check the actual browser interaction with the reference package's `test:readings` command and inspect every Kumo page in light and dark after an upgrade.
+
+Each preset sample on the theme page sets its own colour scheme and a matching token surface so its labels stay readable in the opposite page mode.
+
+Within `.sc-readings` only, Kumo uses these overrides. Outside it the existing mappings below still apply.
+
+| Kumo variables                                                                       | Corresponding reading roles                        |
+| ------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| `--color-kumo-base`, `--color-kumo-elevated`, `--color-kumo-line`                    | `reading-surface`, `reading-plot`, `reading-line`  |
+| `--color-kumo-focus`, `--color-kumo-tint`                                            | `reading-focus`, `reading-wash`                    |
+| `--text-color-kumo-default`, `--text-color-kumo-subtle`, `--text-color-kumo-link`    | `reading-ink`, `reading-muted`, `reading-selected` |
+| `--text-color-kumo-danger`, `--text-color-kumo-warning`, `--text-color-kumo-success` | `reading-fault`, `reading-warning`, `reading-good` |
 
 Every Kumo variable the secretcity theme sets, and the design-system token it resolves to. The surfaces follow the layers in the design system: the page is `bg`, content sits on `surface` (white in light), and anything set into a card (an input, a neutral fill, a hovered row) takes `surface-raised`; Kumo's `recessed`, used for scrims and segmented tracks, is the `bg` ground. Colours flip with `data-mode` because the tokens do. The values are all `var()` references; the single exceptions are the shadow variables, set to `transparent` because the design system has no shadows.
 
@@ -206,7 +217,7 @@ How each Kumo component looks under the theme, and what to do with it.
 | `Flow`                                               | Nodes on `surface`, edges in `line-strong`                                                                                                                                                                                                    | Process diagrams on `/kumo/structure`                                                                                                                                             |
 | `Breadcrumbs`, `Tooltip`, `LinkButton`, `useSidebar` | Ink and `ink-muted`; `surface-raised` ground for the tooltip                                                                                                                                                                                  | Navigation helpers inside `AppFrame` and the demo pages                                                                                                                           |
 
-The components named in this table and in the rows above that the kit's own pages do not yet use (`Textarea`, `Combobox`, `Checkbox`, `Radio`, `Slider`, `Dialog`, `LayerDialog`, `Banner`, `Surface`, `Link`, `Field`, `Loader`, `Pagination`) are exported by Kumo 2.19.1 (checked against the installed package on 27 Nov 2026); their theme rules come from the override map, and none has been looked at on a page yet.
+For components outside the showcase, verify the installed export, its styles under both modes and its keyboard behaviour before adding it to a recipe.
 
 ### Form control accents
 

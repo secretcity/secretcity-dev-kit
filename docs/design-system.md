@@ -59,9 +59,15 @@ The theme is on the chrome; the data palette is on the data. Each element takes 
 | A chart with several series                | `seriesColour(0)` to `seriesColour(3)`: blue, orange, pink, plum                                         | Green, yellow or red as a series; the theme red as a series       |
 | A price or balance line by direction       | `data-good` / `data-critical` with a sign and a label                        | Theme red, or colour without a sign                               |
 
+## Linked readings
+
+Use the [linked readings recipe](ui-patterns.md#9-linked-readings) when a measurement explains several records. `ReadingFrame` places evidence beside its plot, then stacks them on narrow screens. `ReadingList` takes typed rows and one selected id, filters by name and condition, and returns focus to the row after closing. The host owns the time, source, selected record, URLs, thresholds and recovery. Use `AssetTable` for asset-register rows.
+
+The reading frame alone uses a 10px outer radius. Its inline status is a word and a matching icon without a pill, with separate roles for success, warning and failure. A missing reading is labelled explicitly. Selection uses an inset marker, a tint and `aria-current`. Keyboard focus has a separate outline. Desktop rows have a 51px minimum or 39px in compact mode. Narrow rows keep a 60px minimum. Existing palettes inherit roles from their own colours through `withReadingRoles` until they specify overrides. Keep both words of the lowercase secretcity.dev wordmark in ink on hover and at rest. Only the dot uses brand red.
+
 ## Badges
 
-Anything that labels, counts, ranks or states a condition is a badge: Kumo's `Badge`, a rounded pill, in the heading font (Inter, weight 600), sentence case. A boxed square with code text is an anti-pattern: no square chip, no mono label in a box, no uppercase tag. An identifier such as a work key or a commit is plain `code` text with no box.
+Outside the inline reading status above, anything that labels, counts, ranks or states a condition is a badge: Kumo's `Badge`, a rounded pill, in the heading font (Inter, weight 600), sentence case. A boxed square with code text is an anti-pattern: no square chip, no mono label in a box, no uppercase tag. An identifier such as a work key or a commit is plain `code` text with no box.
 
 Grey is never emphasis. A grey, outlined or solid-ink badge on information the reader came for is an anti-pattern. A badge has one of five tones, and the tone says what kind of thing it is:
 
@@ -106,6 +112,17 @@ All values below are generated. Edit `tokens.json`, run `vp run tokens:generate`
 
 | Token | Tailwind | Light | Dark | Use |
 | --- | --- | --- | --- | --- |
+| `reading-surface` | `reading-surface` | `#ffffff` | `#141515` | Reading list and inspector |
+| `reading-plot` | `reading-plot` | `#f8f9f6` | `#191a1b` | Measurement area |
+| `reading-ink` | `reading-ink` | `#171818` | `#f6f5f2` | Reading names and values |
+| `reading-muted` | `reading-muted` | `#525550` | `#bac0bd` | Supporting measurement text |
+| `reading-line` | `reading-line` | `#dedfda` | `#373939` | Dividers between readings |
+| `reading-focus` | `reading-focus` | `#153870` | `#d9ecff` | Keyboard outline inside the dashboard |
+| `reading-selected` | `reading-selected` | `#164f9f` | `#8bbbff` | Active measurement and selection marker |
+| `reading-wash` | `reading-wash` | `#e4edfb` | `#122943` | Background of the selected reading |
+| `reading-good` | `reading-good` | `#126449` | `#73e3ba` | Successful reading |
+| `reading-warning` | `reading-warning` | `#844800` | `#ffcb80` | Slow, partial or stale reading |
+| `reading-fault` | `reading-fault` | `#a21d32` | `#ff929b` | Failed reading |
 | `bg` | `bg` | `#ececea` | `#000000` | The page ground, behind every card |
 | `surface` | `surface` | `#ffffff` | `#111111` | Where content is: cards, panels, tables, code blocks |
 | `surface-raised` | `surface-raised` | `#f6f6f4` | `#1e1e1e` | Insets on a card: table header rows, inputs, the dock's frame, hover and selected rows, inline code |
@@ -267,6 +284,8 @@ Tailwind utilities are the token name: `fill-data-3`, `text-data-good-text`.
 | --- | --- | --- |
 | `measure` | `68ch` | `max-w-measure` |
 | `page-max` | `1120px` | `max-w-page` |
+| `reading-row` | `51px` | `max-w-reading-row` |
+| `reading-compact` | `39px` | `max-w-reading-compact` |
 
 <!-- tokens:end -->
 

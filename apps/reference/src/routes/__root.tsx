@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Outlet, createRootRoute, useRouterState } from "@tanstack/react-router";
 import {
   AppFrame,
+  BrandMarksProvider,
   CurrentUserMenu,
   DataTipLayer,
   SectionSubnav,
@@ -37,7 +38,17 @@ const SAMPLE_PERSON = {
 function RootLayout() {
   return (
     <AppStateProvider>
-      <Layout />
+      <BrandMarksProvider
+        marks={{
+          lockup: (
+            <span className="reference-mark">
+              secretcity<span>.</span>dev
+            </span>
+          ),
+        }}
+      >
+        <Layout />
+      </BrandMarksProvider>
     </AppStateProvider>
   );
 }

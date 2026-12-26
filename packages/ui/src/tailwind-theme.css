@@ -165,6 +165,17 @@
   --color-data-div-warm-3: var(--data-div-warm-3);
   --color-data-div-warm-4: var(--data-div-warm-4);
   --color-data-div-warm-5: var(--data-div-warm-5);
+  --color-reading-surface: var(--reading-surface);
+  --color-reading-plot: var(--reading-plot);
+  --color-reading-ink: var(--reading-ink);
+  --color-reading-muted: var(--reading-muted);
+  --color-reading-line: var(--reading-line);
+  --color-reading-focus: var(--reading-focus);
+  --color-reading-selected: var(--reading-selected);
+  --color-reading-wash: var(--reading-wash);
+  --color-reading-good: var(--reading-good);
+  --color-reading-warning: var(--reading-warning);
+  --color-reading-fault: var(--reading-fault);
   --container-measure: 68ch;
   --container-page: 1120px;
   --text-hero: 56px;

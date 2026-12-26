@@ -18,6 +18,19 @@ const surfaceTextPairs: readonly (readonly [ColorTokenName, ColorTokenName])[] =
     ["red-text", surface] as const,
   ]),
   ["red-text", "red-wash"],
+  ...(["reading-surface", "reading-plot", "reading-wash"] as const).flatMap((surface) =>
+    (
+      [
+        "reading-ink",
+        "reading-muted",
+        "reading-selected",
+        "reading-focus",
+        "reading-good",
+        "reading-warning",
+        "reading-fault",
+      ] as const
+    ).map((fg) => [fg, surface] as const),
+  ),
   // Added text: ink on the change tint.
   ["ink", "change-wash"],
   ["on-red", "red"],

@@ -1,0 +1,53 @@
+.reading-choice {
+  width: 100%;
+  display: block;
+  text-align: start;
+  color: var(--reading-muted);
+  padding: 12px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.reading-choice strong {
+  color: var(--reading-ink);
+}
+.reading-choice:hover {
+  text-decoration: underline;
+}
+.reading-choice[aria-pressed="true"] {
+  border-inline-start: 3px solid var(--reading-selected);
+  padding-inline-start: 9px;
+  color: var(--reading-selected);
+  background: var(--reading-wash);
+}
+.reading-choice[aria-pressed="true"] strong {
+  color: inherit;
+}
+.reading-chart {
+  position: relative;
+  margin-inline: 6px;
+}
+.sc-readings .reading-chart input[type="range"] {
+  appearance: none;
+  position: absolute;
+  inset: 0 -8px;
+  width: calc(100% + 16px);
+  height: 100%;
+  background: transparent;
+  border: 1px solid var(--reading-muted);
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.sc-readings .reading-chart input[type="range"]:focus-visible {
+  outline: 2px solid var(--reading-focus);
+  outline-offset: 2px;
+}
+.sc-readings .reading-chart input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 100%;
+  background: transparent;
+}
+.sc-readings .reading-chart input[type="range"]::-moz-range-thumb {
+  background: transparent;
+  border: none;
+}

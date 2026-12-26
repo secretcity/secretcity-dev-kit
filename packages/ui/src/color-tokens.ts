@@ -138,6 +138,17 @@ export const COLOR_TOKENS = {
   "data-div-warm-3": { light: "#ca695a", dark: "#af5143" },
   "data-div-warm-4": { light: "#b94032", dark: "#d45a49" },
   "data-div-warm-5": { light: "#a10d03", dark: "#fb624f" },
+  "reading-surface": { light: "#ffffff", dark: "#141515" },
+  "reading-plot": { light: "#f8f9f6", dark: "#191a1b" },
+  "reading-ink": { light: "#171818", dark: "#f6f5f2" },
+  "reading-muted": { light: "#525550", dark: "#bac0bd" },
+  "reading-line": { light: "#dedfda", dark: "#373939" },
+  "reading-focus": { light: "#153870", dark: "#d9ecff" },
+  "reading-selected": { light: "#164f9f", dark: "#8bbbff" },
+  "reading-wash": { light: "#e4edfb", dark: "#122943" },
+  "reading-good": { light: "#126449", dark: "#73e3ba" },
+  "reading-warning": { light: "#844800", dark: "#ffcb80" },
+  "reading-fault": { light: "#a21d32", dark: "#ff929b" },
 } as const;
 
 /** A design-system colour token name, such as `ink` or `data-3`. */

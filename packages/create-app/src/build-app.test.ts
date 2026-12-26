@@ -116,6 +116,14 @@ describe("a generated web app", () => {
       expect(built.text.has(path), path).toBe(true);
     }
     expect(built.text.get("vite.config.ts")).toContain("tanstackRouter(");
+    expect(built.text.get("AGENTS.md")).toContain("use-pattern-pages");
+    expect(built.text.get("AGENTS.md")).toContain(
+      "blob/v2.1.0/docs/ui-patterns.md#9-linked-readings",
+    );
+    expect(built.text.get("src/routes/index.tsx")).toContain(
+      "kit.secretcity.dev/patterns/readings",
+    );
+    expect([...built.text.keys()].some((path) => path.includes("patterns-readings"))).toBe(false);
     expect([...built.binary.keys()]).toContain("public/fonts/Inter-Variable.woff2");
   });
 

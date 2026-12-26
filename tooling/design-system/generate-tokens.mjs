@@ -206,6 +206,17 @@ const DOC_END = "<!-- tokens:end -->";
 // What each interface colour is for. A token without an entry here fails the generator test, so a
 // new token cannot reach the doc without a stated use.
 export const COLOUR_USE = {
+  "reading-surface": "Reading list and inspector",
+  "reading-plot": "Measurement area",
+  "reading-ink": "Reading names and values",
+  "reading-muted": "Supporting measurement text",
+  "reading-line": "Dividers between readings",
+  "reading-focus": "Keyboard outline inside the dashboard",
+  "reading-selected": "Active measurement and selection marker",
+  "reading-wash": "Background of the selected reading",
+  "reading-good": "Successful reading",
+  "reading-warning": "Slow, partial or stale reading",
+  "reading-fault": "Failed reading",
   bg: "The page ground, behind every card",
   surface: "Where content is: cards, panels, tables, code blocks",
   "surface-raised":

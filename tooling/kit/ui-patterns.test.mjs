@@ -61,6 +61,10 @@ test.skipIf(!inKit)(
   () => {
     const releaseTag = /^Release tag: `(v\d+\.\d+\.\d+)`/m.exec(read("docs/ui-patterns.md"))?.[1];
     expect(releaseTag, "docs/ui-patterns.md states `Release tag: vX.Y.Z`").toBeDefined();
+    expect(releaseTag).toBe("v" + JSON.parse(read("package.json")).version);
+    expect(read("packages/create-app/src/build-app.ts")).toContain(
+      "/blob/" + releaseTag + "/docs/ui-patterns.md",
+    );
     for (const path of DOCUMENTS) {
       for (const { tag, file } of findPinnedSources(read(path))) {
         expect(tag, `${path}: ${file} is pinned to the wrong tag`).toBe(releaseTag);
@@ -70,10 +74,10 @@ test.skipIf(!inKit)(
   },
 );
 
-test("the doc has eight recipes, each with a site page and a pinned source", () => {
+test("the doc has nine recipes, each with a site page and a pinned source", () => {
   const text = read("docs/ui-patterns.md");
   const recipes = text.split(/^## \d+\. /m).slice(1);
-  expect(recipes).toHaveLength(8);
+  expect(recipes).toHaveLength(9);
   for (const recipe of recipes) {
     expect(findSitePaths(recipe).length, recipe.split("\n")[0]).toBeGreaterThan(0);
     expect(findPinnedSources(recipe).length, recipe.split("\n")[0]).toBeGreaterThan(0);

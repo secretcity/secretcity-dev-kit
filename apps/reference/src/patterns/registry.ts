@@ -69,6 +69,30 @@ export const PATTERNS: readonly PatternEntry[] = [
     },
   },
   {
+    id: "readings",
+    title: "Service health",
+    summary:
+      "Select a minute and inspect the matching service readings, including failed and partial samples.",
+    route: "/patterns/readings",
+    routeFile: `${ROUTES}/patterns.readings.tsx`,
+    sources: [
+      `${ROUTES}/patterns.readings.tsx`,
+      `${PAGES}/patterns-readings-page.tsx`,
+      `${PAGES}/patterns-readings.css`,
+    ],
+    do: {
+      caption: "Read the status for the selected minute and use the typed status control.",
+      file: `${FIXTURES}/readings.do.tsx`,
+    },
+    dont: {
+      caption:
+        "Always using the latest sample and painting a badge by hand hides a previous failure.",
+      file: `${FIXTURES}/readings.dont.tsx`,
+      rule: "BL-405",
+      says: "Use the kit's status controls. Direct Kumo Badge imports are forbidden.",
+    },
+  },
+  {
     id: "charts",
     title: "Charts",
     summary:

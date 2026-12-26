@@ -33,10 +33,10 @@ Open the address and sign in with the address you listed: Cloudflare Access emai
 
 ## Start your own app from the template
 
-Copier copies the kit into a new folder and lets the app take later kit releases as a reviewable diff. `<tag>` is a release tag; `git ls-remote --tags https://github.com/secretcity/secretcity-dev-kit.git` lists them.
+Copier copies the kit into a new folder and lets the app take later kit releases as a reviewable diff. `v2.1.0` is the current release tag and `git ls-remote --tags https://github.com/secretcity/secretcity-dev-kit.git` lists them.
 
 ```sh
-copier copy --vcs-ref <tag> https://github.com/secretcity/secretcity-dev-kit.git ./chores
+copier copy --vcs-ref v2.1.0 https://github.com/secretcity/secretcity-dev-kit.git ./chores
 cd chores
 git init -b main
 vp install
@@ -79,7 +79,7 @@ Read next: [first deploy](docs/first-deploy.md), [architecture](docs/architectur
 
 ## Releases and docs
 
-The current release is **2.0.0** (tag `v2.0.0`, 4 December 2026). Every release, what it contains and its migration steps are in the [CHANGELOG](CHANGELOG.md). Apps claim the minor they conform to in `service.yaml` `baseline.version`.
+The current release is **2.1.0** (tag `v2.1.0`, 26 December 2026). Every release, what it contains and its migration steps are in the [CHANGELOG](CHANGELOG.md). Apps claim the minor they conform to in `service.yaml` `baseline.version`.
 
 | Doc                                                                                    | Read it for                                                               |
 | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
@@ -93,15 +93,19 @@ The current release is **2.0.0** (tag `v2.0.0`, 4 December 2026). Every release,
 | [`skills/`](skills)                                                                    | Task skills for agents                                                    |
 | [`docs/how-we-work.md`](docs/how-we-work.md)                                           | How changes are made                                                      |
 
+## Finding a screen
+
+For a dashboard, try the [service health pattern](https://kit.secretcity.dev/patterns/readings) and [recipe 9](docs/ui-patterns.md#9-linked-readings). The chart and sample records stay on the reference site. Codex discovers the app skills through repository-relative links in `.agents/skills/`. Their source is `skills/` and the generated [index](AGENTS.md) works with any editor.
+
 ## Taking a release
 
 An app made with Copier takes a newer kit release as a reviewable diff. Work on a branch, never on `main`.
 
 ```sh
-copier update --trust --vcs-ref <tag>
+copier update --trust --vcs-ref v2.1.0
 ```
 
-`--trust` lets Copier run the kit's update guard, a short check that stops the update before it writes anything when the app was detached from the kit. Without it Copier refuses to update. Copier merges the release into your files and stops at any conflict; resolve each one. Replace `<tag>` with the release tag you are taking (the [CHANGELOG](CHANGELOG.md) lists them). Then regenerate what the release may have changed, one command at a time.
+`--trust` lets Copier run the kit's update guard, a short check that stops the update before it writes anything when the app was detached from the kit. Without it Copier refuses to update. Copier merges the release into your files and stops at any conflict; resolve each one. Set `kit.tag` in `kit-app.json` to `v2.1.0`, keep your theme and app files, then run `vp install --frozen-lockfile` and `vp run agents:generate`. Then regenerate what the release may have changed, one command at a time.
 
 ```sh
 vp run tokens:generate
@@ -121,7 +125,7 @@ vp run baseline:sync-migrations
 
 You will see the baseline migration copies refreshed in `migrations/`.
 
-Set `baseline.version` in `service.yaml` to the release you took, then run the check.
+Set `baseline.version` in `service.yaml` to the release you took. Run `vp run frame:generate`, `vp run build` and `vp run create-app:sync-template` before the check.
 
 ```sh
 vp run ready

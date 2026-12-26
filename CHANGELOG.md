@@ -2,6 +2,30 @@
 
 Releases are Git tags (`copier copy --vcs-ref <tag>`). The baseline contract these releases implement is [`docs/baseline.md`](docs/baseline.md).
 
+## 2.1.0 (2026-12-26)
+
+### Added
+
+- [Linked readings](docs/ui-patterns.md#9-linked-readings) connects a minute, service list and responsive detail. Keyboard and text controls reach the same data as the plot. A failed collection offers the last complete minute.
+- `@secretcity/ui` exports an opt-in reading frame, searchable list and typed status. Existing palettes supply fallback roles. The starter links to the recipe without shipping its sample page.
+- Repository-relative Codex skill links point at the canonical app skills. The generated index remains available without a specific assistant.
+
+### Changed
+
+- Pin Kumo 2.22.0. Scope the new theme overrides to the dashboard. The reference wordmark keeps both words in ink and the dot in brand red.
+- The reference registry, code examples and generated web app guide point to this release. No infrastructure, sign-in or database changes.
+
+### Fixed
+
+- Honour reduced motion when a dialog opens. Keep nested theme samples readable in the opposite page mode.
+- Exercise the lookalike service ID check on generated names such as `sprout` that contain neither `a` nor `e`. The production guard is unchanged.
+
+### Migrating an app on 2.0.0
+
+1. On a clean branch in a tracked app run `copier update --trust --vcs-ref v2.1.0`. Keep the app name and version in `package.json` on conflict. Regenerate the token table in `docs/design-system.md` from your own theme. Keep your routes and navigation. Detached apps stay detached.
+2. Set `kit.tag` to `v2.1.0` in `kit-app.json` and `baseline.version` to `2.1.0` in `service.yaml`. Run `vp install`, then regenerate tokens, brand, frame, baseline migrations and agent index as described in the [README](README.md#taking-a-release).
+3. Run `vp run build`, `vp run create-app:sync-template` and `vp run ready`. Review the diff and custom screens in both modes. Adopt by pull request. To roll back, revert the adoption PR and restore the previous lock and pin together. Never move a released tag.
+
 ## 2.0.0 (2026-12-04)
 
 Version 2.0.0 changes how an app is built, deployed and updated. Alchemy now owns the Worker, production is applied by a person in one guarded step, apps keep taking kit releases, and the demo pages have moved to a public reference site. Read [`docs/migrating-to-2.md`](docs/migrating-to-2.md) before you update an app.

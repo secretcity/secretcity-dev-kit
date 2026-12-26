@@ -40,6 +40,7 @@ export function KumoThemesPage() {
                 className="flex flex-col gap-4 p-4"
                 data-theme={preset}
                 data-mode={mode}
+                style={{ colorScheme: mode, backgroundColor: "var(--surface)" }}
               >
                 <div className="flex items-center justify-between gap-3">
                   <div>

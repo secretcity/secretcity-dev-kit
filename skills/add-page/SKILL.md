@@ -10,7 +10,7 @@ Pages are Kumo components in the `@secretcity/ui` frame, styled by tokens. This 
 
 ## Procedure
 
-1. Read `docs/ui-patterns.md`, pick the nearest recipe and copy it; open its page on https://kit.secretcity.dev for the whole picture. Do not invent a layout.
+1. Read the app design note, then choose one pinned recipe in `docs/ui-patterns.md`. For a linked plot, list and detail use recipe 9 and the `use-pattern-pages` skill.
 2. Create `apps/web/src/app/pages/<name>-page.tsx` exporting one component, and a `.test.tsx` beside it for behaviour (loading, empty, error, submit). `apps/web/src/app/` is the app's; `apps/web/src/pages/` is the kit's, so never add to it.
 3. Add the route as a file in `apps/web/src/routes/`, named for its path: `reports.tsx` is `/reports`, `reports.monthly.tsx` is `/reports/monthly`, `reports.index.tsx` is the section's own page. Copy `apps/web/src/routes/admin.users.tsx`: `createFileRoute("/reports/monthly")({ staticData: { page: { title, description, section? } }, validateSearch?, component })`. The root layout reads `staticData.page` for the heading and the document title, so the shell needs no edit.
 4. Add the link to `apps/web/src/app/navigation.ts` (`appNavigation`: a group of primary items; a page under a section goes in that section's own sub-navigation). Never edit `apps/web/src/lib/navigation.ts`: it is the kit's. Link between pages with `AppLinkButton` from `apps/web/src/lib/router-link.tsx`, not a hand-written `href`.

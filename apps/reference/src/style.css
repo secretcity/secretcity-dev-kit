@@ -63,3 +63,22 @@ body {
 .base-ui-disable-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+.reference-mark {
+  color: var(--ink);
+  font: 800 21px/1 var(--font-sans);
+  letter-spacing: -0.045em;
+}
+.reference-mark > span {
+  color: var(--red);
+}
+[data-state="collapsed"] .reference-mark {
+  font-size: 0;
+}
+[data-state="collapsed"] .reference-mark::before {
+  content: "s";
+  font-size: 22px;
+}
+[data-state="collapsed"] .reference-mark > span {
+  font-size: 22px;
+}

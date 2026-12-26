@@ -356,3 +356,5 @@ export type {
   SiteLink,
   TocItem,
 } from "./site-frame.tsx";
+export { ReadingFrame, ReadingList, ReadingStatus } from "./reading-dashboard.tsx";
+export type { Reading, ReadingListProps, ReadingState } from "./reading-dashboard.tsx";

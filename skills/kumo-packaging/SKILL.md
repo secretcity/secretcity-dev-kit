@@ -8,6 +8,8 @@ summary: Wrap or upgrade Kumo components
 
 `@secretcity/ui` uses Kumo for every control and themes it in CSS, so components need no per-use styling. [`docs/kumo.md`](../../docs/kumo.md) holds the full layer list, the override table and the variable map; this skill is the procedure.
 
+The tested pin is `2.22.0`. For responsive detail use `ReadingList` with Kumo `LayerDialog`. Verify Escape, filter retention, focus return and the phone sheet with the pinned release. Keep dashboard mappings scoped to `.sc-readings`.
+
 ## The pieces
 
 - **Version pin.** `@cloudflare/kumo` is pinned once in the `catalog` of [`pnpm-workspace.yaml`](../../pnpm-workspace.yaml); packages refer to it with `catalog:`.
