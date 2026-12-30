@@ -21,7 +21,7 @@
     ".claude/skills": {"link":"../skills"},
     ".dev.vars.example": {"sha256":"2cf27158bc4ff5482c04b00777a65661c764ccb6cafa1a356a307eb01ad0a728"},
     ".env.example": {"sha256":"64766b8ed24c58898060ce184b8709477865903e6b5e72c805ce19bbec544ab1"},
-    ".github/workflows/ci.yml": {"sha256":"48ccf3aa9d22be783104e47ea682918cd722c72b02821d4662b992f88d3fdead"},
+    ".github/workflows/ci.yml": {"sha256":"2effb9115d0845b6d76e0dffae681ef5b79ea903ebff743c43726eed0657128c"},
     ".github/workflows/pr-preview.yml": {"sha256":"0475fe3b6ba271ee7472f8a26825727c8bc374e404b4570c4d75d12d3bed8483"},
     ".gitignore": {"sha256":"146f05b79be8f3fcb93c2fc24a426cfe36337673f91118bd8cbb6dc3f54247c1"},
     ".gitlab-ci.yml": {"sha256":"190d983d1d14cf00ed8f1e2a106cb66fdaf830f0bab3a1fe04045c8e831192c1"},
