@@ -16,12 +16,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # Cancel superseded pull request runs; let every main run finish.
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -49,6 +49,7 @@ jobs:
 
   # Scans the full history, not just the diff, so a secret committed and later removed still fails.
   secrets:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     permissions:
       contents: read
