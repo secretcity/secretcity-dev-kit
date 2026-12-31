@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { TextDecoder } from "node:util";
 
 const source =
-  /(?:^|\/)package\.json$|\.(?:[cm]?[jt]sx?|blood|html?|astro|vue|svelte|s?css|less)$/i;
+  /(?:^|\/)package\.json$|\.(?:[cm]?[jt]sx?|blood|html?|astro|vue|svelte|mdx|s?css|less)$/i;
 const test =
   /(?:^|\/)(?:__tests__|tests?|fixtures|__fixtures__|node_modules)(?:\/|$)|\.(?:spec|test|stories)\.[^.]+$|\.d\.ts$/;
 const controls = "button|input|select|textarea|meter|progress|dialog";
@@ -19,10 +19,13 @@ const libraries =
   /["'](?:@(?:radix-ui|base-ui|mui|chakra-ui|headlessui|mantine|nextui-org|heroui)\/|(?:antd|react-bootstrap|react-select|shadcn|daisyui|flowbite-react|primereact|@fluentui\/react-components)(?:\/|["']))/g;
 const styles = /\.(?:s?css|less)$/i;
 const opening = new RegExp(
-  `<(?:${controls})\\b(?=[\\s/>])(?:[^>"'{}]|"[^"]*"|'[^']*'|\\{[^{}]*\\})*`,
+  `<(?:${controls})\\b(?=[\\s/>])(?:[^>"'{}]|"[^"]*"|'[^']*'|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*`,
   "g",
 );
-const role = new RegExp(`\\brole\\s*=\\s*\\{?\\s*["']?(?:${widgets})(?=["'\\s}/>])`, "gi");
+const role = new RegExp(
+  `<[a-z][^<>]*?\\srole\\s*=\\s*\\{?\\s*["']?(?:${widgets})(?=["'\\s}/>])`,
+  "gi",
+);
 const factory = new RegExp(
   `\\b(?:createElement|jsx|jsxs|h|styled)\\s*\\(\\s*["'\x60](?:${controls})["'\x60]|\\bstyled\\.(?:${controls})\\b`,
   "g",
@@ -32,11 +35,11 @@ const local = new RegExp(
   "g",
 );
 const skin = new RegExp(
-  `(?:\\.(?:[\\w-]+-)?(?:${skins})(?:[-_][\\w-]+)?\\b|\\.kumo-[\\w-]+|\\[data-(?:part|kumo|a2-percent)\\b[^\\]]*\\]|(?:^|[\\s,>+~])(?:${controls})(?=[\\s.:#,{\\[]))`,
+  `(?:\\.(?:[\\w-]+-)?(?:${skins})(?!-(?:group|list|row|layout|container|trigger)\\b)(?:[-_][\\w-]+)?\\b|\\.kumo-[\\w-]+|\\[data-(?:part|kumo|a2-percent)\\b[^\\]]*\\]|(?:^|[\\s,>+~])(?:${controls})(?=$|[\\s.:#,{\\[]))`,
   "im",
 );
 const tagClass = new RegExp(
-  `\\bclass(?:Name)?\\s*=\\s*["'][^"'<>]*?\\b(?:${skins})\\b[^"'<>]*["']`,
+  `\\bclass(?:Name)?\\s*=\\s*["'][^"'<>]*?(?<![\\w-])(?:[\\w-]+-)?(?:${skins})(?![\\w-])[^"'<>]*["']`,
   "gi",
 );
 const alternative = /(?:^|\/)(?:components\/ui|vendor\/(?:kumo|shadcn)|kumo-(?:fork|copy))\//i;
@@ -63,7 +66,9 @@ export function findings(path, input) {
   const css = styles.test(path);
   const results = [];
   const text = input
-    .replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, blank)
+    .replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, (s) =>
+      /^['"]/.test(s) ? s : blank(s),
+    )
     .replace(/^\s*\/\/[^\n]*/gm, blank);
   function add(rule, index, match) {
     results.push({
@@ -73,21 +78,29 @@ export function findings(path, input) {
       key: hash(JSON.stringify([path, rule, clean(match)])),
     });
   }
-  if (alternative.test(path)) add("local component library", 0, text);
+  if (alternative.test(path)) add("local component library", 0, path);
   function scan(re, rule, skip = () => false) {
-    for (const m of text.matchAll(re)) if (!skip(m[0])) add(rule, m.index, m[0]);
+    for (const m of text.matchAll(re)) if (!skip(m[0], m.index)) add(rule, m.index, m[0]);
   }
   scan(libraries, "parallel UI dependency");
   if (/^(?:.*\/)?package\.json$/.test(path)) return results;
   if (!css) {
-    scan(
-      /\.html?$/i.test(path) ? new RegExp(opening, "gi") : opening,
-      "native control",
-      (s) =>
-        /^<input\s/.test(s) &&
-        /\stype\s*=\s*(?:"hidden"|'hidden')(?=\s|\/|$)/.test(s) &&
-        !s.includes("..."),
-    );
+    const html = /\.html?$/i.test(path);
+    scan(html ? new RegExp(opening, "gi") : opening, "native control", (s, index) => {
+      if (
+        /\.[cm]?[jt]s$/.test(path) &&
+        /^<input$/.test(s) &&
+        /\busage:\s*[^\n<>]*$/i.test(text.slice(Math.max(0, index - 120), index))
+      )
+        return true;
+      const tag = html ? s.toLowerCase() : s;
+      return (
+        /^<input\s/.test(tag) &&
+        /\stype\s*=\s*(?:"hidden"|'hidden'|hidden)(?=\s|\/|$)/.test(tag) &&
+        !/\{\s*\.\.\./.test(tag) &&
+        tag.match(/\stype\s*=/g)?.length === 1
+      );
+    });
     scan(role, "custom widget role");
     scan(/<(?:div|span|li)\b[^<>]*?\s(?:onClick|onclick)\s*=/g, "clickable non-control");
     scan(factory, "control factory");
@@ -96,8 +109,11 @@ export function findings(path, input) {
       const body = text
         .slice(m.index + m[0].length)
         .split(/\n(?:export\s+)?(?:function|const|class|let|var|fn)\s+/, 1)[0];
-      const root = /(?:\breturn\s*|=>\s*)\(?\s*<([A-Z]\w*)[\s/>]/.exec(body);
-      if (!root || !shared.has(root[1])) add("local primitive", m.index, m[0]);
+      if (!/\.blood$/i.test(path) && !/<[a-zA-Z][\w.:-]*[\s/>]/.test(body)) continue;
+      const usesCore = [...body.matchAll(/<([A-Z]\w*)[.\s/>]/g)].some((part) =>
+        shared.has(part[1]),
+      );
+      if (!usesCore) add("local primitive", m.index, m[0]);
     }
     scan(tagClass, "local control class");
     scan(/\.setAttribute\(\s*["']aria-(?:pressed|checked|selected)["']/g, "late selection state");
@@ -107,9 +123,9 @@ export function findings(path, input) {
       ? [{ index: 0, 0: text }]
       : text.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi);
     for (const block of blocks) {
-      for (const m of block[0].matchAll(/(?:^|(?<=[{}]))([^{}]+)\{([^{}]*)/g)) {
+      for (const m of block[0].matchAll(/(?:^|(?<=[{}]))([^{}]+)\{/g)) {
         const hit = skin.exec(m[1]);
-        if (hit) add("component styling", block.index + m.index + hit.index, m[0]);
+        if (hit) add("component styling", block.index + m.index + hit.index, m[1]);
       }
     }
   }
@@ -171,7 +187,9 @@ function starter() {
     git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "apps/web"),
   ).split("\0")) {
     if (!source.test(path) || test.test(path)) continue;
-    if (!lstatSync(path).isFile()) throw Error("unexpected source type");
+    const stat = lstatSync(path, { throwIfNoEntry: false });
+    if (!stat) continue;
+    if (!stat.isFile()) throw Error("unexpected source type");
     checked++;
     errors.push(...findings(path, decode(readFileSync(path))));
   }
@@ -180,6 +198,15 @@ function starter() {
 }
 function run(args) {
   if (args.length === 1 && args[0] === "--starter") return starter();
+  // A re-run may have a newer base. Bind the comparison to the checked
+  // merge and require its second parent to equal the submitted head.
+  if (args.length === 2 && args[0] === "--merge" && /^[a-f0-9]{40}$/.test(args[1])) {
+    const [base, head, ...extra] = decode(git("show", "-s", "--format=%P", "HEAD"))
+      .trim()
+      .split(" ");
+    if (head !== args[1] || extra.length) throw Error("unexpected merge");
+    return compare(base, "HEAD");
+  }
   if (args.length === 2 && args[0] === "--base" && /^[a-f0-9]{40}$/.test(args[1])) {
     const base = args[1];
     if (decode(git("rev-parse", "HEAD^1")).trim() !== base) throw Error("unexpected base");

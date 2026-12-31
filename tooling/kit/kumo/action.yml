@@ -7,5 +7,5 @@ runs:
       shell: bash
       env:
         KUMO_CHECK_ROOT: ${{ github.action_path }}
-        KUMO_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-      run: node "$KUMO_CHECK_ROOT/check.mjs" --base "$KUMO_BASE_SHA"
+        KUMO_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: node "$KUMO_CHECK_ROOT/check.mjs" --merge "$KUMO_HEAD_SHA"

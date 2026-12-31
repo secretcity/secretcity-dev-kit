@@ -28,6 +28,7 @@ test.each([
 
 test("checks templates, copied component folders and shared control CSS", () => {
   const files = [
+    ["src/helper.ts", 'const html = "<input>"'],
     ["src/page.html", "<BUTTON>save</BUTTON>"],
     ["src/page.tsx", "<span onClick={select}>go</span>"],
     ["package.json", '{"dependencies":{"@mui/material":"1"}}'],
@@ -91,6 +92,8 @@ test("runs on committed sources, fails closed on missing history and checks untr
       return git("rev-parse", "HEAD");
     };
     const base = save("<main/>");
+    writeFileSync(join(dir, "alt.tsx"), "<article/>");
+    rmSync(join(dir, "page.tsx"));
     expect(check("--starter").status).toBe(0);
     expect(check("--base", base).status).toBe(2);
     writeFileSync(join(dir, "new.blood"), "<button>Save</button>");
@@ -103,7 +106,45 @@ test("runs on committed sources, fails closed on missing history and checks untr
     save("<main><Button/></main>");
     expect(check("--base", base).status).toBe(2);
     expect(check("--base", bad).status).toBe(0);
+    const merge = git(
+      "commit-tree",
+      git("rev-parse", bad + "^{tree}"),
+      "-p",
+      base,
+      "-p",
+      bad,
+      "-m",
+      "fixture merge",
+    );
+    git("update-ref", "HEAD", merge);
+    expect(check("--merge", bad).status).toBe(1);
+    expect(check("--merge", base).status).toBe(2);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("accepts domain declarations, shared compound controls, layouts and hidden form data", () => {
+  for (const input of [
+    'import {Dialog} from "@cloudflare/kumo"; function ConfirmDialog(){return <Dialog.Root/>}',
+    'import {Button} from "@cloudflare/kumo"; function SaveButton(){const icon=()=> <Icon/>;return <div className="button-group"><Button>{icon()}</Button></div>}',
+    'const NavTabs = []; class UsageMeter {} const role = "button";',
+    'const url="/u?role=tab";',
+    '<input style={{ display: "none" }} type="hidden" value="Loading..." />',
+  ])
+    expect(findings(path, input), input).toEqual([]);
+  expect(findings("a.css", ".button-group { display: grid }")).toEqual([]);
+  expect(findings("a.html", "<INPUT TYPE=hidden>")).toEqual([]);
+  expect(findings("syntax.ts", 'throw Error("usage: tool <input> <output>")')).toEqual([]);
+});
+test("keeps nested selectors and comment-like strings visible", () => {
+  for (const css of [
+    "@media (min-width:1px) { button{color:red} }",
+    "@layer components {.my-badge{padding:1px}}",
+    "button{color:red}",
+  ])
+    expect(findings("a.css", css), css).toHaveLength(1);
+  expect(findings(path, 'const accept="image/*"; const x = <button/>; /* later */')).toHaveLength(
+    1,
+  );
 });
