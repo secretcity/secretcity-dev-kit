@@ -223,3 +223,94 @@ test("default shared imports and CSS selector boundaries", () => {
   for (const css of ["button>span{}", ":is(button){}", ".btn-sm{}"])
     expect(findings("ui.css", css), css).toHaveLength(1);
 });
+
+test("removing a control from a selector list does not add the remaining control", () => {
+  const css = (s) => findings("panel.css", s);
+  const before = css(".actions button,\n.row button,\n.panel > a { gap: 6px; }");
+  const after = css(".row button,\n.panel > a { gap: 6px; }");
+  expect(additions(before, after)).toEqual([]);
+  expect(additions(after, before)).toHaveLength(1);
+  expect(additions(after, before)[0].line).toBe(1);
+  expect(additions(before, css(".row button, .row button { gap: 6px; }"))).toHaveLength(1);
+  expect(additions(before, css(".row button { gap: 7px; }"))).toHaveLength(1);
+  expect(additions(before, css(".else button { gap: 6px; }"))).toHaveLength(1);
+});
+
+test("a comma inside a selector never establishes credit for a standalone control", () => {
+  const css = (s) => findings("panel.css", s + " { color:red }");
+  for (const s of [":is(.x, button)", '[title="x, button"]', String.raw`.x\, button`]) {
+    expect(additions(css(s), css("button"))).toHaveLength(1);
+  }
+  expect(css(":is(button, input)")).toHaveLength(1);
+  expect(css(".link,\n.row button")[0].line).toBe(2);
+});
+
+test("indenting existing controls under a narrower scope preserves declaration credit", () => {
+  const before = findings("app.css", ".app button {\n  cursor: pointer;\n}");
+  const after = findings(
+    "app.css",
+    "@scope (.app) to (.new) {\n  .app button {\n    cursor: pointer;\n  }\n}",
+  );
+  expect(additions(before, after)).toEqual([]);
+});
+
+test("selector credit cannot widen scope or move to a different media query", () => {
+  const old = findings("a.css", "@scope (.panel) { button, input { color:red } }");
+  for (const text of ["button { color:red }", "@scope (.site) { button { color:red } }"]) {
+    expect(additions(old, findings("a.css", text))).toHaveLength(1);
+  }
+  expect(
+    additions(
+      findings("a.css", "@media print { button { color:red } }"),
+      findings("a.css", "button { color:red }"),
+    ),
+  ).toHaveLength(1);
+});
+
+test("the whole nested body is part of control evidence including after quoted punctuation", () => {
+  const css = (c) => findings("a.css", 'button { content:"};{"; &:hover { color:' + c + " } }");
+  expect(additions(css("red"), css("blue"))).toHaveLength(1);
+});
+
+test("embedded styles use the selector and retain source line numbers", () => {
+  const css = (s) =>
+    findings("a.html", '<section/>\n<style media="screen">\n' + s + " { color:red }</style>");
+  expect(additions(css("button, input"), css("button"))).toEqual([]);
+  expect(css("button")[0].line).toBe(3);
+});
+
+test("removing siblings preserves controls in mixed lists with nested commas", () => {
+  const css = (s) => findings("a.css", s + " { color:red }");
+  const remaining = "button, input:focus-visible";
+  for (const sibling of [
+    "[data-part=x]",
+    ":is(button, :where(a, input))",
+    '[title="a,b"] button',
+    String.raw`.x\,button`,
+  ]) {
+    const before = css("button, " + sibling + ", input:focus-visible");
+    expect(additions(before, css(remaining))).toEqual([]);
+  }
+  expect(css("button, input:focus-visible, [data-part=x]")).toHaveLength(3);
+});
+
+test("keeps significant spaces inside selectors", () => {
+  const css = (s) => findings("a.css", 'button[title="' + s + '"] { color:red }');
+  expect(additions(css("a  b"), css("a b"))).toHaveLength(1);
+});
+
+test("scope-relative controls cannot move under a new scope", () => {
+  for (const lead of [":scope", ":SCOPE", ":is(:scope, .app)", "&", String.raw`:\73 cope`]) {
+    const s = lead + " > button { color:red }";
+    expect(
+      additions(findings("a.css", s), findings("a.css", "@scope (.panel) { " + s + " }")),
+    ).toHaveLength(1);
+  }
+});
+
+test("declaration edits and continued CSS string whitespace require review", () => {
+  const css = (body) => findings("a.css", "button { " + body + " }");
+  const continued = (spaces) => css('content:"start' + "\\" + "\n" + spaces + 'end";');
+  expect(additions(continued("  "), continued(""))).toHaveLength(1);
+  expect(additions(css("color:red; gap:1px"), css("color:red"))).toHaveLength(1);
+});

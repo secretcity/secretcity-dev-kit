@@ -86,6 +86,71 @@ function declarationBody(tail) {
   return tail;
 }
 
+// Split only top-level commas. A component inside :is(), a quoted value
+// or an escape must never pay for a standalone control.
+function selectorParts(selector) {
+  const stack = [];
+  const parts = [];
+  let start = 0;
+  for (const match of selector.matchAll(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|[()[\],"']/gs)) {
+    const token = match[0];
+    if (token === "(") stack.push(")");
+    else if (token === "[") stack.push("]");
+    else if (token === ")" || token === "]") {
+      if (stack.pop() !== token) return [selector];
+    } else if (token === '"' || token === "'") return [selector];
+    else if (token === "," && !stack.length) {
+      parts.push(selector.slice(start, match.index));
+      start = match.index + 1;
+    }
+  }
+  if (stack.length) return [selector];
+  parts.push(selector.slice(start));
+  return parts;
+}
+
+// Keep selector lists separate from rule bodies. Track enclosing rules so
+// removing a condition cannot inherit the credit of a narrower selector.
+function* styleRules(text) {
+  const stack = [];
+  let start = 0;
+  for (const token of text.matchAll(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|[{};]/gs)) {
+    const pos = token.index;
+    switch (token[0]) {
+      case "{":
+        if (stack.length >= 128) throw Error("unexpected CSS depth");
+        stack.push({ selector: text.slice(start, pos), start, body: pos + 1 });
+        break;
+      case "}": {
+        const rule = stack.pop();
+        if (rule && !rule.selector.trimStart().startsWith("@") && skin.test(rule.selector)) {
+          yield {
+            ...rule,
+            signature: hash(
+              text
+                .slice(rule.body, pos)
+                // Indenting a whole rule is harmless. In a multiline string
+                // even leading spaces are literal content.
+                .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|^[ \t]+/gms, (s) =>
+                  /^[ \t]/.test(s) ? "" : s,
+                )
+                .trim(),
+            ),
+            parents: stack.map((p) => p.selector.trim()),
+          };
+        }
+        break;
+      }
+      case ";":
+        break;
+      default:
+        continue;
+    }
+    start = pos + 1;
+  }
+  if (stack.some((rule) => skin.test(rule.selector))) throw Error("unfinished control rule");
+}
+
 export function findings(path, input) {
   if (!source.test(path) || test.test(path)) return [];
   const css = styles.test(path);
@@ -95,12 +160,17 @@ export function findings(path, input) {
       /^['"]/.test(s) ? s : blank(s),
     )
     .replace(/^\s*\/\/[^\n]*/gm, blank);
-  function add(rule, index, match) {
+  function add(rule, index, match, parents = [], allowScope = false) {
+    const key = (context) => hash(JSON.stringify([path, rule, clean(match), context]));
     results.push({
       path,
       rule,
       line: text.slice(0, index).split("\n").length,
-      key: hash(JSON.stringify([path, rule, clean(match)])),
+      key: key(parents),
+      // Only a newly added scope may claim an otherwise identical global rule.
+      ...(allowScope && parents.length === 1 && /^@scope\s*\(/i.test(parents[0])
+        ? { globalKey: key([]) }
+        : {}),
     });
   }
   if (alternative.test(path)) add("local component library", 0, path);
@@ -154,15 +224,28 @@ export function findings(path, input) {
   }
   if (css || /<style\b/i.test(text)) {
     const blocks = css
-      ? [{ index: 0, 0: text }]
-      : text.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi);
+      ? [{ index: 0, 1: "", 2: text }]
+      : text.matchAll(/(<style\b[^>]*>)([\s\S]*?)<\/style>/gi);
     for (const block of blocks) {
-      for (const m of block[0].matchAll(/(?:^|(?<=[{}]))([^{}]+)\{/g)) {
-        const start = m[1].lastIndexOf(";") + 1;
-        const selector = m[1].slice(start);
-        if (selector.trimStart().startsWith("@")) continue;
-        const hit = skin.exec(selector);
-        if (hit) add("component styling", block.index + m.index + start + hit.index, selector);
+      const prefix = block[1];
+      for (const { selector, start, signature, parents } of styleRules(block[2])) {
+        const parts = selectorParts(selector);
+        let offset = block.index + prefix.length + start;
+        for (const part of parts) {
+          const hit = skin.exec(part);
+          if (hit) {
+            const index = offset + hit.index + hit[0].length - hit[0].trimStart().length;
+            add(
+              "component styling",
+              index,
+              hash(prefix) + signature + hash(part.trim()),
+              parents,
+              // Relative roots, nesting and escapes can change meaning under @scope.
+              !/[:]\s*scope|[&\\]/i.test(part),
+            );
+          }
+          offset += part.length + 1;
+        }
       }
     }
   }
@@ -174,12 +257,14 @@ export function findings(path, input) {
 export function additions(before, after) {
   const counts = new Map();
   for (const f of before) counts.set(f.key, (counts.get(f.key) ?? 0) + 1);
-  return after.filter((f) => {
-    const n = counts.get(f.key) ?? 0;
-    if (!n) return true;
-    counts.set(f.key, n - 1);
-    return false;
-  });
+  const consume = (key) => {
+    const count = counts.get(key) ?? 0;
+    if (!count) return false;
+    counts.set(key, count - 1);
+    return true;
+  };
+  // Reserve exact matches first, irrespective of the order in the file.
+  return after.filter((f) => !consume(f.key)).filter((f) => !f.globalKey || !consume(f.globalKey));
 }
 
 function git(...args) {
