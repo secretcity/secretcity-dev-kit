@@ -190,3 +190,36 @@ test("generic types are not rendered UI and namespace imports can be lowercase",
     expect(findings(path, value), value).toEqual([]);
   expect(findings(path, "function UnsharedBadge(){return <span/>}")).toHaveLength(1);
 });
+
+test("shared namespaced controls may set a widget role", () => {
+  expect(
+    findings(path, 'import * as kumo from "@cloudflare/kumo"; <kumo.Button role="tab"/>'),
+  ).toEqual([]);
+  expect(findings(path, '<div role="tab"/>')).toHaveLength(1);
+});
+test("local declarations inside a shared composition stay inside the wrapper", () => {
+  expect(
+    findings(
+      path,
+      'import {Button} from "@cloudflare/kumo"; function SaveButton(){const i=<svg/>; const t="x"; return <Button>{i}{t}</Button>}',
+    ),
+  ).toEqual([]);
+});
+test("inner statements cannot hide a local primitive or borrow another component's import", () => {
+  for (const input of [
+    "function LocalButton(){const a=1; const b=2; return <span/>}",
+    'import {Button} from "@cloudflare/kumo"; const LocalButton = () => {const a="}";\nconst b = 2; return <span/>}; const Other = () => <Button/>',
+    'import {Button} from "@cloudflare/kumo"; function LocalButton(){return <span/>} function Other(){return <Button/>}',
+  ])
+    expect(findings(path, input), input).toHaveLength(1);
+});
+test("default shared imports and CSS selector boundaries", () => {
+  expect(
+    findings(
+      path,
+      'import Button from "@cloudflare/kumo/components/button"; function SaveButton(){return <div><Button/></div>}',
+    ),
+  ).toEqual([]);
+  for (const css of ["button>span{}", ":is(button){}", ".btn-sm{}"])
+    expect(findings("ui.css", css), css).toHaveLength(1);
+});

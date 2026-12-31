@@ -23,7 +23,7 @@ const opening = new RegExp(
   "g",
 );
 const role = new RegExp(
-  `<[a-z][^<>]*?\\srole\\s*=\\s*\\{?\\s*["']?(?:${widgets})(?=["'\\s}/>])`,
+  `<[a-z][\\w:-]*(?=\\s)[^<>]*?\\srole\\s*=\\s*\\{?\\s*["']?(?:${widgets})(?=["'\\s}/>])`,
   "g",
 );
 const factory = new RegExp(
@@ -35,7 +35,7 @@ const local = new RegExp(
   "g",
 );
 const skin = new RegExp(
-  `(?:\\.(?:[\\w-]+-)?(?:${skins})(?!-(?:group|list|row|layout|container|trigger)\\b)(?:[-_][\\w-]+)?\\b|\\.kumo-[\\w-]+|\\[data-(?:part|kumo|a2-percent)\\b[^\\]]*\\]|(?:^|[\\s,>+~])(?:${controls})(?=$|[\\s.:#,{\\[]))`,
+  `(?:\\.(?:[\\w-]+-)?(?:${skins})(?!-(?:group|list|row|layout|container|trigger)\\b)(?:[-_][\\w-]+)?\\b|\\.kumo-[\\w-]+|\\[data-(?:part|kumo|a2-percent)\\b[^\\]]*\\]|(?:^|[\\s,(>+~])(?:${controls})(?=$|[\\s.:#,{>+~)\\[]))`,
   "im",
 );
 const tagClass = new RegExp(
@@ -59,11 +59,32 @@ function sharedControls(text) {
     /\bimport\s*\*\s+as\s+(\w+)\s+from\s*["'](?:@cloudflare\/kumo|@secretcity\/ui)(?:\/[^"']+)?["']/g,
   ))
     imports.add(ns);
+  for (const [, name] of text.matchAll(
+    /\bimport\s+([A-Z][\w$]*)\s+from\s+["'](?:@cloudflare\/kumo|@secretcity\/ui)(?:\/[^"']+)?["']/g,
+  ))
+    imports.add(name);
   return imports;
 }
 const blank = (s) => s.replace(/[^\n]/g, " ");
 const clean = (s) => s.replace(/\s+/g, " ").trim();
 const hash = (s) => createHash("sha256").update(s).digest("hex");
+
+// Bound the evidence for a wrapper to its own declaration. Skip quoted
+// delimiters and keep declarations nested in a function or callback.
+function declarationBody(tail) {
+  let depth = 0;
+  const tokens =
+    /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|\/\/[^\n]*|[{}()[\];]|\b(?:function|const|class|let|var|fn)\s+/g;
+  for (const { 0: token, index } of tail.matchAll(tokens)) {
+    if (/^["'`/]/.test(token)) continue;
+    if ("{([".includes(token)) depth++;
+    else if ("})]".includes(token)) {
+      if (!depth) return tail.slice(0, index);
+      depth--;
+    } else if (!depth) return tail.slice(0, index);
+  }
+  return tail;
+}
 
 export function findings(path, input) {
   if (!source.test(path) || test.test(path)) return [];
@@ -115,12 +136,7 @@ export function findings(path, input) {
     // collections with names like UsageMeter or NavTabs are not controls.
     for (const m of text.matchAll(local)) {
       if (/\.[cm]?[jt]s$/.test(path) && !/\b(?:return|=>)\s*[`'"]\s*</.test(text)) continue;
-      const body = text
-        .slice(m.index + m[0].length)
-        .split(
-          /(?:^|\n|;\s*)(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function|const|class|let|var|fn)\s+/,
-          1,
-        )[0];
+      const body = declarationBody(text.slice(m.index + m[0].length));
       if (
         !/\.blood$/i.test(path) &&
         !/(?<![\w$.])<(?!string\b|boolean\b|number\b|unknown\b|never\b|any\b)[a-z][\w:-]*[\s/>]/.test(
