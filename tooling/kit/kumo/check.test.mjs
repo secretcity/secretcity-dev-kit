@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { symlinkSync, mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, test } from "vite-plus/test";
@@ -99,6 +99,12 @@ test("runs on committed sources, fails closed on missing history and checks untr
     writeFileSync(join(dir, "new.blood"), "<button>Save</button>");
     expect(check("--starter").status).toBe(1);
     const bad = save("<main><input/></main>");
+    const link = join(root, "action");
+    symlinkSync(import.meta.dirname, link, "dir");
+    const linked = spawnSync(process.execPath, [join(link, "check.mjs"), "--base", base], {
+      cwd: root,
+    });
+    expect(linked.status).toBe(1);
     const result = check("--base", base);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("new.blood");
@@ -147,4 +153,28 @@ test("keeps nested selectors and comment-like strings visible", () => {
   expect(findings(path, 'const accept="image/*"; const x = <button/>; /* later */')).toHaveLength(
     1,
   );
+});
+
+test("distinguishes app state and shared controls from substitute implementations", () => {
+  for (const input of [
+    "const NavTabs: Array<NavItem> = []; class UsageMeter extends Store<MeterState> {}",
+    'const NavTabs = ["a"];\nexport default function Page(){return <main/>}',
+    'import * as Kumo from "@cloudflare/kumo"; function AddButton(){return <div><Kumo.Button role="tab"/></div>}',
+    "function DeleteUserDialog(){return <ConfirmDialog/>}",
+    '<Dialog.Popup role="dialog"/><Button role="tab"/><input type={"hidden"}/>',
+  ])
+    expect(findings(path, input), input).toEqual([]);
+  expect(
+    findings(
+      path,
+      'import {Button} from "@cloudflare/kumo"; function LocalButton(){return <div/>}\nexport default function Page(){return <Button/>}',
+    ),
+  ).toHaveLength(1);
+  expect(
+    findings(
+      "page.css",
+      "@keyframes progress { from { opacity: 0 } } .card { animation: progress 1s; &:hover { color: white } } @container dialog (width>50px){.layout{display:grid}}",
+    ),
+  ).toEqual([]);
+  expect(findings(path, '<span className="badge-success"/>')).toHaveLength(1);
 });

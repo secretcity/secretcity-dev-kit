@@ -2,7 +2,8 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { lstatSync, readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { TextDecoder } from "node:util";
 
 const source =
@@ -24,7 +25,7 @@ const opening = new RegExp(
 );
 const role = new RegExp(
   `<[a-z][^<>]*?\\srole\\s*=\\s*\\{?\\s*["']?(?:${widgets})(?=["'\\s}/>])`,
-  "gi",
+  "g",
 );
 const factory = new RegExp(
   `\\b(?:createElement|jsx|jsxs|h|styled)\\s*\\(\\s*["'\x60](?:${controls})["'\x60]|\\bstyled\\.(?:${controls})\\b`,
@@ -39,7 +40,7 @@ const skin = new RegExp(
   "im",
 );
 const tagClass = new RegExp(
-  `\\bclass(?:Name)?\\s*=\\s*["'][^"'<>]*?(?<![\\w-])(?:[\\w-]+-)?(?:${skins})(?![\\w-])[^"'<>]*["']`,
+  `\\bclass(?:Name)?\\s*=\\s*["'][^"'<>]*?(?<![\\w-])(?:[\\w-]+-)?(?:${skins})(?:-(?:primary|secondary|success|error|warning|info|danger|neutral|outline|ghost))?(?![\\w-])[^"'<>]*["']`,
   "gi",
 );
 const alternative = /(?:^|\/)(?:components\/ui|vendor\/(?:kumo|shadcn)|kumo-(?:fork|copy))\//i;
@@ -55,6 +56,10 @@ function sharedControls(text) {
       if (/^[A-Z]\w*$/.test(parts[0])) imports.add(parts.at(-1));
     }
   }
+  for (const [, ns] of text.matchAll(
+    /\bimport\s*\*\s+as\s+(\w+)\s+from\s*["'](?:@cloudflare\/kumo|@secretcity\/ui)(?:\/[^"']+)?["']/g,
+  ))
+    imports.add(ns);
   return imports;
 }
 const blank = (s) => s.replace(/[^\n]/g, " ");
@@ -96,20 +101,28 @@ export function findings(path, input) {
       const tag = html ? s.toLowerCase() : s;
       return (
         /^<input\s/.test(tag) &&
-        /\stype\s*=\s*(?:"hidden"|'hidden'|hidden)(?=\s|\/|$)/.test(tag) &&
+        /\stype\s*=\s*(?:"hidden"|'hidden'|hidden|\{\s*(?:"hidden"|'hidden')\s*\})(?=\s|\/|$)/.test(
+          tag,
+        ) &&
         !/\{\s*\.\.\./.test(tag) &&
         tag.match(/\stype\s*=/g)?.length === 1
       );
     });
-    scan(role, "custom widget role");
+    scan(html ? new RegExp(role, "gi") : role, "custom widget role");
     scan(/<(?:div|span|li)\b[^<>]*?\s(?:onClick|onclick)\s*=/g, "clickable non-control");
     scan(factory, "control factory");
     const shared = sharedControls(text);
+    // Check the defining source of a composed control. Types and domain
+    // collections with names like UsageMeter or NavTabs are not controls.
     for (const m of text.matchAll(local)) {
+      if (/\.[cm]?[jt]s$/.test(path) && !/\b(?:return|=>)\s*[`'"]\s*</.test(text)) continue;
       const body = text
         .slice(m.index + m[0].length)
-        .split(/\n(?:export\s+)?(?:function|const|class|let|var|fn)\s+/, 1)[0];
-      if (!/\.blood$/i.test(path) && !/<[a-zA-Z][\w.:-]*[\s/>]/.test(body)) continue;
+        .split(
+          /(?:^|\n|;\s*)(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function|const|class|let|var|fn)\s+/,
+          1,
+        )[0];
+      if (!/\.blood$/i.test(path) && !/<[a-z][\w:-]*[\s/>]/.test(body)) continue;
       const usesCore = [...body.matchAll(/<([A-Z]\w*)[.\s/>]/g)].some((part) =>
         shared.has(part[1]),
       );
@@ -124,8 +137,11 @@ export function findings(path, input) {
       : text.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi);
     for (const block of blocks) {
       for (const m of block[0].matchAll(/(?:^|(?<=[{}]))([^{}]+)\{/g)) {
-        const hit = skin.exec(m[1]);
-        if (hit) add("component styling", block.index + m.index + hit.index, m[1]);
+        const start = m[1].lastIndexOf(";") + 1;
+        const selector = m[1].slice(start);
+        if (selector.trimStart().startsWith("@")) continue;
+        const hit = skin.exec(selector);
+        if (hit) add("component styling", block.index + m.index + start + hit.index, selector);
       }
     }
   }
@@ -214,7 +230,7 @@ function run(args) {
   }
   throw Error("arguments");
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
   try {
     const { errors, checked } = run(process.argv.slice(2));
     console.log(`Kumo shared UI: ${checked} source files checked, ${errors.length} violations.`);
