@@ -129,7 +129,11 @@ function* styleRules(text) {
             signature: hash(
               text
                 .slice(rule.body, pos)
-                .replace(/^[ \t]+/gm, "")
+                // Indenting a whole rule is harmless. In a multiline string
+                // even leading spaces are literal content.
+                .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|^[ \t]+/gms, (s) =>
+                  /^[ \t]/.test(s) ? "" : s,
+                )
                 .trim(),
             ),
             parents: stack.map((p) => p.selector.trim()),

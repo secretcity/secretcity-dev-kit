@@ -307,3 +307,10 @@ test("scope-relative controls cannot move under a new scope", () => {
     ).toHaveLength(1);
   }
 });
+
+test("declaration edits and continued CSS string whitespace require review", () => {
+  const css = (body) => findings("a.css", "button { " + body + " }");
+  const continued = (spaces) => css('content:"start' + "\\" + "\n" + spaces + 'end";');
+  expect(additions(continued("  "), continued(""))).toHaveLength(1);
+  expect(additions(css("color:red; gap:1px"), css("color:red"))).toHaveLength(1);
+});
