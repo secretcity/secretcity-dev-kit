@@ -1,8 +1,7 @@
 // A dependency-free source check. Never import, build or run a consumer's code.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { lstatSync, readFileSync } from "node:fs";
-import { realpathSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { TextDecoder } from "node:util";
 
@@ -122,8 +121,14 @@ export function findings(path, input) {
           /(?:^|\n|;\s*)(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function|const|class|let|var|fn)\s+/,
           1,
         )[0];
-      if (!/\.blood$/i.test(path) && !/<[a-z][\w:-]*[\s/>]/.test(body)) continue;
-      const usesCore = [...body.matchAll(/<([A-Z]\w*)[.\s/>]/g)].some((part) =>
+      if (
+        !/\.blood$/i.test(path) &&
+        !/(?<![\w$.])<(?!string\b|boolean\b|number\b|unknown\b|never\b|any\b)[a-z][\w:-]*[\s/>]/.test(
+          body,
+        )
+      )
+        continue;
+      const usesCore = [...body.matchAll(/<([A-Za-z_$][\w$]*)[.\s/>]/g)].some((part) =>
         shared.has(part[1]),
       );
       if (!usesCore) add("local primitive", m.index, m[0]);

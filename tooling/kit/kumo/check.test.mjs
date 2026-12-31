@@ -178,3 +178,15 @@ test("distinguishes app state and shared controls from substitute implementation
   ).toEqual([]);
   expect(findings(path, '<span className="badge-success"/>')).toHaveLength(1);
 });
+
+test("generic types are not rendered UI and namespace imports can be lowercase", () => {
+  for (const value of [
+    "const NavTabs: Array<string> = [];",
+    "const Toggle = createContext<boolean>(false);",
+    "const NavTabs: Array<number | null> = [];",
+    'import * as kumo from "@cloudflare/kumo"; function SaveButton(){return <div><kumo.Button/></div>}',
+    'import * as ui from "@secretcity/ui"; function StatusBadge(){return <section><ui.HealthBadge/></section>}',
+  ])
+    expect(findings(path, value), value).toEqual([]);
+  expect(findings(path, "function UnsharedBadge(){return <span/>}")).toHaveLength(1);
+});
