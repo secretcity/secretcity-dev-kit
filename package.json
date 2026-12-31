@@ -5,7 +5,8 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "ready": "vp check && vp run tokens:check && vp run brand:check && vp run frame:check && vp run agents:check && vp run -r test && vp run worker:typecheck && vp run build && vp run catalog:validate && vp run baseline:check && vp run create-app:check-template && vp run baseline:portable && vp run kit:upstream-check",
+    "kumo:check": "node tooling/kit/kumo/check.mjs --starter",
+    "ready": "vp run kumo:check && vp check && vp run tokens:check && vp run brand:check && vp run frame:check && vp run agents:check && vp run -r test && vp run worker:typecheck && vp run build && vp run catalog:validate && vp run baseline:check && vp run create-app:check-template && vp run baseline:portable && vp run kit:upstream-check",
     "dev": "node tooling/kit/dev.mjs",
     "dev:cloudflare": "vp run dev",
     "build": "vp -C apps/web build",

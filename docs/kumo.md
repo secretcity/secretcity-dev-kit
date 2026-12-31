@@ -4,6 +4,16 @@
 
 [Kumo](https://github.com/cloudflare/kumo) is Cloudflare's React component library, built on Base UI and Tailwind v4. The kit uses Kumo for every control and themes it to the [design system](design-system.md) in CSS, so components need no per-use styling. This page explains how the theme is layered, which Kumo defaults the kit overrides and why, and the rules for adding components.
 
+## Shared controls in every app
+
+Use the shared Kumo API for controls, states, accessibility and themes. Keep layout, navigation, domain policy and data in the app. A page can compose controls and attach business behaviour. It cannot ship a private button, badge, meter, toggle, library fork, copied stylesheet or fallback widget. The same rule applies to compiled templates and browser scripts.
+
+If a capability is missing, send a minimal generic example to the core maintainers with the proposed API, initial and updated state, keyboard and accessible behaviour, light and dark appearance and size impact. Add a regression there. Replay the consumer case against the exact shared revision before adopting it. Keep the affected feature out until that works.
+
+Run `vp run kumo:check` for the starter. Both CI hosts run it through `ready`. GitHub also compares changed sources in the merge against the pull request base. Existing findings can only remain at their original path and multiplicity. Removing one cannot fund a copy. There is no app waiver file. Other repositories can use the same [composite action](../tooling/kit/kumo/action.yml) pinned to a reviewed full commit in their verification job after checkout of the merge with at least two commits of history and Node setup. It needs no install or credentials.
+
+`KUMO-01` checks source patterns for raw controls, substitute widget roles, local primitives, competing libraries, selection patches and internal control styles. Hidden form data and semantic document structure remain valid. This is a static check. Review dynamic rendering, visual equivalence and assistive technology behaviour separately. A finding includes the path, line and reason. Fix the composition or improve the shared detector with a regression test.
+
 ## How the layers fit
 
 `apps/web/src/style.css` imports, in this order:
