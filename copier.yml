@@ -111,6 +111,6 @@ _exclude:
   - "**/dist"
   - .dev.vars
   - "**/.dev.vars"
-  # Each copy keeps the CI of its own code host.
-  - "{% if forge != 'github' %}.github{% endif %}"
-  - "{% if forge != 'gitlab' %}.gitlab-ci.yml{% endif %}"
+  # Anchor these at the root. Both hosts need the nested workflow fixtures for baseline tests.
+  - "{% if forge != 'github' %}/.github{% endif %}"
+  - "{% if forge != 'gitlab' %}/.gitlab-ci.yml{% endif %}"
