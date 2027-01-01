@@ -43,10 +43,10 @@ A **web** app is the kit's template app with a new identity: `package.json` (`wo
 
 A **service** is a headless Worker: an `alchemy.run.ts` that declares it with `Cloudflare.Worker`, an Access-authenticated `worker/entry.ts` that accepts service tokens, `dev.mjs`, `service.yaml` (`kind: service`) and `AGENTS.md`. It binds no resource of its own; add them to the stack when it needs one. The Worker's `Env` type is inferred from the stack, so a generated app has no `cloudflare.config.ts`, no `deployment.json`, no type generation step and no `cf` dependency.
 
-Both pass `vp run ready` untouched in a monorepo that vendors the baseline; Until someone fills in `service.yaml` `access`, `baseline-check` warns that sign-in is not set up (BL-205, BL-502).
+Run `vp run ready` in the monorepo. A new web app warns about incomplete sign-in settings (BL-205, BL-502). A service needs its own Access application. It returns 401 until `access.teamDomain` in `service.yaml` and `ACCESS_AUD` in `alchemy.run.ts` are set.
 
 ## One source, no drift
 
 `template/app` is a byte copy of `apps/web` (plus the kit's `alchemy.run.ts`, `infra/app.ts`, `service.yaml` and `migrations/`), written by `vp run create-app:sync-template` and checked by `vp run create-app:check-template` in `ready`. The generator rewrites only identity (names, ids, the brand module, the page title) and the lines that differ between the kit repository and a monorepo: the stack file is one folder up from the Worker, not three, and the kit's `tooling/` folder is not there, so the app gets its own `dev.mjs`. Its tests generate with the kit's own identity and require every file of `apps/web` back, unchanged except for a short, documented list. `template/service` holds the service Worker sources by hand.
 
-The integration test generates a web app and a service into a throwaway monorepo that vendors the baseline packages, then type-checks, tests and builds the web app, type-checks the service and runs `baseline-check` on both. Nothing in it reaches a Cloudflare account: the stack is only read by `baseline-check`, with Alchemy replaced by recorders.
+The integration test generates a web app and a service into a throwaway monorepo that vendors the baseline packages. It type-checks, tests and runs `baseline-check` on both and builds the web app. The service tests exercise the request handler locally. The stack check uses Alchemy recorders and requires no Cloudflare account.

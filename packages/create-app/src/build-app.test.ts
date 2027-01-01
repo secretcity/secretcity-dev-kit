@@ -164,6 +164,19 @@ describe("a generated service", () => {
     expect(built.text.has("worker/vite-env.d.ts")).toBe(false);
   });
 
+  test("the service explains a denied request without changing sign-in settings", () => {
+    const service = built.text.get("service.yaml") ?? "";
+    const source = new TextDecoder().decode(readTemplateFiles().get("service.yaml.tmpl"));
+    expect(parseDocument(service).toJS().access).toEqual(parseDocument(source).toJS().access);
+    expect(service).toContain("ACCESS_AUD");
+    expect(service).not.toContain("declares the Access application");
+    for (const text of [service, built.text.get("alchemy.run.ts") ?? ""]) {
+      expect(text).toContain("401");
+      expect(text).not.toContain("503");
+    }
+    expect(built.text.has("worker/entry.test.ts")).toBe(true);
+  });
+
   test("declares its Worker in alchemy.run.ts with no resource of its own", () => {
     const stack = built.text.get("alchemy.run.ts") ?? "";
     expect(stack).toContain("Cloudflare.Worker(");

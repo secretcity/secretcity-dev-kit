@@ -1,4 +1,4 @@
-import { parseDocument } from "yaml";
+import { isMap, isScalar, parseDocument } from "yaml";
 import type { AppIdentity } from "./options.ts";
 
 /** The template: path (relative to the app folder) to file bytes. */
@@ -113,6 +113,20 @@ export function serviceYaml(identity: AppIdentity, kitServiceYaml: string): stri
   } else {
     document.delete("brand");
     document.set("hub", { tools: false, directory: false, health: true, mcp: false });
+    // Only the web stack provisions Access from the sign-in lists. Keep the YAML values and
+    // replace the web app's sign-in instructions without disturbing other sections.
+    if (isMap(document.contents)) {
+      for (const { key, value } of document.contents.items) {
+        if (!isScalar(key) || key.value !== "access" || !isMap(value)) continue;
+        key.commentBefore = " The service needs a separate Access application.";
+        value.commentBefore =
+          " Set teamDomain and bind the application's audience to ACCESS_AUD in alchemy.run.ts.\n" +
+          " The Worker returns 401 if either is empty.";
+        for (const field of value.items) {
+          if (isScalar(field.key)) field.key.commentBefore = null;
+        }
+      }
+    }
   }
   // The Alchemy stack declares the Worker; no other file does.
   document.setIn(["cloudflare", "configPath"], "alchemy.run.ts");

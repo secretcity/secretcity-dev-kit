@@ -139,7 +139,7 @@ describe.skipIf(!existsSync(kitApp))(
       ]);
     }, 300_000);
 
-    test("a service type-checks and passes baseline-check", () => {
+    test("a service type-checks, runs its route tests and passes baseline-check", () => {
       generate([
         "--name",
         "ingest-gate",
@@ -157,6 +157,7 @@ describe.skipIf(!existsSync(kitApp))(
       expect(existsSync(join(appFolder, "alchemy.run.ts"))).toBe(true);
       run(process.execPath, ["--check", join(appFolder, "dev.mjs")], appFolder);
       run(join(bin, "tsc"), ["--noEmit", "-p", "worker/tsconfig.json"], appFolder);
+      run(join(bin, "vp"), ["test", "run"], appFolder);
 
       const report = JSON.parse(
         run(

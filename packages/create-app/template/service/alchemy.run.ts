@@ -51,8 +51,7 @@ export const worker = Cloudflare.Worker(
       workersDev: { enabled: true, previewsEnabled: false },
       env: {
         APP_ENV: appEnvironmentFor(kind),
-        // Your Zero Trust team, from service.yaml `access.teamDomain` (BL-502). Empty: every request
-        // is refused with 503 until it is set.
+        // An empty access.teamDomain or ACCESS_AUD makes the service return 401.
         ACCESS_TEAM_DOMAIN: signIn.teamDomain,
         // The Application Audience (AUD) tag of the Access application that covers this Worker.
         // Declare the application and bind its audience here before the first deploy.

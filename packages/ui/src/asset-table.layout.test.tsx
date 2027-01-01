@@ -110,7 +110,7 @@ test.skipIf(chrome === undefined)(
     const browser = await puppeteer.launch({
       executablePath: chrome ?? "",
       headless: true,
-      args: ["--no-sandbox"],
+      args: process.platform === "linux" && process.env["CI"] ? ["--no-sandbox"] : [],
     });
     try {
       const tab = await browser.newPage();
