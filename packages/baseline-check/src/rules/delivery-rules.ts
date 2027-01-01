@@ -500,7 +500,6 @@ const accessApplication: StaticRule = {
     const applications = (scope: Record<string, unknown>) =>
       accessResources(scope).filter((item) => item.kind === "Application");
     const text = config.text ?? "";
-    const productionAudience = recordOf(production.vars)?.ACCESS_AUD;
     if (applications(production).length > 1) {
       found.push(
         finding(
@@ -537,7 +536,7 @@ const accessApplication: StaticRule = {
           lineOfMatch(text, /Access/),
         ),
       );
-    } else if (typeof productionAudience !== "string" || productionAudience === "") {
+    } else if (production.bindsAccessAudience !== true) {
       found.push(
         finding(
           "BL-706",

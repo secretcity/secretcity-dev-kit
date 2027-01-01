@@ -297,6 +297,7 @@ export function normaliseStackWorker(
       directory: assets.directory,
     },
     vars,
+    bindsAccessAudience: worker.bindsAccessAudience === true,
     secrets,
     d1_databases: databases,
     r2_buckets: buckets,
