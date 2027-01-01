@@ -460,6 +460,24 @@ async function mintToken({ input, manifest, reader, accountId, expectedVersion }
   }
 }
 
+function checkPlan({ stage, childEnv, teardown, dryRun, deps, out }) {
+  const plan = runStep({
+    invocation: {
+      command: "node",
+      args: ["tooling/kit/pr-preview-plan.mjs", stage, ...(teardown ? ["--teardown"] : [])],
+      env: childEnv,
+    },
+    dryRun,
+    deps,
+    out,
+  });
+  if (plan.status === EXIT.refused) throw new PreviewGuardError("PLAN_TOUCHES_OTHER_NAMES");
+  if (plan.status === PLAN_STORE_REFUSED) {
+    throw new PreviewGuardError("STATE_STORE_NOT_PREVIEW_DEFAULT");
+  }
+  if (plan.status !== 0) throw new StepFailed("PLAN_FAILED");
+}
+
 async function deploy({
   decision,
   input,
@@ -472,21 +490,7 @@ async function deploy({
   out,
 }) {
   const { stage, childEnv } = decision;
-  const plan = runStep({
-    invocation: {
-      command: "node",
-      args: ["tooling/kit/pr-preview-plan.mjs", stage],
-      env: childEnv,
-    },
-    dryRun,
-    deps,
-    out,
-  });
-  if (plan.status === EXIT.refused) throw new PreviewGuardError("PLAN_TOUCHES_OTHER_NAMES");
-  if (plan.status === PLAN_STORE_REFUSED) {
-    throw new PreviewGuardError("STATE_STORE_NOT_PREVIEW_DEFAULT");
-  }
-  if (plan.status !== 0) throw new StepFailed("PLAN_FAILED");
+  checkPlan({ stage, childEnv, teardown: false, dryRun, deps, out });
   const storeChecked = await mintToken({ input, manifest, reader, accountId, expectedVersion });
   const deployed = runStep({
     invocation: alchemyInvocation("deploy", {
@@ -529,6 +533,7 @@ async function teardown({
   out,
 }) {
   const { stage, childEnv } = decision;
+  checkPlan({ stage, childEnv, teardown: true, dryRun, deps, out });
   const storeChecked = await mintToken({ input, manifest, reader, accountId, expectedVersion });
   const destroyed = runStep({
     invocation: alchemyInvocation("destroy", {

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { describe, it } from "vite-plus/test";
 import { Queue, Consumer } from "@alchemy.run/cloudflare/Queues";
 import { Worker } from "@alchemy.run/cloudflare/Workers";
@@ -13,6 +14,7 @@ import { inMemoryState } from "alchemy/State";
 import * as Layer from "effect/Layer";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
+import { makeEngine } from "./infra-engine.mjs";
 import { planDocument } from "./plan-code.mjs";
 import { EXIT, runPlanCheck } from "./pr-preview-plan.mjs";
 
@@ -45,6 +47,29 @@ function fake(rows, chosenStateStore = { backend: "cloudflare" }, native) {
 
 const account = "a".repeat(32);
 const checkNative = (native) => check("pr-12", [], undefined, native, account);
+
+async function checkRemoval(native, patch = {}, store) {
+  const world = fake([], store, native);
+  const lines = { out: [], err: [] };
+  const code = await runPlanCheck({
+    stage: "pr-12",
+    previewAccountId: account,
+    teardown: true,
+    stackName: "app",
+    engine: {
+      async plan(input) {
+        assert.deepEqual(input, { stage: "pr-12", previewTeardown: true });
+        const handle = await world.engine.plan(input);
+        handle.stackPlan.stack = { name: "app", stage: "pr-12", ...patch };
+        return handle;
+      },
+    },
+    toDocument: world.toDocument,
+    out: (line) => lines.out.push(line),
+    err: (line) => lines.err.push(line),
+  });
+  return { code, ...lines, state: world.state };
+}
 
 async function check(stage, rows, chosenStateStore, native, previewAccountId) {
   const world = fake(rows, chosenStateStore, native);
@@ -175,6 +200,124 @@ describe("the plan check", () => {
     }
   });
 
+  it("plans removal only for a matching GitHub or GitLab stage and cannot apply that plan", async () => {
+    const entrypoint = fileURLToPath(new URL("./fixtures/empty-stack.mjs", import.meta.url));
+    const plan = { stage: "pr-12", previewTeardown: true };
+    const engine = (owner, ci = "true") =>
+      makeEngine({ entrypoint, env: { CI: ci, KIT_PREVIEW_OWNER: owner } });
+    for (const owner of ["github:123#12", "gitlab:456!12"]) {
+      const driver = engine(owner);
+      const handle = await driver.plan(plan);
+      try {
+        assert.equal(handle.stackPlan.native.destroy, true);
+        assert.equal(handle.stackPlan.stack.name, "empty-app");
+        assert.equal(handle.stackPlan.stack.stage, plan.stage);
+        await assert.rejects(driver.apply(handle, {}), /Removal plans are read-only/);
+      } finally {
+        await handle.close();
+      }
+    }
+    for (const owner of ["github:123#112", "gitlab:456!112", "github:123!12", ""]) {
+      await assert.rejects(engine(owner).plan(plan), /matching Preview/);
+    }
+    await assert.rejects(engine("github:123#12", "false").plan(plan), /matching Preview/);
+    await assert.rejects(
+      engine("github:123#12").plan({ ...plan, stage: "prod" }),
+      /matching Preview/,
+    );
+  });
+
+  it("checks the stored account, names and stack for every Preview removal", async () => {
+    const native = {
+      destroy: true,
+      resources: {},
+      deletions: {},
+      actions: {},
+      actionDeletions: {},
+    };
+    for (const [key, type, prop, attr] of [
+      ["Web", "Cloudflare.Worker", "name", "workerName"],
+      ["Users", "Cloudflare.D1Database", "name", "databaseName"],
+      ["Cache", "Cloudflare.KV.Namespace", "title", "title"],
+      ["Files", "Cloudflare.R2.Bucket", "name", "bucketName"],
+      ["Jobs", "Cloudflare.Queues.Queue", "name", "queueName"],
+    ]) {
+      const name = key.toLowerCase() + "-pr-12";
+      native.deletions[key] = {
+        action: "delete",
+        resource: { FQN: key, Type: type },
+        state: {
+          fqn: key,
+          resourceType: type,
+          status: "created",
+          props: { [prop]: name },
+          attr: { accountId: account, [attr]: name },
+        },
+      };
+    }
+    const ok = await checkRemoval(native);
+    assert.equal(ok.code, EXIT.done, ok.err.join("\n"));
+    assert.equal(ok.state.closed, true);
+    for (const key of Object.keys(native.deletions)) {
+      for (const patch of [{ accountId: "b".repeat(32) }, { accountId: undefined }]) {
+        const damaged = structuredClone(native);
+        Object.assign(damaged.deletions[key].state.attr, patch);
+        const result = await checkRemoval(damaged);
+        assert.equal(result.code, EXIT.refused, key);
+        assert.equal(result.state.closed, true);
+      }
+    }
+    for (const mutate of [
+      (n) => {
+        n.destroy = false;
+      },
+      (n) => {
+        n.resources.Other = n.deletions.Web;
+      },
+      (n) => {
+        n.deletions.Web.state.attr.workerName = "elsewhere-pr-12";
+      },
+      (n) => {
+        n.deletions.Users.state.props.name = n.deletions.Users.state.attr.databaseName =
+          "users-pr-121";
+      },
+      (n) => {
+        n.deletions.Web.state.propsIncomplete = true;
+      },
+      (n) => {
+        n.deletions.Web.state.status = "replaced";
+      },
+      (n) => {
+        n.deletions.Files.action = "orphaned";
+      },
+      (n) => {
+        n.deletions.Cache.state.fqn = "another";
+      },
+      (n) => {
+        n.deletions.Cache.state.resourceType = "Cloudflare.Worker";
+      },
+      (n) => {
+        n.deletions.Web.state.props.routes = ["example.invalid/*"];
+      },
+      (n) => {
+        n.deletions.Files.state.attr = undefined;
+      },
+      (n) => {
+        n.deletions.Web.state.providerMode = "local";
+      },
+    ]) {
+      const damaged = structuredClone(native);
+      mutate(damaged);
+      const result = await checkRemoval(damaged);
+      assert.equal(result.code, EXIT.refused, String(mutate));
+      assert.equal(result.state.closed, true);
+    }
+    for (const patch of [{ name: "other" }, { stage: "pr-13" }]) {
+      assert.equal((await checkRemoval(native, patch)).code, EXIT.refused);
+    }
+    assert.equal((await checkRemoval(native, {}, { backend: "local" })).code, EXIT.storeRefused);
+  });
+
   it("checks stored queue ownership again on the next push and on removal", async () => {
     // Real planner and persistence. Every provider is in memory and only the fixture is saved.
     const stage = "pr-12";
@@ -195,7 +338,7 @@ describe("the plan check", () => {
     async function plan(mode) {
       const spec = { name: "app", stage, resources: {}, bindings: {}, actions: {} };
       const stack = Effect.gen(function* () {
-        if (mode === "empty") return;
+        if (mode === "empty" || mode === "teardown") return;
         const jobs = yield* Queue("Jobs", { name: "jobs-pr-12" });
         if (mode === "remove") return;
         yield* Consumer("Sink", {
@@ -207,7 +350,7 @@ describe("the plan check", () => {
       return Effect.runPromise(
         Effect.gen(function* () {
           yield* stack.pipe(Effect.provideService(Stack, spec));
-          const result = yield* Plan.make(spec);
+          const result = yield* mode === "teardown" ? Plan.destroy(spec) : Plan.make(spec);
           if (mode === "seed") {
             yield* Apply.apply(result).pipe(
               Effect.provideService(Stack, spec),
@@ -229,6 +372,16 @@ describe("the plan check", () => {
       );
     }
     await plan("seed");
+    const destroy = await plan("teardown");
+    const clean = await checkRemoval(destroy);
+    assert.equal(clean.code, EXIT.done, clean.err.join("\n"));
+    assert.equal(clean.state.closed, true);
+    const wrong = await plan("teardown");
+    wrong.deletions.Sink.state.attr.queueId = "other";
+    assert.equal((await checkRemoval(wrong)).code, EXIT.refused);
+    const missing = await plan("teardown");
+    delete missing.deletions.Jobs;
+    assert.equal((await checkRemoval(missing)).code, EXIT.refused);
     for (const [mode, action] of [
       ["again", "noop"],
       ["update", "update"],
