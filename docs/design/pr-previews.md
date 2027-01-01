@@ -219,8 +219,9 @@ program. Only settled delete rows for this stack, stage and account may proceed.
 provider name must match the recorded name on each row, and the usual name and consumer
 checks still apply. Saved IDs must have the provider's format and be unique within each
 type. R2 uses the bucket name and jurisdiction. The check refuses local state, parent
-Workers, attached routes and domains, and requests to empty a bucket. Retained rows and
-separate action nodes stop the job.
+Workers, attached routes and custom domains, and requests to empty a bucket. In the
+legacy list of Worker domains, it accepts only the stage Worker’s usual `workers.dev`
+address. Retained rows and separate action nodes stop the job.
 
 The plan handle closes before the existing CLI runs. The check cannot confirm an ID's
 current owner, see live attachments absent from state or exclude a concurrent state

@@ -13,6 +13,8 @@ import {
   chosenStoreProblem,
   isPreviewStage,
   planNamesProblem,
+  previewWorkerName,
+  validatePreviewUrl,
 } from "./preview-stage.mjs";
 
 /** `refused` is a plan that names or adopts what a Preview must not; `storeRefused` is a stack that chose another store. */
@@ -53,10 +55,34 @@ const removalNames = new Map([
 
 const emptyList = (value) => value === undefined || (Array.isArray(value) && value.length === 0);
 
+// Legacy Worker state mixed workers.dev origins and custom domains. Only accept
+// the same stage URL as the deploy guard, on the Worker that recorded it.
+function ordinaryDomains(domains, worker, stackId, stage) {
+  if (emptyList(domains)) return true;
+  if (!Array.isArray(domains) || worker !== previewWorkerName(stackId, stage)) return false;
+  return domains.every((entry) => {
+    const value = typeof entry === "string" ? entry : entry?.hostname;
+    if (typeof value !== "string") return false;
+    const absolute = typeof entry === "string" && value.startsWith("https://");
+    if (!absolute && value.includes("/")) return false;
+    try {
+      validatePreviewUrl(absolute ? value : "https://" + value, { stackId, stage });
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
 // beta.85 can also remove attachments or target a parent through provider outputs,
 // even when a property is absent from the original declaration.
-function extraTargets({ attr, props, resourceType }) {
+function extraTargets({ attr, props, resourceType }, stackName, stage) {
   if (resourceType === "Cloudflare.Worker") {
+    if (
+      !emptyList(props.domains) ||
+      !ordinaryDomains(attr.domains, attr.workerName, stackName, stage)
+    )
+      return true;
     for (const source of [attr, props]) {
       if (
         !emptyList(source.routes) ||
@@ -113,7 +139,7 @@ function removalMatches(plan, stackName, stage, account) {
       attr.accountId !== account ||
       typeof name !== "string" ||
       name !== attr[attribute] ||
-      extraTargets(node.state)
+      extraTargets(node.state, stackName, stage)
     )
       return false;
     // Consumers on distinct queues may share one script. R2 uses its bucket name.

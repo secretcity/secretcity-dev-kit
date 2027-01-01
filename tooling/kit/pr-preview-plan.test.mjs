@@ -312,6 +312,47 @@ describe("the plan check", () => {
         d.Web.state.attr[key] = value;
       });
     }
+    // The older provider put ordinary workers.dev URLs and custom domains in the same list.
+    const host = "app-pr-12.example.workers.dev";
+    function legacy(domains) {
+      const sample = structuredClone(native);
+      const { attr, props } = sample.deletions.Web.state;
+      attr.workerName = props.name = "app-pr-12";
+      attr.domains = domains;
+      return checkRemoval(sample);
+    }
+    for (const domains of [[], [host], ["https://" + host + "/"], [{ hostname: host }]]) {
+      const result = await legacy(domains);
+      assert.equal(result.code, EXIT.done);
+      assert.equal(result.state.closed, true);
+    }
+    for (const domains of [
+      null,
+      host,
+      [null],
+      [{}],
+      [{ hostname: 42 }],
+      [""],
+      ["example.invalid"],
+      ["https://example.invalid"],
+      [{ hostname: "example.invalid" }],
+      [host, "example.invalid"],
+      [host + ".invalid"],
+      ["app-pr-13.example.workers.dev"],
+      ["https://" + host + "@example.invalid"],
+      [{ hostname: "https://" + host }],
+      [host + "/"],
+    ]) {
+      const result = await legacy(domains);
+      if (result.code !== EXIT.refused) failures.push(JSON.stringify(domains));
+      assert.equal(result.state.closed, true);
+    }
+    await expectRefusal("wrong Worker", (d) => {
+      d.Web.state.attr.domains = [host];
+    });
+    await expectRefusal("legacy domain in props", (d) => {
+      d.Web.state.props.domains = [host];
+    });
     await expectRefusal("bucket domains", (d) => {
       d.Files.state.attr.domains = [{ name: "example.invalid" }];
     });
