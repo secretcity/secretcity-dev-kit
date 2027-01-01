@@ -16,6 +16,7 @@ import * as State from "alchemy/State";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Scope from "effect/Scope";
+import { isPreviewStage, OWNER_MARKER_PATTERN } from "./preview-stage.mjs";
 import { assertStoreChecked } from "./state-store.mjs";
 
 /**
@@ -44,12 +45,26 @@ export function makeEngine({ entrypoint = "alchemy.run.ts", stateStore, env = pr
   };
 
   return {
-    /** Plans a deploy of `stage`. The handle keeps the build (and any store lease) open until `close()`. */
-    async plan({ stage }) {
+    /** Plans a deploy, or inspects a Preview teardown. The handle keeps the build (and any store lease) open until `close()`. */
+    async plan({ stage, previewTeardown = false }) {
+      if (
+        previewTeardown &&
+        (!isPreviewStage(stage) ||
+          env.CI !== "true" ||
+          !OWNER_MARKER_PATTERN.test(env.KIT_PREVIEW_OWNER ?? "") ||
+          env.KIT_PREVIEW_OWNER.split(/[#!]/)[1] !== stage.slice(3))
+      ) {
+        throw new Error("A removal plan needs the matching Preview stage and owner.");
+      }
       const { value, scope } = await inScope(
         Effect.gen(function* () {
           const stack = yield* Alchemist.importStack(entrypoint);
-          return yield* Alchemist.plan({ stack, stage, operation: "deploy", ...build });
+          return yield* Alchemist.plan({
+            stack,
+            stage,
+            operation: previewTeardown ? "destroy" : "deploy",
+            ...build,
+          });
         }),
       );
       // What the stack file read from service.yaml when it loaded (the module is cached, so this is
@@ -60,6 +75,7 @@ export function makeEngine({ entrypoint = "alchemy.run.ts", stateStore, env = pr
 
     /** Applies the very plan object of `handle`. Needs a `storeChecked` token from confirmStoreCurrent. */
     async apply(handle, { signal, storeChecked }) {
+      if (handle.stackPlan?.native?.destroy) throw new Error("Removal plans are read-only here.");
       assertStoreChecked(storeChecked, { env, stateStore, stage: handle.stage });
       await Effect.runPromise(Alchemist.apply(handle.stackPlan).pipe(Effect.provide(services())), {
         signal,

@@ -57,10 +57,19 @@ If `PREVIEW_ACCESS_AUD` or `PREVIEW_ACCESS_TEAM_DOMAIN` is empty, the Preview st
 | Event                                                                                | What runs                                                                                                                                                                                                   |
 | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | opened, pushed to, reopened                                                          | `Deploy Preview`: guards, the plan check (refuses any name that does not carry `pr-<n>` as a whole segment), `alchemy deploy --stage pr-<n> --yes`, then `preview-verify`; one comment is created or edited |
-| closed (merged or not)                                                               | `Remove Preview`: guards, then `alchemy destroy --stage pr-<n> --yes` and a second look that nothing is left                                                                                                |
+| closed (merged or not)                                                               | `Remove Preview` checks the saved resources before `alchemy destroy --stage pr-<n> --yes`, then reads state again                                                                                           |
 | from a fork, or written by Dependabot (author id 49699333, on deploy and on removal) | skipped; no secret is read                                                                                                                                                                                  |
 
 The comment's states are Ready, Verify failed, Deploy failed, Refused, Removed and Remove failed. It is found by its marker on the second line and by its author (`github-actions[bot]`). The `verify-preview` skill's `## Verification report` stays a separate comment.
+
+When a pull request closes, an absent stage needs no action. For an existing stage the
+kit checks its owner and plans removal from the saved resources. It requires the default
+Preview store, the expected stack and stage, and a matching account and physical name for
+each resource. Missing outputs alone can follow an interrupted deploy. Incomplete IDs,
+unsettled resources, unverified queue links or a retained resource stop removal. If the
+check fails, the job keeps the state for recovery. Have the account owner check the saved
+rows against the actual resources before retrying. A change to the app's latest
+declarations cannot fix a mismatch in a saved row.
 
 ### What the guards refuse
 

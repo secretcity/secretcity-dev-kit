@@ -1,17 +1,20 @@
-// The plan step of a Preview deploy (docs/design/pr-previews.md): plans the stage in this process
+// The plan step of a Preview deploy or teardown (docs/design/pr-previews.md): plans the stage in this process
 // with the same engine the guarded production plan uses, prints one line per resource, and refuses
 // (exit 3) when the plan adopts anything or names a resource that does not carry the stage as a whole
 // segment (decision record 0003, section 5), or when the loaded stack chose any state store but the
 // preview account's default. It changes nothing: plan only, never an apply.
 //
 // Started only by tooling/kit/pr-preview.mjs, with the guards' environment: `node
-// tooling/kit/pr-preview-plan.mjs pr-<n>`. It refuses to start without CI=true and a preview owner.
+// tooling/kit/pr-preview-plan.mjs pr-<n> [--teardown]`. It refuses to start without CI=true and a preview owner.
+import { stampedMode } from "alchemy/ProviderMode";
 import { fileURLToPath } from "node:url";
 import {
   PREVIEW_STATE_STORE,
   chosenStoreProblem,
   isPreviewStage,
   planNamesProblem,
+  previewWorkerName,
+  validatePreviewUrl,
 } from "./preview-stage.mjs";
 
 /** `refused` is a plan that names or adopts what a Preview must not; `storeRefused` is a stack that chose another store. */
@@ -25,20 +28,139 @@ const printable = (text) =>
     })
     .join("");
 
+function settled(node) {
+  const state = node.state;
+  return (
+    ["created", "updated"].includes(state?.status) &&
+    !state.propsIncomplete &&
+    state.fqn === node.resource.FQN &&
+    state.resourceType === node.resource.Type &&
+    state.attr &&
+    state.props
+  );
+}
+
+// A destroy plan comes from persisted rows, without today's resource declarations.
+// Compare the provider's physical identity with the name the stage guard checks.
+const compactId = /^[a-f0-9]{32}$/;
+const databaseId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const removalNames = new Map([
+  ["Cloudflare.Worker", ["name", "workerName", "workerId", compactId]],
+  ["Cloudflare.D1Database", ["name", "databaseName", "databaseId", databaseId]],
+  ["Cloudflare.KV.Namespace", ["title", "title", "namespaceId", compactId]],
+  ["Cloudflare.R2.Bucket", ["name", "bucketName"]],
+  ["Cloudflare.Queues.Queue", ["name", "queueName", "queueId", compactId]],
+  ["Cloudflare.Queues.Consumer", ["scriptName", "scriptName", "consumerId", compactId]],
+]);
+
+const emptyList = (value) => value === undefined || (Array.isArray(value) && value.length === 0);
+
+// Legacy Worker state mixed workers.dev origins and custom domains. Only accept
+// the same stage URL as the deploy guard, on the Worker that recorded it.
+function ordinaryDomains(domains, worker, stackId, stage) {
+  if (emptyList(domains)) return true;
+  if (!Array.isArray(domains) || worker !== previewWorkerName(stackId, stage)) return false;
+  return domains.every((entry) => {
+    const value = typeof entry === "string" ? entry : entry?.hostname;
+    if (typeof value !== "string") return false;
+    const absolute = typeof entry === "string" && value.startsWith("https://");
+    if (!absolute && value.includes("/")) return false;
+    try {
+      validatePreviewUrl(absolute ? value : "https://" + value, { stackId, stage });
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+// beta.85 can also remove attachments or target a parent through provider outputs,
+// even when a property is absent from the original declaration.
+function extraTargets({ attr, props, resourceType }, stackName, stage) {
+  if (resourceType === "Cloudflare.Worker") {
+    if (
+      !emptyList(props.domains) ||
+      !ordinaryDomains(attr.domains, attr.workerName, stackName, stage)
+    )
+      return true;
+    for (const source of [attr, props]) {
+      if (
+        !emptyList(source.routes) ||
+        !emptyList(source.affinityZoneIds) ||
+        !emptyList(source.domain) ||
+        ["namespace", "versionOf", "previewOf", "previewId", "previewName"].some(
+          (key) => source[key] !== undefined,
+        )
+      )
+        return true;
+    }
+  }
+  if (resourceType === "Cloudflare.R2.Bucket") {
+    return (
+      !emptyList(attr.domains) ||
+      !emptyList(props.domains) ||
+      props.forceDestroy === true ||
+      typeof attr.jurisdiction !== "string" ||
+      !attr.jurisdiction ||
+      attr.jurisdiction !== (props.jurisdiction ?? "default")
+    );
+  }
+  return false;
+}
+
+function removalMatches(plan, stackName, stage, account) {
+  const { native, stack } = plan;
+  if (
+    !stackName ||
+    stack?.name !== stackName ||
+    stack.stage !== stage ||
+    typeof account !== "string" ||
+    !compactId.test(account) ||
+    native?.destroy !== true ||
+    !native.deletions ||
+    Array.isArray(native.deletions) ||
+    typeof native.deletions !== "object" ||
+    Object.keys(native.resources).length ||
+    Object.keys(native.actions).length ||
+    Object.keys(native.actionDeletions).length
+  )
+    return false;
+  const ids = new Set();
+  const names = new Set();
+  for (const [key, node] of Object.entries(native.deletions)) {
+    const fields = removalNames.get(node?.resource?.Type);
+    if (!fields || node.action !== "delete" || node.resource.FQN !== key || !settled(node))
+      return false;
+    const { props, attr, resourceType } = node.state;
+    const [property, attribute, idKey, format] = fields;
+    const name = props[property];
+    if (
+      stampedMode(node.state) !== "live" ||
+      attr.accountId !== account ||
+      typeof name !== "string" ||
+      name !== attr[attribute] ||
+      extraTargets(node.state, stackName, stage)
+    )
+      return false;
+    // Consumers on distinct queues may share one script. R2 uses its bucket name.
+    if (resourceType !== "Cloudflare.Queues.Consumer") {
+      const target = resourceType + ":" + name;
+      if (names.has(target)) return false;
+      names.add(target);
+    }
+    if (idKey) {
+      const id = attr[idKey];
+      if (typeof id !== "string" || !format.test(id) || ids.has(resourceType + ":" + id))
+        return false;
+      ids.add(resourceType + ":" + id);
+    }
+  }
+  return true;
+}
+
 // The planner resolves a declared queue reference to an id after the first apply. Trust an
 // existing edge only when both stored resources and both sets of provider attributes agree.
 function storedQueue(consumer, nodes, previewAccountId) {
-  function settled(node) {
-    const state = node.state;
-    return (
-      ["created", "updated"].includes(state?.status) &&
-      !state.propsIncomplete &&
-      state.fqn === node.resource.FQN &&
-      state.resourceType === node.resource.Type &&
-      state.attr &&
-      state.props
-    );
-  }
   if (!settled(consumer)) return;
   const { props, attr, fqn } = consumer.state;
   const present = (value) => typeof value === "string" && value.trim() !== "";
@@ -139,19 +261,34 @@ async function consumerReferenceProblem(native, resolved, previewAccountId) {
  * Plans `stage` with `engine.plan({ stage })`, prints the rows (names, never property values) and
  * returns the exit code. `toDocument` is plan-code's `planDocument`; both are injected for tests.
  */
-export async function runPlanCheck({ stage, engine, toDocument, out, err, previewAccountId }) {
+export async function runPlanCheck({
+  stage,
+  engine,
+  toDocument,
+  out,
+  err,
+  previewAccountId,
+  teardown = false,
+  stackName,
+}) {
   if (!isPreviewStage(stage)) {
-    err("Usage: node tooling/kit/pr-preview-plan.mjs pr-<number>");
+    err("Usage: node tooling/kit/pr-preview-plan.mjs pr-<number> [--teardown]");
     return EXIT.usage;
   }
   let handle;
   try {
-    handle = await engine.plan({ stage });
+    handle = await engine.plan(teardown ? { stage, previewTeardown: true } : { stage });
     // The store the loaded stack actually chose, not a value this script made up.
     const storeProblem = chosenStoreProblem(handle.stackSettings?.chosenStateStore);
     if (storeProblem !== "") {
       err(`REFUSED STATE_STORE_NOT_PREVIEW_DEFAULT: ${storeProblem}`);
       return EXIT.storeRefused;
+    }
+    if (teardown && !removalMatches(handle.stackPlan, stackName, stage, previewAccountId)) {
+      err(
+        "REFUSED PLAN_TOUCHES_OTHER_NAMES: Unable to confirm every saved resource belongs to this Preview.",
+      );
+      return EXIT.refused;
     }
     const document = toDocument(handle.stackPlan);
     for (const row of document.resources) {
@@ -182,6 +319,8 @@ export async function runPlanCheck({ stage, engine, toDocument, out, err, previe
 }
 
 if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const teardown = process.argv[3] === "--teardown";
+  if (process.argv.length !== (teardown ? 4 : 3)) process.exit(EXIT.usage);
   const env = process.env;
   // buildChildEnv sets this from the account the parent guard has already checked.
   const previewAccountId = env.CLOUDFLARE_ACCOUNT_ID;
@@ -201,6 +340,8 @@ if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.
   const manifest = readManifest(readFileSync("service.yaml", "utf8"));
   const code = await runPlanCheck({
     stage: process.argv[2],
+    stackName: manifest.id,
+    teardown,
     previewAccountId,
     engine: makeEngine({ stateStore: PREVIEW_STATE_STORE, env }),
     toDocument: planDocument,

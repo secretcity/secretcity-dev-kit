@@ -152,8 +152,9 @@ describe("teardown", () => {
       const result = await run("teardown", dryEnv(name));
       assert.equal(result.code, EXIT.done);
       const lines = result.out.filter((line) => line.startsWith("DRY RUN:"));
-      assert.equal(lines.length, 1);
-      assert.match(lines[0], /^DRY RUN: vp exec alchemy destroy --stage pr-12 --yes /);
+      assert.equal(lines.length, 2);
+      assert.match(lines[0], /^DRY RUN: node tooling\/kit\/pr-preview-plan\.mjs pr-12 --teardown /);
+      assert.match(lines[1], /^DRY RUN: vp exec alchemy destroy --stage pr-12 --yes /);
       assert.match(result.outputs, /^removed=yes$/m);
     }
   });
@@ -165,10 +166,45 @@ describe("teardown", () => {
     const result = await run("teardown", env);
     assert.equal(result.code, EXIT.done);
     assert.equal(
-      result.out.some((line) => line.includes("alchemy destroy")),
+      result.out.some(
+        (line) => line.includes("alchemy destroy") || line.includes("pr-preview-plan.mjs"),
+      ),
       false,
     );
     assert.match(result.outputs, /^removed=nothing$/m);
+  });
+
+  it("checks the removal plan before destroy, including a stage without outputs", async () => {
+    for (const [status, stop] of [
+      [1, "PLAN_FAILED"],
+      [3, "PLAN_TOUCHES_OTHER_NAMES"],
+      [4, "STATE_STORE_NOT_PREVIEW_DEFAULT"],
+    ]) {
+      for (const state of [ours, { exists: true }]) {
+        const result = await run(
+          "teardown",
+          realEnv("github-closed-unmerged.json"),
+          world({
+            state,
+            runResult: (call) => ({ status: call.command === "node" ? status : 0 }),
+          }),
+        );
+        assert.equal(
+          result.run.some((call) => call.args.includes("destroy")),
+          false,
+        );
+        assert.equal(result.code, status === 1 ? EXIT.failed : EXIT.refused);
+        assert.match(result.outputs, new RegExp("^stopped-at=" + stop + "$", "m"));
+        assert.match(result.outputs, /^removed=no$/m);
+        const plans = result.run.filter((call) => call.command === "node");
+        assert.deepEqual(
+          plans.map((p) => p.args),
+          [["tooling/kit/pr-preview-plan.mjs", "pr-12", "--teardown"]],
+        );
+        assert.equal(plans[0].env.KIT_PREVIEW_OWNER, OWNER);
+        assert.equal(plans[0].env.PREVIEW_VERIFIER_CLIENT_SECRET, undefined);
+      }
+    }
   });
 
   it("a real run destroys, reads the state again, and fails if anything is left", async () => {
@@ -262,7 +298,10 @@ describe("teardown", () => {
   });
 
   it("a destroy that fails is a failed step, not a refusal", async () => {
-    const w = world({ state: ours, runResult: () => ({ status: 1 }) });
+    const w = world({
+      state: ours,
+      runResult: (call) => ({ status: call.args.includes("destroy") ? 1 : 0 }),
+    });
     const result = await run("teardown", realEnv("github-closed-merged.json"), w);
     assert.equal(result.code, EXIT.failed);
     assert.match(result.outputs, /^stopped-at=DESTROY_FAILED$/m);
