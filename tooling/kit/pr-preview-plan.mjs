@@ -6,6 +6,7 @@
 //
 // Started only by tooling/kit/pr-preview.mjs, with the guards' environment: `node
 // tooling/kit/pr-preview-plan.mjs pr-<n> [--teardown]`. It refuses to start without CI=true and a preview owner.
+import { stampedMode } from "alchemy/ProviderMode";
 import { fileURLToPath } from "node:url";
 import {
   PREVIEW_STATE_STORE,
@@ -39,14 +40,47 @@ function settled(node) {
 
 // A destroy plan comes from persisted rows, without today's resource declarations.
 // Compare the provider's physical identity with the name the stage guard checks.
+const compactId = /^[a-f0-9]{32}$/;
+const databaseId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const removalNames = new Map([
-  ["Cloudflare.Worker", ["name", "workerName"]],
-  ["Cloudflare.D1Database", ["name", "databaseName"]],
-  ["Cloudflare.KV.Namespace", ["title", "title"]],
+  ["Cloudflare.Worker", ["name", "workerName", "workerId", compactId]],
+  ["Cloudflare.D1Database", ["name", "databaseName", "databaseId", databaseId]],
+  ["Cloudflare.KV.Namespace", ["title", "title", "namespaceId", compactId]],
   ["Cloudflare.R2.Bucket", ["name", "bucketName"]],
-  ["Cloudflare.Queues.Queue", ["name", "queueName"]],
-  ["Cloudflare.Queues.Consumer", ["scriptName", "scriptName"]],
+  ["Cloudflare.Queues.Queue", ["name", "queueName", "queueId", compactId]],
+  ["Cloudflare.Queues.Consumer", ["scriptName", "scriptName", "consumerId", compactId]],
 ]);
+
+const emptyList = (value) => value === undefined || (Array.isArray(value) && value.length === 0);
+
+// beta.85 can also remove attachments or target a parent through provider outputs,
+// even when a property is absent from the original declaration.
+function extraTargets({ attr, props, resourceType }) {
+  if (resourceType === "Cloudflare.Worker") {
+    for (const source of [attr, props]) {
+      if (
+        !emptyList(source.routes) ||
+        !emptyList(source.affinityZoneIds) ||
+        !emptyList(source.domain) ||
+        ["namespace", "versionOf", "previewOf", "previewId", "previewName"].some(
+          (key) => source[key] !== undefined,
+        )
+      )
+        return true;
+    }
+  }
+  if (resourceType === "Cloudflare.R2.Bucket") {
+    return (
+      !emptyList(attr.domains) ||
+      !emptyList(props.domains) ||
+      props.forceDestroy === true ||
+      typeof attr.jurisdiction !== "string" ||
+      !attr.jurisdiction ||
+      attr.jurisdiction !== (props.jurisdiction ?? "default")
+    );
+  }
+  return false;
+}
 
 function removalMatches(plan, stackName, stage, account) {
   const { native, stack } = plan;
@@ -55,7 +89,7 @@ function removalMatches(plan, stackName, stage, account) {
     stack?.name !== stackName ||
     stack.stage !== stage ||
     typeof account !== "string" ||
-    !/^[0-9a-f]{32}$/.test(account) ||
+    !compactId.test(account) ||
     native?.destroy !== true ||
     !native.deletions ||
     Array.isArray(native.deletions) ||
@@ -65,19 +99,35 @@ function removalMatches(plan, stackName, stage, account) {
     Object.keys(native.actionDeletions).length
   )
     return false;
+  const ids = new Set();
+  const names = new Set();
   for (const [key, node] of Object.entries(native.deletions)) {
     const fields = removalNames.get(node?.resource?.Type);
     if (!fields || node.action !== "delete" || node.resource.FQN !== key || !settled(node))
       return false;
-    const { props, attr, providerMode } = node.state;
-    const [property, attribute] = fields;
+    const { props, attr, resourceType } = node.state;
+    const [property, attribute, idKey, format] = fields;
+    const name = props[property];
     if (
-      (providerMode !== undefined && providerMode !== "live") ||
+      stampedMode(node.state) !== "live" ||
       attr.accountId !== account ||
-      typeof props[property] !== "string" ||
-      props[property] !== attr[attribute]
+      typeof name !== "string" ||
+      name !== attr[attribute] ||
+      extraTargets(node.state)
     )
       return false;
+    // Consumers on distinct queues may share one script. R2 uses its bucket name.
+    if (resourceType !== "Cloudflare.Queues.Consumer") {
+      const target = resourceType + ":" + name;
+      if (names.has(target)) return false;
+      names.add(target);
+    }
+    if (idKey) {
+      const id = attr[idKey];
+      if (typeof id !== "string" || !format.test(id) || ids.has(resourceType + ":" + id))
+        return false;
+      ids.add(resourceType + ":" + id);
+    }
   }
   return true;
 }

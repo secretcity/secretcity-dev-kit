@@ -65,10 +65,11 @@ The comment's states are Ready, Verify failed, Deploy failed, Refused, Removed a
 When a pull request closes, an absent stage needs no action. For an existing stage the
 kit checks its owner and plans removal from the saved resources. It requires the default
 Preview store, the expected stack and stage, and a matching account and physical name for
-each resource. Missing outputs alone can follow an interrupted deploy. Unsettled resources,
-unverified queue links or a retained resource stop removal. The job reports a failure and
-keeps the state for recovery. A change to the app's latest declarations cannot fix a
-mismatch in a saved row.
+each resource. Missing outputs alone can follow an interrupted deploy. Incomplete IDs,
+unsettled resources, unverified queue links or a retained resource stop removal. If the
+check fails, the job keeps the state for recovery. Have the account owner check the saved
+rows against the actual resources before retrying. A change to the app's latest
+declarations cannot fix a mismatch in a saved row.
 
 ### What the guards refuse
 

@@ -255,9 +255,74 @@ describe("the plan check", () => {
         },
       };
     }
+    const live = {
+      Web: { workerId: "1".repeat(32), routes: [], affinityZoneIds: [] },
+      Users: { databaseId: "12345678-abcd-4321-a123-123456789abc" },
+      Cache: { namespaceId: "2".repeat(32) },
+      Jobs: { queueId: "3".repeat(32) },
+      Files: { domains: [], jurisdiction: "default" },
+    };
+    for (const key of Object.keys(live)) Object.assign(native.deletions[key].state.attr, live[key]);
     const ok = await checkRemoval(native);
     assert.equal(ok.code, EXIT.done, ok.err.join("\n"));
     assert.equal(ok.state.closed, true);
+    const failures = [];
+    async function expectRefusal(label, mutate) {
+      const sample = structuredClone(native);
+      mutate(sample.deletions);
+      const result = await checkRemoval(sample);
+      if (result.code !== EXIT.refused) failures.push(label);
+      assert.equal(result.state.closed, true);
+    }
+    for (const [key, field] of [
+      ["Web", "workerId"],
+      ["Users", "databaseId"],
+      ["Cache", "namespaceId"],
+      ["Jobs", "queueId"],
+    ]) {
+      for (const value of [undefined, "", "dev:local", "malformed"]) {
+        await expectRefusal(key + ":" + value, (d) => {
+          d[key].state.attr[field] = value;
+        });
+      }
+      await expectRefusal(key + ":duplicate", (d) => {
+        const copy = structuredClone(d[key]);
+        copy.resource.FQN = copy.state.fqn = "Other";
+        const prop = key === "Cache" ? "title" : "name";
+        const replacement = "different-pr-12";
+        const attrKey = Object.keys(copy.state.attr).find(
+          (k) => copy.state.attr[k] === copy.state.props[prop],
+        );
+        copy.state.props[prop] = copy.state.attr[attrKey] = replacement;
+        d.Other = copy;
+      });
+    }
+    for (const [key, value] of Object.entries({
+      domain: { name: "example.invalid" },
+      routes: [{ id: "nested" }],
+      versionOf: "parent",
+      previewOf: "parent",
+      namespace: "dispatch",
+      affinityZoneIds: ["zone"],
+      previewId: "child",
+      previewName: "child",
+      nested: [{ id: "dev:old" }],
+    })) {
+      await expectRefusal(key, (d) => {
+        d.Web.state.attr[key] = value;
+      });
+    }
+    await expectRefusal("bucket domains", (d) => {
+      d.Files.state.attr.domains = [{ name: "example.invalid" }];
+    });
+    await expectRefusal("bucket location", (d) => {
+      d.Files.state.attr.jurisdiction = "eu";
+    });
+    await expectRefusal("bucket contents", (d) => {
+      d.Files.state.props.forceDestroy = true;
+    });
+    assert.deepEqual(failures, []);
+
     for (const key of Object.keys(native.deletions)) {
       for (const patch of [{ accountId: "b".repeat(32) }, { accountId: undefined }]) {
         const damaged = structuredClone(native);
@@ -322,6 +387,8 @@ describe("the plan check", () => {
     // Real planner and persistence. Every provider is in memory and only the fixture is saved.
     const stage = "pr-12";
     const saved = {};
+    const queueId = "3".repeat(32);
+    const consumerId = "4".repeat(32);
     const provider = (resource) =>
       Provider.succeed(resource, {
         stables: resource === Queue ? ["queueId", "accountId"] : ["accountId"],
@@ -330,8 +397,8 @@ describe("the plan check", () => {
         reconcile: ({ news }) => {
           const attr =
             resource === Queue
-              ? { queueId: "jobs-id", queueName: news.name }
-              : { consumerId: "sink-id", queueId: news.queueId, scriptName: news.scriptName };
+              ? { queueId, queueName: news.name }
+              : { consumerId, queueId: news.queueId, scriptName: news.scriptName };
           return Effect.succeed({ accountId: account, ...attr });
         },
       });
@@ -342,7 +409,7 @@ describe("the plan check", () => {
         const jobs = yield* Queue("Jobs", { name: "jobs-pr-12" });
         if (mode === "remove") return;
         yield* Consumer("Sink", {
-          queueId: mode === "literal" ? "jobs-id" : jobs.queueId,
+          queueId: mode === "literal" ? queueId : jobs.queueId,
           scriptName: "app-pr-12",
           settings: mode === "update" ? { maxRetries: 2 } : undefined,
         });
@@ -379,6 +446,11 @@ describe("the plan check", () => {
     const wrong = await plan("teardown");
     wrong.deletions.Sink.state.attr.queueId = "other";
     assert.equal((await checkRemoval(wrong)).code, EXIT.refused);
+    for (const id of [undefined, "", "dev:old", "invalid"]) {
+      const n = await plan("teardown");
+      n.deletions.Sink.state.attr.consumerId = id;
+      assert.equal((await checkRemoval(n)).code, EXIT.refused);
+    }
     const missing = await plan("teardown");
     delete missing.deletions.Jobs;
     assert.equal((await checkRemoval(missing)).code, EXIT.refused);
@@ -391,7 +463,7 @@ describe("the plan check", () => {
       const native = await plan(mode);
       const sink = native.resources.Sink ?? native.deletions.Sink;
       assert.equal(sink.action, action);
-      assert.equal(sink.state.props.queueId, "jobs-id");
+      assert.equal(sink.state.props.queueId, queueId);
       const result = await checkNative(native);
       assert.equal(result.code, EXIT.done, result.err.join("\n"));
     }
@@ -439,7 +511,7 @@ describe("the plan check", () => {
       corrupt(native.resources);
       const result = await checkNative(native);
       assert.equal(result.code, EXIT.refused);
-      assert.ok(!result.err.join("").includes("jobs-id"));
+      assert.ok(!result.err.join("").includes(queueId));
     }
   });
 
