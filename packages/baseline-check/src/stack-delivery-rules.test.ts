@@ -2,6 +2,7 @@
 // or in infra/app.ts; each test says what the rules must report. Decision 0003 (Alchemy owns the
 // app) is the contract.
 import { afterEach, describe, expect, test } from "vite-plus/test";
+import { evaluateStack } from "./worker-config.ts";
 import { runBaselineCheck } from "./run-baseline-check.ts";
 import { createFixtureProject, type FixtureProject } from "./fixture-project.ts";
 
@@ -106,6 +107,30 @@ describe("Access is declared only from service.yaml, in production only (0003 se
     expect(deliveryErrors(project)).toEqual([
       "BL-706 The production stage declares an Access application but does not bind its audience as ACCESS_AUD.",
     ]);
+  });
+
+  test("copies of the evaluated audience agree across bindings and repeated evaluations", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "alchemy.run.ts",
+      "        ACCESS_AUD: accessAudience,",
+      [
+        "        ACCESS_AUD: accessAudience,",
+        "        SAME_AUDIENCE: accessAudience,",
+        '        LABEL: accessAudience + "-copy",',
+      ].join("\n"),
+    );
+    const file = `${project.root}/alchemy.run.ts`;
+    const first = evaluateStack(file);
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    expect(evaluateStack(file)).toEqual(first);
+    const values = first.production.vars as Record<string, unknown>;
+    expect(values).toMatchObject({
+      ACCESS_AUD: expect.stringMatching(/^[a-f0-9]{64}$/u),
+      SAME_AUDIENCE: values.ACCESS_AUD,
+      LABEL: `${String(values.ACCESS_AUD)}-copy`,
+    });
   });
 
   test("a correct binding on a second Worker cannot stand in for the web Worker's binding", () => {

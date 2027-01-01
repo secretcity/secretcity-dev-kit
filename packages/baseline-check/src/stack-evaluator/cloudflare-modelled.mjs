@@ -21,7 +21,7 @@
 // The checker guards against mistakes and shapes it does not model. It does not guard against a
 // stack written to deceive it: that stack can detect the evaluator. The boundaries that hold are the
 // separate Preview account, the Preview token and the guarded apply.
-import { randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { types } from "node:util";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
@@ -115,11 +115,19 @@ function declare(family, kind) {
       kind,
       id,
       name: physicalName(props),
-      // A different stand-in per application distinguishes a value from this declaration
-      // from a copied audience, even if the copy happens to equal the old fixture value.
+      // A stable, audience-shaped fixture per stage and declaration. A copied placeholder
+      // should not pass, and repeated evaluations must give the same snapshot.
       aud:
         family === "Access" && kind === "Application"
-          ? randomBytes(32).toString("hex")
+          ? createHash("sha256")
+              .update(
+                JSON.stringify([
+                  current.stage,
+                  typeof id === "string" ? id : null,
+                  counted.audiences.size,
+                ]),
+              )
+              .digest("hex")
           : "a".repeat(64),
     };
     // Constructed inside the program: created, whether or not it is yielded or bound.
@@ -410,9 +418,6 @@ function declareWorker(id, props) {
       for (const [name, value] of envEntries(`Worker "${id}"`, resolvedProps?.env)) {
         env[name] = yield* describeBinding(name, value);
       }
-      // Check the resolved binding of this Worker, then keep the usual stable snapshot.
-      const bindsAccessAudience = counted.audiences.has(env.ACCESS_AUD?.data);
-      if (bindsAccessAudience) env.ACCESS_AUD.data = "a".repeat(64);
       const result = { name: resolvedProps.name, url: "https://evaluated.invalid" };
       counted.resolving.delete(worker);
       counted.workers.set(worker, result);
@@ -429,7 +434,7 @@ function declareWorker(id, props) {
         domain: resolvedProps.domain,
         routes: resolvedProps.routes,
         env,
-        bindsAccessAudience,
+        bindsAccessAudience: counted.audiences.has(env.ACCESS_AUD?.data),
         ...(worker.adopt === undefined ? {} : { adopt: worker.adopt }),
       });
       return result;
