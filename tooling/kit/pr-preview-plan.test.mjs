@@ -1,5 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
+import { Queue, Consumer } from "@alchemy.run/cloudflare/Queues";
+import { Worker } from "@alchemy.run/cloudflare/Workers";
+import { AdoptPolicy } from "alchemy/AdoptPolicy";
+import * as Output from "alchemy/Output";
+import * as Plan from "alchemy/Plan";
+import * as Provider from "alchemy/Provider";
+import { Stack } from "alchemy/Stack";
+import { inMemoryState } from "alchemy/State";
+import * as Layer from "effect/Layer";
+import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
+import { planDocument } from "./plan-code.mjs";
 import { EXIT, runPlanCheck } from "./pr-preview-plan.mjs";
 
 const row = (name, extra = {}) => ({
@@ -11,7 +23,7 @@ const row = (name, extra = {}) => ({
 });
 
 /** An engine that returns a plan of `rows` and records that it was closed. */
-function fake(rows, chosenStateStore = { backend: "cloudflare" }) {
+function fake(rows, chosenStateStore = { backend: "cloudflare" }, native) {
   const state = { closed: false, planned: [] };
   return {
     state,
@@ -19,18 +31,20 @@ function fake(rows, chosenStateStore = { backend: "cloudflare" }) {
       async plan({ stage }) {
         state.planned.push(stage);
         return {
-          stackPlan: { rows },
+          stackPlan: native ? { native } : { rows },
           stackSettings: { chosenStateStore },
           close: async () => (state.closed = true),
         };
       },
     },
-    toDocument: (plan) => ({ resources: plan.rows, actions: [] }),
+    toDocument: native ? planDocument : (plan) => ({ resources: plan.rows, actions: [] }),
   };
 }
 
-async function check(stage, rows, chosenStateStore) {
-  const world = fake(rows, ...(chosenStateStore === undefined ? [] : [chosenStateStore]));
+const checkNative = (native) => check("pr-12", [], undefined, native);
+
+async function check(stage, rows, chosenStateStore, native) {
+  const world = fake(rows, chosenStateStore, native);
   const lines = { out: [], err: [] };
   const code = await runPlanCheck({
     stage,
@@ -65,6 +79,94 @@ describe("the plan check", () => {
       assert.equal(result.code, EXIT.refused, name);
       assert.match(result.err.join("\n"), /^REFUSED PLAN_TOUCHES_OTHER_NAMES: /);
       assert.equal(result.state.closed, true);
+    }
+  });
+
+  it("checks the original inputs on a consumer creation and a prior deletion", async () => {
+    const resource = { FQN: "C", Type: "Cloudflare.Queues.Consumer" };
+    const jobs = { FQN: "Jobs", Type: "Cloudflare.Queues.Queue", LogicalId: "Jobs" };
+    const queueId = Output.of(jobs).queueId;
+    const props = { queueId, scriptName: "app-pr-12" };
+    const target = { resource: jobs, action: "create", props: { name: "jobs-pr-12" } };
+    const run = async (fields, expected, prior) => {
+      const native = prior
+        ? {
+            resources: [target],
+            deletions: [{ resource, action: "delete", state: { props: fields } }],
+          }
+        : { resources: [target, { resource, action: "create", props: fields }] };
+      const result = await checkNative(native);
+      assert.equal(result.code, expected, result.err.join("\n"));
+      assert.ok(!JSON.stringify(result).includes("private-value"));
+      assert.equal(result.state.closed, true);
+    };
+    for (const prior of [false, true]) {
+      await run(props, EXIT.done, prior);
+      for (const patch of [
+        { queueId: { $afterApply: true } },
+        { queueId: Output.of({ ...jobs }).queueId },
+        { queueId: Output.of(jobs).queueName },
+        { deadLetterQueue: Output.of(jobs).queueName },
+        { deadLetterQueue: "jobs-pr-12" },
+        { deadLetterQueue: Output.literal("private-value") },
+      ]) {
+        await run({ ...props, ...patch }, EXIT.refused, prior);
+      }
+      for (const key of ["queueId", "scriptName", "deadLetterQueue"]) {
+        for (const value of [
+          Redacted.make("private-value"),
+          Effect.succeed("private-value"),
+          123n,
+        ]) {
+          await run({ ...props, [key]: value }, EXIT.refused, prior);
+        }
+      }
+    }
+  });
+
+  it("accepts the SDK's direct references and refuses unrelated outputs before apply", async () => {
+    // Alchemy's own planner, with in-memory state and no account or live providers.
+    const provider = (resource) =>
+      Provider.succeed(resource, { read: () => Effect.succeed(undefined) });
+    const spec = { name: "app", stage: "pr-12", resources: {}, bindings: {}, actions: {} };
+    const stack = Effect.gen(function* () {
+      const jobs = yield* Queue("Jobs", { name: "jobs-pr-12" });
+      const dlq = yield* Queue("Dlq", { name: "dlq-pr-12" });
+      const web = yield* Worker("Web", {
+        name: "app-pr-12",
+        main: "worker/index.ts",
+        rootDir: ".",
+      });
+      yield* Consumer("Sink", {
+        queueId: jobs.queueId,
+        scriptName: web.workerName,
+        deadLetterQueue: dlq.queueName,
+      });
+    });
+    const native = await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* stack.pipe(Effect.provideService(Stack, spec));
+        return yield* Plan.make(spec);
+      }).pipe(
+        Effect.provideService(AdoptPolicy, false),
+        Effect.provide(
+          Layer.mergeAll(provider(Queue), provider(Worker), provider(Consumer), inMemoryState({})),
+        ),
+        Effect.scoped,
+      ),
+    );
+    assert.equal((await checkNative(native)).code, EXIT.done);
+    const { props } = native.resources.Sink;
+    for (const patch of [
+      { queueId: props.scriptName },
+      { scriptName: props.deadLetterQueue },
+      { deadLetterQueue: props.queueId },
+    ]) {
+      const resources = {
+        ...native.resources,
+        Sink: { ...native.resources.Sink, props: { ...props, ...patch } },
+      };
+      assert.equal((await checkNative({ ...native, resources })).code, EXIT.refused);
     }
   });
 

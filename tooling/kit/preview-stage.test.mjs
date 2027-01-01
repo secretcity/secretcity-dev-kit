@@ -1052,6 +1052,71 @@ describe("the plan's names", () => {
       ),
     );
   });
+  it("checks the queue and Worker together on both sides of each consumer change", () => {
+    const props = { queueId: { $afterApply: true }, scriptName: "app-pr-12" };
+    const problem = (action, current, prior) =>
+      planNamesProblem(
+        [{ fqn: "C", type: "Cloudflare.Queues.Consumer", action, props: current, prior }],
+        "pr-12",
+      );
+    const partial = [
+      { scriptName: props.scriptName },
+      { queueId: props.queueId, deadLetterQueue: "dlq-pr-12" },
+      null,
+      undefined,
+    ];
+    assert.equal(problem("create", props, null), "");
+    for (const action of ["update", "replace"]) {
+      assert.equal(problem(action, props, { props }), "");
+      assert.notEqual(problem(action, props, null), "");
+      for (const incomplete of partial) {
+        assert.notEqual(problem(action, incomplete, { props }), "");
+        assert.notEqual(problem(action, props, { props: incomplete }), "");
+      }
+    }
+    for (const action of ["noop", "delete", "orphaned"]) {
+      assert.equal(problem(action, undefined, { props }), "");
+      for (const incomplete of partial) {
+        assert.notEqual(problem(action, undefined, { props: incomplete }), "");
+      }
+    }
+    for (const incomplete of partial) {
+      assert.notEqual(problem("create", incomplete, { props }), "");
+    }
+  });
+  it("accepts only the exact after-apply marker in place of a queue id or a name", () => {
+    const output = { $afterApply: true };
+    const problem = (key, value) =>
+      planNamesProblem(
+        [
+          {
+            fqn: "C",
+            type: "Cloudflare.Queues.Consumer",
+            action: "create",
+            props: { queueId: output, scriptName: "app-pr-12", [key]: value },
+          },
+        ],
+        "pr-12",
+      );
+    for (const key of ["queueId", "scriptName", "deadLetterQueue"]) {
+      assert.equal(problem(key, output), "");
+      for (const value of [
+        { $afterApply: false },
+        { $afterApply: "true" },
+        { $afterApply: true, extra: 1 },
+        { $undefined: true },
+        { $other: "private-value" },
+      ]) {
+        const message = problem(key, value);
+        assert.ok(message.includes(key), key);
+        assert.ok(!message.includes("private-value"));
+      }
+    }
+    for (const key of PREVIEW_NAME_PROPS) {
+      const props = { [key]: { $computed: true } };
+      assert.notEqual(planNamesProblem([{ ...row("x"), props }], "pr-12"), "", key);
+    }
+  });
   it("refuses a row of an allowed type with no name at all", () => {
     assert.notEqual(
       planNamesProblem([{ ...row("x"), props: { other: "app-pr-12" } }], "pr-12"),

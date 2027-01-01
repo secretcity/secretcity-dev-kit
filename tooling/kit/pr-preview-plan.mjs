@@ -25,6 +25,49 @@ const printable = (text) =>
     })
     .join("");
 
+// planDocument deliberately replaces every Output with the same marker. Check the original
+// expressions too. Only direct outputs of named resources in this plan identify their source.
+async function consumerReferenceProblem(native) {
+  const { isExpr, isPropExpr, isResourceExpr } = await import("alchemy/Output");
+  const resources = Object.values(native?.resources ?? {});
+  const nodes = [...resources, ...Object.values(native?.deletions ?? {})];
+  const consumers = nodes.filter((node) => node?.resource.Type === "Cloudflare.Queues.Consumer");
+  if (consumers.length === 0) return "The Preview cannot read the original queue consumer plan.";
+
+  function sourceName(value, type, attribute) {
+    if (!isExpr(value) || !isPropExpr(value) || value.identifier !== attribute) return;
+    if (!isResourceExpr(value.expr)) return;
+    const owner = resources.find((entry) => entry.resource === value.expr.src);
+    if (!owner || owner.resource.Type !== type) return;
+    if (attribute === "queueId" && owner.action !== "create" && owner.action !== "replace") return;
+    const name = (owner.props ?? owner.state?.props)?.name;
+    if (typeof name === "string") return name;
+  }
+
+  // planNamesProblem has checked the stage segment on literal names, including the owners'.
+  for (const node of consumers) {
+    for (const props of [node.props, node.state?.props]) {
+      if (!props) continue;
+      const queue = sourceName(props.queueId, "Cloudflare.Queues.Queue", "queueId");
+      if (!queue) return "Use the queueId output of a named queue this plan creates.";
+      if (
+        typeof props.scriptName !== "string" &&
+        !sourceName(props.scriptName, "Cloudflare.Worker", "workerName")
+      ) {
+        return "Use a stage name or a named Worker's workerName output for scriptName.";
+      }
+      const dlq = props.deadLetterQueue;
+      if (dlq === undefined) continue;
+      const name =
+        typeof dlq === "string" ? dlq : sourceName(dlq, "Cloudflare.Queues.Queue", "queueName");
+      if (!name) return "Use a stage name or a named queue's queueName output for deadLetterQueue.";
+      if (name === queue)
+        return "A consumer's deadLetterQueue would send failures back to its input queue.";
+    }
+  }
+  return "";
+}
+
 /**
  * Plans `stage` with `engine.plan({ stage })`, prints the rows (names, never property values) and
  * returns the exit code. `toDocument` is plan-code's `planDocument`; both are injected for tests.
@@ -50,7 +93,13 @@ export async function runPlanCheck({ stage, engine, toDocument, out, err }) {
         `${printable(row.action).padEnd(9)} ${printable(row.type)} ${printable(name || row.fqn)}`,
       );
     }
-    const problem = planNamesProblem(document.resources, stage);
+    let problem = planNamesProblem(document.resources, stage);
+    if (
+      problem === "" &&
+      document.resources.some((row) => row.type === "Cloudflare.Queues.Consumer")
+    ) {
+      problem = await consumerReferenceProblem(handle.stackPlan.native);
+    }
     if (problem !== "") {
       err(`REFUSED PLAN_TOUCHES_OTHER_NAMES: ${problem}`);
       return EXIT.refused;
