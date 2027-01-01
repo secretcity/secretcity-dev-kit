@@ -91,6 +91,48 @@ describe("sign-in: production never looks like a Preview (0003 section 6, BL-708
 });
 
 describe("Access is declared only from service.yaml, in production only (0003 section 1)", () => {
+  test.each([
+    ["a stale value from another app", '"b".repeat(64)'],
+    ["the previous evaluator placeholder", '"a".repeat(64)'],
+    ["the application's name", "application.name"],
+    ["an audience with a suffix", 'application.aud + "-copy"'],
+  ])("the declared application does not validate %s", (_label, expression) => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "alchemy.run.ts",
+      "accessAudience = application.aud as unknown as string;",
+      `accessAudience = ${expression};`,
+    );
+    expect(deliveryErrors(project)).toEqual([
+      "BL-706 The production stage declares an Access application but does not bind its audience as ACCESS_AUD.",
+    ]);
+  });
+
+  test("a correct binding on a second Worker cannot stand in for the web Worker's binding", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "alchemy.run.ts",
+      "accessAudience = application.aud as unknown as string;",
+      [
+        'yield* Cloudflare.Worker("Jobs", { name: "demo-app-jobs", main: "worker/index.ts", env: { ACCESS_AUD: application.aud } });',
+        '      accessAudience = "c".repeat(64);',
+      ].join("\n"),
+    );
+    expect(deliveryErrors(project)).toContain(
+      "BL-706 The production stage declares an Access application but does not bind its audience as ACCESS_AUD.",
+    );
+  });
+
+  test("an alias of the declared application's audience still passes", () => {
+    const project = freshFixture();
+    project.replaceInFile(
+      "alchemy.run.ts",
+      "accessAudience = application.aud as unknown as string;",
+      "const { aud } = application; accessAudience = aud as unknown as string;",
+    );
+    expect(deliveryErrors(project)).toEqual([]);
+  });
+
   test("a second Access application in production (as infra/app.ts could add) is an error", () => {
     const project = freshFixture();
     addToProgram(

@@ -21,6 +21,7 @@
 // The checker guards against mistakes and shapes it does not model. It does not guard against a
 // stack written to deceive it: that stack can detect the evaluator. The boundaries that hold are the
 // separate Preview account, the Preview token and the guarded apply.
+import { randomBytes } from "node:crypto";
 import { types } from "node:util";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
@@ -28,7 +29,12 @@ import { current } from "./alchemy-recorder.mjs";
 import { refuse } from "./refuse.mjs";
 
 /** The stage's own record: resources, Workers, and what was already counted this stage. */
-const counted = { resources: new Set(), workers: new Map(), resolving: new Set() };
+const counted = {
+  resources: new Set(),
+  audiences: new Set(),
+  workers: new Map(),
+  resolving: new Set(),
+};
 
 /** What each evaluation recorded: resources and Workers, reset before every stage. */
 export const recorded = {
@@ -39,6 +45,7 @@ export const recorded = {
     this.resources.length = 0;
     this.workers.length = 0;
     counted.resources.clear();
+    counted.audiences.clear();
     counted.workers.clear();
     counted.resolving.clear();
   },
@@ -80,6 +87,8 @@ function physicalName(props) {
 function record(standIn) {
   if (counted.resources.has(standIn)) return;
   counted.resources.add(standIn);
+  if (standIn.family === "Access" && standIn.kind === "Application")
+    counted.audiences.add(standIn.aud);
   const entry = {
     family: standIn.family,
     kind: standIn.kind,
@@ -106,7 +115,12 @@ function declare(family, kind) {
       kind,
       id,
       name: physicalName(props),
-      aud: "a".repeat(64),
+      // A different stand-in per application distinguishes a value from this declaration
+      // from a copied audience, even if the copy happens to equal the old fixture value.
+      aud:
+        family === "Access" && kind === "Application"
+          ? randomBytes(32).toString("hex")
+          : "a".repeat(64),
     };
     // Constructed inside the program: created, whether or not it is yielded or bound.
     record(standIn);
@@ -396,6 +410,9 @@ function declareWorker(id, props) {
       for (const [name, value] of envEntries(`Worker "${id}"`, resolvedProps?.env)) {
         env[name] = yield* describeBinding(name, value);
       }
+      // Check the resolved binding of this Worker, then keep the usual stable snapshot.
+      const bindsAccessAudience = counted.audiences.has(env.ACCESS_AUD?.data);
+      if (bindsAccessAudience) env.ACCESS_AUD.data = "a".repeat(64);
       const result = { name: resolvedProps.name, url: "https://evaluated.invalid" };
       counted.resolving.delete(worker);
       counted.workers.set(worker, result);
@@ -412,6 +429,7 @@ function declareWorker(id, props) {
         domain: resolvedProps.domain,
         routes: resolvedProps.routes,
         env,
+        bindsAccessAudience,
         ...(worker.adopt === undefined ? {} : { adopt: worker.adopt }),
       });
       return result;
