@@ -470,6 +470,41 @@ function isSetProp(value) {
   return true;
 }
 
+// plan-code emits several single-key markers. Only an Output expression becomes $afterApply.
+function isAfterApply(value) {
+  return (
+    isObject(value) &&
+    Object.keys(value).length === 1 &&
+    Object.hasOwn(value, "$afterApply") &&
+    value.$afterApply === true
+  );
+}
+
+// Alchemy's create can resume from prior state. An update or replacement has both sides.
+// A no-op, deletion or orphan can have just the prior consumer.
+function consumerProblem(row, resolvedId) {
+  const current = ["create", "update", "replace"].includes(row.action);
+  const prior = ["update", "replace", "noop", "delete", "orphaned"].includes(row.action);
+  if (
+    (!current && !prior) ||
+    ((current || row.props !== undefined) && !isObject(row.props)) ||
+    ((prior || row.prior != null) && !isObject(row.prior?.props))
+  ) {
+    return `${printable(row.fqn)} has a queue consumer change the Preview cannot read.`;
+  }
+  for (const props of [row.props, row.prior?.props]) {
+    if (props === undefined) continue;
+    const stored = typeof props.queueId === "string" && props.queueId === resolvedId;
+    if (!Object.hasOwn(props, "queueId") || (!stored && !isAfterApply(props.queueId))) {
+      return `${printable(row.fqn)} needs the queueId output of the queue this stack declares.`;
+    }
+    if (!Object.hasOwn(props, "scriptName")) {
+      return `${printable(row.fqn)} needs the consumer Worker's scriptName.`;
+    }
+  }
+  return "";
+}
+
 /**
  * A Preview plans only the types in {@link PREVIEW_PLAN_TYPES}, and every name prop of such a row
  * carries the stage as a whole segment between `-` delimiters (record 0003, section 5). A row of an
@@ -478,10 +513,11 @@ function isSetProp(value) {
  * R2 bucket and queue 63, D1 and KV 64), the prefix is cut from the right, taking the stage first
  * (alchemy/src/PhysicalName.ts:68,77-91; the limits are at @alchemy.run/cloudflare Workers/WorkerName.ts:10,
  * R2/Bucket.ts:718, Queues/Queue.ts:478; D1/Database.ts:684 and KV/Namespace.ts:281 use the 64 default). `rows` are the plan document's resources.
- * Returns "" when all is well, else one sentence naming the first problem. A plan the function cannot
+ * The plan step supplies resolvedQueueIds only for edges verified against the native plan and state.
+ * A document on its own never proves a fixed id. A plan the function cannot
  * read is a problem, not a pass.
  */
-export function planNamesProblem(rows, stage) {
+export function planNamesProblem(rows, stage, resolvedQueueIds = new Map()) {
   if (!isPreviewStage(stage)) return "The stage is not pr-<number>.";
   if (!Array.isArray(rows)) return "The plan is not a list of resources the guard can read.";
   const segment = new RegExp(`(^|-)${escapeRegExp(stage)}(-|$)`);
@@ -495,6 +531,10 @@ export function planNamesProblem(rows, stage) {
     if (typeof row.type !== "string" || !PREVIEW_PLAN_TYPES.includes(row.type)) {
       return `${printable(row.fqn)} is a ${printable(row.type)}, which a Preview does not plan.`;
     }
+    if (row.type === "Cloudflare.Queues.Consumer") {
+      const problem = consumerProblem(row, resolvedQueueIds.get(row.fqn));
+      if (problem !== "") return problem;
+    }
     let named = false;
     for (const props of [row.props, row.prior?.props]) {
       if (!isObject(props)) continue;
@@ -503,30 +543,15 @@ export function planNamesProblem(rows, stage) {
           return `${printable(row.fqn)} sets ${key}, which a Preview may not: it reaches beyond this stage's own resources.`;
         }
       }
-      if (row.type === "Cloudflare.Queues.Consumer" && "queueId" in props) {
-        // An id is not a name: a literal one points at a queue this plan did not make. Only the
-        // id of a queue the same plan creates (known after the apply) is allowed.
-        const queueId = props.queueId;
-        const afterApply =
-          isObject(queueId) &&
-          Object.keys(queueId).length === 1 &&
-          Object.keys(queueId)[0].startsWith("$");
-        if (!afterApply) {
-          return `${printable(row.fqn)} points at a queue by a fixed queueId, which a Preview may not: use the queue this stack declares.`;
-        }
-      }
       for (const key of PREVIEW_NAME_PROPS) {
         if (!(key in props)) continue;
         named = true;
         const name = props[key];
-        if (
-          isObject(name) &&
-          Object.keys(name).length === 1 &&
-          Object.keys(name)[0].startsWith("$")
-        ) {
-          continue; // known only after the apply, and then Alchemy's own default carries the stage
+        if (isAfterApply(name)) continue;
+        if (typeof name !== "string") {
+          return `${printable(row.fqn)} needs a stage name or an Alchemy output for ${key}.`;
         }
-        if (typeof name !== "string" || !segment.test(name)) {
+        if (!segment.test(name)) {
           return `${printable(row.fqn)} has ${key} ${printable(name)}, which does not carry ${stage} as a whole segment.`;
         }
       }
