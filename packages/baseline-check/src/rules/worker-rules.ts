@@ -247,8 +247,8 @@ const authenticatesWithAccess: StaticRule = {
 
 /**
  * BL-502: ACCESS_TEAM_DOMAIN is the team in `service.yaml` `access.teamDomain`, in production and
- * in a configured Preview, and has the shape `https://<team>.cloudflareaccess.com`. Empty (sign-in not set
- * up yet, the Worker answers 503) is a warning, so a fresh copy of the kit passes `ready`.
+ * in a configured Preview, and has the shape `https://<team>.cloudflareaccess.com`. An empty domain
+ * disables sign-in in either template and is a warning, so a fresh copy of the kit passes `ready`.
  */
 const accessTeamDomain: StaticRule = {
   id: "BL-502",
@@ -296,7 +296,7 @@ const accessTeamDomain: StaticRule = {
             "BL-502",
             "warn",
             project.workerConfig.path,
-            `${scope}.ACCESS_TEAM_DOMAIN is empty: sign-in is not set up and every API request is refused with 503.`,
+            `${scope}.ACCESS_TEAM_DOMAIN is empty. The ${project.kind} template refuses API requests with ${project.kind === "service" ? 401 : 503} until sign-in is set up.`,
             "Set service.yaml access.teamDomain to https://<team>.cloudflareaccess.com (commit it through a pull request; vp run infra:plan then reads it).",
             line,
           ),

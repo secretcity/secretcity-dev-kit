@@ -773,20 +773,28 @@ describe("Worker conventions (BL-501 to BL-505)", () => {
     expect(findingsFor(project, "BL-502").map((f) => f.severity)).toEqual(["error"]);
   });
 
-  test("BL-502 warns, not fails, while sign-in is not set up (empty in both places)", () => {
-    const project = freshFixture();
-    project.replaceInFile(
-      "alchemy.run.ts",
-      /ACCESS_TEAM_DOMAIN: "[^"]*"/g,
-      'ACCESS_TEAM_DOMAIN: ""',
-    );
-    project.replaceInFile(
-      "service.yaml",
-      "teamDomain: https://demo-team.cloudflareaccess.com",
-      'teamDomain: ""',
-    );
-    expect(findingsFor(project, "BL-502").map((f) => f.severity)).toEqual(["warn", "warn"]);
-  });
+  test.each([
+    ["passing-web", 503],
+    ["passing-service", 401],
+  ] as const)(
+    "BL-502 warns with the %s template's response when sign-in is unset",
+    (kind, status) => {
+      const project = freshFixture(kind);
+      project.replaceInFile(
+        "alchemy.run.ts",
+        /ACCESS_TEAM_DOMAIN: "[^"]*"/g,
+        'ACCESS_TEAM_DOMAIN: ""',
+      );
+      project.replaceInFile(
+        "service.yaml",
+        "teamDomain: https://demo-team.cloudflareaccess.com",
+        'teamDomain: ""',
+      );
+      const warnings = findingsFor(project, "BL-502");
+      expect(warnings.map((f) => f.severity)).toEqual(["warn", "warn"]);
+      for (const warning of warnings) expect(warning.message).toContain(String(status));
+    },
+  );
 
   test("BL-502 fails a team domain that is not a Zero Trust team, even when both places agree", () => {
     const project = freshFixture();
