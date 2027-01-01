@@ -3,6 +3,8 @@ import { describe, it } from "vite-plus/test";
 import { Queue, Consumer } from "@alchemy.run/cloudflare/Queues";
 import { Worker } from "@alchemy.run/cloudflare/Workers";
 import { AdoptPolicy } from "alchemy/AdoptPolicy";
+import * as Apply from "alchemy/Apply";
+import { Stage } from "alchemy/Stage";
 import * as Output from "alchemy/Output";
 import * as Plan from "alchemy/Plan";
 import * as Provider from "alchemy/Provider";
@@ -82,7 +84,7 @@ describe("the plan check", () => {
     }
   });
 
-  it("checks the original inputs on a consumer creation and a prior deletion", async () => {
+  it("checks direct creation inputs and refuses incomplete prior state", async () => {
     const resource = { FQN: "C", Type: "Cloudflare.Queues.Consumer" };
     const jobs = { FQN: "Jobs", Type: "Cloudflare.Queues.Queue", LogicalId: "Jobs" };
     const queueId = Output.of(jobs).queueId;
@@ -101,7 +103,8 @@ describe("the plan check", () => {
       assert.equal(result.state.closed, true);
     };
     for (const prior of [false, true]) {
-      await run(props, EXIT.done, prior);
+      // A deletion needs stored provider attributes, not just plan-time expressions.
+      await run(props, prior ? EXIT.refused : EXIT.done, prior);
       for (const patch of [
         { queueId: { $afterApply: true } },
         { queueId: Output.of({ ...jobs }).queueId },
@@ -167,6 +170,111 @@ describe("the plan check", () => {
         Sink: { ...native.resources.Sink, props: { ...props, ...patch } },
       };
       assert.equal((await checkNative({ ...native, resources })).code, EXIT.refused);
+    }
+  });
+
+  it("checks stored queue ownership again on the next push and on removal", async () => {
+    // Real planner and persistence. Every provider is in memory and only the fixture is saved.
+    const stage = "pr-12";
+    const saved = {};
+    const provider = (resource) =>
+      Provider.succeed(resource, {
+        stables: resource === Queue ? ["queueId", "accountId"] : ["accountId"],
+        read: ({ output }) => Effect.succeed(output),
+        diff: () => Effect.succeed(undefined),
+        reconcile: ({ news }) => {
+          const attr =
+            resource === Queue
+              ? { queueId: "jobs-id", queueName: news.name }
+              : { consumerId: "sink-id", queueId: news.queueId, scriptName: news.scriptName };
+          return Effect.succeed({ accountId: "app-account", ...attr });
+        },
+      });
+    async function plan(mode) {
+      const spec = { name: "app", stage, resources: {}, bindings: {}, actions: {} };
+      const stack = Effect.gen(function* () {
+        if (mode === "empty") return;
+        const jobs = yield* Queue("Jobs", { name: "jobs-pr-12" });
+        if (mode === "remove") return;
+        yield* Consumer("Sink", {
+          queueId: mode === "literal" ? "jobs-id" : jobs.queueId,
+          scriptName: "app-pr-12",
+          settings: mode === "update" ? { maxRetries: 2 } : undefined,
+        });
+      });
+      return Effect.runPromise(
+        Effect.gen(function* () {
+          yield* stack.pipe(Effect.provideService(Stack, spec));
+          const result = yield* Plan.make(spec);
+          if (mode === "seed") {
+            yield* Apply.apply(result).pipe(
+              Effect.provideService(Stack, spec),
+              Effect.provideService(Stage, stage),
+            );
+          }
+          return result;
+        }).pipe(
+          Effect.provideService(AdoptPolicy, false),
+          Effect.provide(
+            Layer.mergeAll(
+              provider(Queue),
+              provider(Consumer),
+              inMemoryState(mode === "seed" ? saved : structuredClone(saved)),
+            ),
+          ),
+          Effect.scoped,
+        ),
+      );
+    }
+    await plan("seed");
+    for (const [mode, action] of [
+      ["again", "noop"],
+      ["update", "update"],
+      ["remove", "delete"],
+      ["empty", "delete"],
+    ]) {
+      const native = await plan(mode);
+      const sink = native.resources.Sink ?? native.deletions.Sink;
+      assert.equal(sink.action, action);
+      assert.equal(sink.state.props.queueId, "jobs-id");
+      const result = await checkNative(native);
+      assert.equal(result.code, EXIT.done, result.err.join("\n"));
+    }
+    assert.equal((await checkNative(await plan("literal"))).code, EXIT.refused);
+    for (const corrupt of [
+      ({ Jobs }) => {
+        Jobs.state.attr.queueId = "other";
+      },
+      ({ Jobs }) => {
+        Jobs.state.attr.queueName = "other-pr-12";
+      },
+      ({ Jobs }) => {
+        Jobs.state.attr.accountId = "other";
+      },
+      ({ Jobs }) => {
+        Jobs.state.downstream = [];
+      },
+      ({ Sink }) => {
+        Sink.state.attr.queueId = "other";
+      },
+      ({ Sink }) => {
+        Sink.state.attr.scriptName = "other-pr-12";
+      },
+      ({ Sink }) => {
+        Sink.state.attr.deadLetterQueue = "other-pr-12";
+      },
+      ({ Sink }) => {
+        Sink.state.attr = undefined;
+      },
+      ({ Sink }) => {
+        Sink.state.props.queueId = "other";
+      },
+    ]) {
+      const native = await plan("again");
+      corrupt(native.resources);
+      const result = await checkNative(native);
+      assert.equal(result.code, EXIT.refused);
+      assert.ok(!result.err.join("").includes("jobs-id"));
     }
   });
 

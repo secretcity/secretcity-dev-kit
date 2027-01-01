@@ -25,43 +25,107 @@ const printable = (text) =>
     })
     .join("");
 
+// The planner resolves a declared queue reference to an id after the first apply. Trust an
+// existing edge only when both stored resources and both sets of provider attributes agree.
+function storedQueue(consumer, nodes) {
+  function settled(node) {
+    const state = node.state;
+    return (
+      ["created", "updated"].includes(state?.status) &&
+      !state.propsIncomplete &&
+      state.fqn === node.resource.FQN &&
+      state.resourceType === node.resource.Type &&
+      state.attr &&
+      state.props
+    );
+  }
+  if (!settled(consumer)) return;
+  const { props, attr, fqn } = consumer.state;
+  const present = (value) => typeof value === "string" && value.trim() !== "";
+  if (
+    ![attr.accountId, attr.queueId, attr.consumerId, attr.scriptName].every(present) ||
+    attr.queueId !== props.queueId ||
+    attr.scriptName !== props.scriptName ||
+    attr.deadLetterQueue !== props.deadLetterQueue
+  )
+    return;
+  const candidates = nodes.filter(
+    (node) =>
+      node?.resource.Type === "Cloudflare.Queues.Queue" &&
+      node.state?.attr?.queueId === props.queueId,
+  );
+  const [queue] = candidates;
+  if (candidates.length !== 1 || !settled(queue)) return;
+  const state = queue.state;
+  if (
+    state.attr.accountId === attr.accountId &&
+    present(state.attr.queueName) &&
+    state.attr.queueName === state.props.name &&
+    state.attr.queueName !== props.deadLetterQueue &&
+    Array.isArray(state.downstream) &&
+    state.downstream.includes(fqn)
+  )
+    return queue;
+}
+
 // planDocument deliberately replaces every Output with the same marker. Check the original
-// expressions too. Only direct outputs of named resources in this plan identify their source.
-async function consumerReferenceProblem(native) {
+// declarations as well, including on a no-op where the plan only shows the stored values.
+async function consumerReferenceProblem(native, resolved) {
   const { isExpr, isPropExpr, isResourceExpr } = await import("alchemy/Output");
   const resources = Object.values(native?.resources ?? {});
   const nodes = [...resources, ...Object.values(native?.deletions ?? {})];
   const consumers = nodes.filter((node) => node?.resource.Type === "Cloudflare.Queues.Consumer");
   if (consumers.length === 0) return "The Preview cannot read the original queue consumer plan.";
 
-  function sourceName(value, type, attribute) {
+  function source(value, type, attribute) {
     if (!isExpr(value) || !isPropExpr(value) || value.identifier !== attribute) return;
     if (!isResourceExpr(value.expr)) return;
     const owner = resources.find((entry) => entry.resource === value.expr.src);
-    if (!owner || owner.resource.Type !== type) return;
-    if (attribute === "queueId" && owner.action !== "create" && owner.action !== "replace") return;
-    const name = (owner.props ?? owner.state?.props)?.name;
+    if (owner?.resource.Type === type) return owner;
+  }
+  function nameOf(node) {
+    const name = (node?.props ?? node?.state?.props)?.name;
     if (typeof name === "string") return name;
   }
 
-  // planNamesProblem has checked the stage segment on literal names, including the owners'.
   for (const node of consumers) {
-    for (const props of [node.props, node.state?.props]) {
-      if (!props) continue;
-      const queue = sourceName(props.queueId, "Cloudflare.Queues.Queue", "queueId");
-      if (!queue) return "Use the queueId output of a named queue this plan creates.";
-      if (
-        typeof props.scriptName !== "string" &&
-        !sourceName(props.scriptName, "Cloudflare.Worker", "workerName")
-      ) {
-        return "Use a stage name or a named Worker's workerName output for scriptName.";
+    const prior = storedQueue(node, nodes);
+    if (node.state != null) {
+      if (!prior) return "The Preview cannot verify the stored consumer and its queueId.";
+      resolved.set(node.resource.FQN, node.state.props.queueId);
+    }
+    if (node.action === "delete" || node.action === "orphaned") {
+      if (!prior) return "The Preview cannot verify the queue consumer being removed.";
+      continue;
+    }
+    const declared = node.resource.Props ?? node.props;
+    const input = source(declared?.queueId, "Cloudflare.Queues.Queue", "queueId");
+    const queue = nameOf(input);
+    if (!queue) return "Use the queueId output of a named queue in this plan.";
+    const effective = node.props ?? node.state?.props;
+    if (typeof effective?.queueId === "string") {
+      if (prior !== input || effective.queueId !== prior.state.attr.queueId) {
+        return "The queueId does not match this consumer's stored queue.";
       }
-      const dlq = props.deadLetterQueue;
-      if (dlq === undefined) continue;
-      const name =
-        typeof dlq === "string" ? dlq : sourceName(dlq, "Cloudflare.Queues.Queue", "queueName");
-      if (!name) return "Use a stage name or a named queue's queueName output for deadLetterQueue.";
-      if (name === queue)
+    } else if (
+      !["create", "replace"].includes(input.action) ||
+      source(effective?.queueId, "Cloudflare.Queues.Queue", "queueId") !== input
+    ) {
+      return "Use the queueId output of a named queue this plan creates.";
+    }
+    for (const [key, type, attribute] of [
+      ["scriptName", "Cloudflare.Worker", "workerName"],
+      ["deadLetterQueue", "Cloudflare.Queues.Queue", "queueName"],
+    ]) {
+      const value = declared[key];
+      if (key === "deadLetterQueue" && value === undefined && effective[key] === undefined)
+        continue;
+      const name = typeof value === "string" ? value : nameOf(source(value, type, attribute));
+      const actual = effective[key];
+      const target = typeof actual === "string" ? actual : nameOf(source(actual, type, attribute));
+      if (!name || name !== target)
+        return `Use a stage name or a named ${type}'s ${attribute} output for ${key}.`;
+      if (key === "deadLetterQueue" && name === queue)
         return "A consumer's deadLetterQueue would send failures back to its input queue.";
     }
   }
@@ -93,13 +157,13 @@ export async function runPlanCheck({ stage, engine, toDocument, out, err }) {
         `${printable(row.action).padEnd(9)} ${printable(row.type)} ${printable(name || row.fqn)}`,
       );
     }
-    let problem = planNamesProblem(document.resources, stage);
-    if (
-      problem === "" &&
-      document.resources.some((row) => row.type === "Cloudflare.Queues.Consumer")
-    ) {
-      problem = await consumerReferenceProblem(handle.stackPlan.native);
-    }
+    const resolved = new Map();
+    const referenceProblem = document.resources.some(
+      (row) => row.type === "Cloudflare.Queues.Consumer",
+    )
+      ? await consumerReferenceProblem(handle.stackPlan.native, resolved)
+      : "";
+    const problem = referenceProblem || planNamesProblem(document.resources, stage, resolved);
     if (problem !== "") {
       err(`REFUSED PLAN_TOUCHES_OTHER_NAMES: ${problem}`);
       return EXIT.refused;
