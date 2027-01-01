@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { afterAll } from "vite-plus/test";
 import { defaultKitApp, kitAppText } from "./kit-app.mjs";
 import { buildSnapshot, renderSnapshot, SNAPSHOT_PATH } from "./kit-files.mjs";
 
@@ -24,6 +25,14 @@ export const inKit = existsSync(join(kitRoot, "copier.yml"));
 export const REPOSITORY = "https://github.com/secretcity/secretcity-dev-kit.git";
 
 let template;
+
+// Each test file has its own module instance. Keep its template for all the tests in that
+// file, then release only the directory this instance made, including a partial copy.
+afterAll(() => {
+  if (template === undefined) return;
+  rmSync(template, REMOVE);
+  template = undefined;
+});
 
 /** One shared copy of the kit's shipped files (read once from this checkout, by its own snapshot). */
 function templateFolder() {

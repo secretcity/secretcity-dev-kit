@@ -43,13 +43,15 @@ function fake(rows, chosenStateStore = { backend: "cloudflare" }, native) {
   };
 }
 
-const checkNative = (native) => check("pr-12", [], undefined, native);
+const account = "a".repeat(32);
+const checkNative = (native) => check("pr-12", [], undefined, native, account);
 
-async function check(stage, rows, chosenStateStore, native) {
+async function check(stage, rows, chosenStateStore, native, previewAccountId) {
   const world = fake(rows, chosenStateStore, native);
   const lines = { out: [], err: [] };
   const code = await runPlanCheck({
     stage,
+    previewAccountId,
     engine: world.engine,
     toDocument: world.toDocument,
     out: (line) => lines.out.push(line),
@@ -187,7 +189,7 @@ describe("the plan check", () => {
             resource === Queue
               ? { queueId: "jobs-id", queueName: news.name }
               : { consumerId: "sink-id", queueId: news.queueId, scriptName: news.scriptName };
-          return Effect.succeed({ accountId: "app-account", ...attr });
+          return Effect.succeed({ accountId: account, ...attr });
         },
       });
     async function plan(mode) {
@@ -241,6 +243,16 @@ describe("the plan check", () => {
       assert.equal(result.code, EXIT.done, result.err.join("\n"));
     }
     assert.equal((await checkNative(await plan("literal"))).code, EXIT.refused);
+    const removal = await plan("empty");
+    assert.equal((await check(stage, [], undefined, removal)).code, EXIT.refused);
+    const former = "b".repeat(32);
+    for (const { state } of Object.values(removal.deletions)) {
+      state.attr.accountId = former;
+    }
+    const drift = await checkNative(removal);
+    assert.equal(drift.code, EXIT.refused);
+    assert.ok(!JSON.stringify(drift).includes(former));
+    assert.equal(drift.state.closed, true);
     for (const corrupt of [
       ({ Jobs }) => {
         Jobs.state.attr.queueId = "other";

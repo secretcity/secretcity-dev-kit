@@ -27,7 +27,7 @@ const printable = (text) =>
 
 // The planner resolves a declared queue reference to an id after the first apply. Trust an
 // existing edge only when both stored resources and both sets of provider attributes agree.
-function storedQueue(consumer, nodes) {
+function storedQueue(consumer, nodes, previewAccountId) {
   function settled(node) {
     const state = node.state;
     return (
@@ -43,7 +43,10 @@ function storedQueue(consumer, nodes) {
   const { props, attr, fqn } = consumer.state;
   const present = (value) => typeof value === "string" && value.trim() !== "";
   if (
-    ![attr.accountId, attr.queueId, attr.consumerId, attr.scriptName].every(present) ||
+    typeof previewAccountId !== "string" ||
+    !/^[0-9a-f]{32}$/.test(previewAccountId) ||
+    attr.accountId !== previewAccountId ||
+    ![attr.queueId, attr.consumerId, attr.scriptName].every(present) ||
     attr.queueId !== props.queueId ||
     attr.scriptName !== props.scriptName ||
     attr.deadLetterQueue !== props.deadLetterQueue
@@ -58,7 +61,7 @@ function storedQueue(consumer, nodes) {
   if (candidates.length !== 1 || !settled(queue)) return;
   const state = queue.state;
   if (
-    state.attr.accountId === attr.accountId &&
+    state.attr.accountId === previewAccountId &&
     present(state.attr.queueName) &&
     state.attr.queueName === state.props.name &&
     state.attr.queueName !== props.deadLetterQueue &&
@@ -70,7 +73,7 @@ function storedQueue(consumer, nodes) {
 
 // planDocument deliberately replaces every Output with the same marker. Check the original
 // declarations as well, including on a no-op where the plan only shows the stored values.
-async function consumerReferenceProblem(native, resolved) {
+async function consumerReferenceProblem(native, resolved, previewAccountId) {
   const { isExpr, isPropExpr, isResourceExpr } = await import("alchemy/Output");
   const resources = Object.values(native?.resources ?? {});
   const nodes = [...resources, ...Object.values(native?.deletions ?? {})];
@@ -89,7 +92,7 @@ async function consumerReferenceProblem(native, resolved) {
   }
 
   for (const node of consumers) {
-    const prior = storedQueue(node, nodes);
+    const prior = storedQueue(node, nodes, previewAccountId);
     if (node.state != null) {
       if (!prior) return "The Preview cannot verify the stored consumer and its queueId.";
       resolved.set(node.resource.FQN, node.state.props.queueId);
@@ -136,7 +139,7 @@ async function consumerReferenceProblem(native, resolved) {
  * Plans `stage` with `engine.plan({ stage })`, prints the rows (names, never property values) and
  * returns the exit code. `toDocument` is plan-code's `planDocument`; both are injected for tests.
  */
-export async function runPlanCheck({ stage, engine, toDocument, out, err }) {
+export async function runPlanCheck({ stage, engine, toDocument, out, err, previewAccountId }) {
   if (!isPreviewStage(stage)) {
     err("Usage: node tooling/kit/pr-preview-plan.mjs pr-<number>");
     return EXIT.usage;
@@ -161,7 +164,7 @@ export async function runPlanCheck({ stage, engine, toDocument, out, err }) {
     const referenceProblem = document.resources.some(
       (row) => row.type === "Cloudflare.Queues.Consumer",
     )
-      ? await consumerReferenceProblem(handle.stackPlan.native, resolved)
+      ? await consumerReferenceProblem(handle.stackPlan.native, resolved, previewAccountId)
       : "";
     const problem = referenceProblem || planNamesProblem(document.resources, stage, resolved);
     if (problem !== "") {
@@ -180,6 +183,8 @@ export async function runPlanCheck({ stage, engine, toDocument, out, err }) {
 
 if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
   const env = process.env;
+  // buildChildEnv sets this from the account the parent guard has already checked.
+  const previewAccountId = env.CLOUDFLARE_ACCOUNT_ID;
   const owner = env.KIT_PREVIEW_OWNER;
   if (env.CI !== "true" || typeof owner !== "string" || owner === "") {
     console.error(
@@ -196,6 +201,7 @@ if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.
   const manifest = readManifest(readFileSync("service.yaml", "utf8"));
   const code = await runPlanCheck({
     stage: process.argv[2],
+    previewAccountId,
     engine: makeEngine({ stateStore: PREVIEW_STATE_STORE, env }),
     toDocument: planDocument,
     out: (line) => console.log(line),
