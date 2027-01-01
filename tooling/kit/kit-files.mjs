@@ -198,12 +198,13 @@ export function buildSnapshot(root, listFiles = listWorkingFiles) {
     }
   }
 
-  // `{% if forge != 'github' %}.github{% endif %}` drops `.github` from every non-GitHub app: it is GitHub's.
+  // Copier anchors a host-specific path with a leading slash. The manifest uses repository-relative paths.
   const forgeFiles = {};
   for (const [forge, patterns] of Object.entries(forgeExcluded)) {
-    forgeFiles[forge] = patterns.map((pattern) =>
-      Object.keys(files).some((path) => path.startsWith(`${pattern}/`)) ? `${pattern}/` : pattern,
-    );
+    forgeFiles[forge] = patterns.map((pattern) => {
+      const path = pattern.startsWith("/") ? pattern.slice(1) : pattern;
+      return Object.keys(files).some((file) => file.startsWith(path + "/")) ? path + "/" : path;
+    });
   }
   return {
     schemaVersion: 1,

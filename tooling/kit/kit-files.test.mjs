@@ -189,6 +189,25 @@ describe.skipIf(!inKit)("kit tooling", () => {
   });
 
   describe("Copier's exclude patterns", () => {
+    test("each forge drops only the other host's root CI and keeps nested test fixtures", () => {
+      const { forgeExcluded } = readExcludes(readFileSync(join(kitRoot, "copier.yml"), "utf8"));
+      const snapshot = buildSnapshot(kitRoot);
+      expect(snapshot.forgeFiles).toEqual({ github: [".github/"], gitlab: [".gitlab-ci.yml"] });
+      const paths = Object.keys(snapshot.files);
+      const controls = paths.filter((path) => path.includes("/.github/workflows/"));
+      expect(controls.length).toBeGreaterThan(0);
+      for (const [host, patterns] of Object.entries(forgeExcluded)) {
+        const excluded = makeExcluder(patterns);
+        const roots = snapshot.forgeFiles[host];
+        for (const path of [...paths, "tests/example/.gitlab-ci.yml"]) {
+          const hostOnly = roots.some((root) =>
+            root.endsWith("/") ? path.startsWith(root) : path === root,
+          );
+          expect(excluded(path), host + " " + path).toBe(hostOnly);
+        }
+      }
+    });
+
     test("match the way gitignore-style patterns do", () => {
       const excluded = makeExcluder(
         readExcludes(readFileSync(join(kitRoot, "copier.yml"), "utf8")).plain,

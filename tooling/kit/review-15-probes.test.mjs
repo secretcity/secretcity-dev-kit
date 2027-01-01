@@ -4,7 +4,7 @@
 // Transcribed by the orchestrator from the reviewer's report; control characters in the stage list
 // are written as escapes.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "vite-plus/test";
 import { parse } from "yaml";
@@ -22,6 +22,18 @@ import { isPreviewRun, stageFromArgv } from "../../packages/app-worker/src/stack
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const read = (path) => readFileSync(`${ROOT}${path}`, "utf8");
+const forge = parse(read("service.yaml")).forge ?? "github";
+assert.ok(forge === "github" || forge === "gitlab");
+// The kit exercises both hosts. A generated app must still provide its declared workflow.
+const kit = existsSync(new URL("../../copier.yml", import.meta.url));
+function readWorkflow(path) {
+  const data = parse(read(path));
+  assert.ok(data && typeof data === "object" && !Array.isArray(data), path);
+  return data;
+}
+const github =
+  kit || forge === "github" ? readWorkflow(".github/workflows/pr-preview.yml") : undefined;
+const gitlab = kit || forge === "gitlab" ? readWorkflow(".gitlab-ci.yml") : undefined;
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const FAKE_TOKEN = "fake-token-value-for-review-15-probes-0123456789";
 const URL_OK = "https://secretcity-dev-kit-pr-12.example-subdomain.workers.dev";
@@ -119,11 +131,26 @@ describe("FINDING 1: an output read that is not JSON skips the owner check", () 
 });
 
 describe("FINDING 2: a failed preview-verify is reported as Deploy failed", () => {
+  if (github) {
+    it("the GitHub job fails when verification fails", () => {
+      const last = github.jobs.deploy.steps.at(-1);
+      assert.equal(last.if, "steps.verify.outcome == 'failure'");
+      assert.equal(last.run, "exit 1");
+    });
+  }
+  if (gitlab) {
+    it("GitLab finishes with the verifier and propagates its failure", () => {
+      const job = gitlab["preview:deploy"];
+      for (const source of [job, job.rules[0]]) {
+        assert.ok(source.allow_failure === undefined || source.allow_failure === false);
+      }
+      assert.equal(
+        job.script.at(-1),
+        'env -u PREVIEW_CLOUDFLARE_API_TOKEN pnpm exec vp -C apps/web run preview:verify -- --out "$CI_PROJECT_DIR/preview-verify" --json',
+      );
+    });
+  }
   it("the comment says Verify failed and keeps the URL", () => {
-    const workflow = parse(read(".github/workflows/pr-preview.yml"));
-    const last = workflow.jobs.deploy.steps.at(-1);
-    assert.equal(last.if, "steps.verify.outcome == 'failure'");
-    assert.equal(last.run, "exit 1");
     const verdict = stateFromJobs({
       deploy: { result: "failure", verify: "failed", url: URL_OK, stoppedAt: "", tokenExpires: "" },
       teardown: { result: "skipped" },
@@ -154,14 +181,27 @@ describe("FINDING 3: the plan name guard passes any row with no name prop", () =
   });
 });
 
-describe("FINDING 4: a Dependabot pull request's code can reach a token-bearing step", () => {
-  const workflow = parse(read(".github/workflows/pr-preview.yml"));
-  it("teardown excludes Dependabot's pull requests", () => {
-    assert.match(workflow.jobs.teardown.if, /dependabot|49699333/);
-  });
-  it("deploy excludes them by the pull request's author, not the triggering actor", () => {
-    assert.match(workflow.jobs.deploy.if, /pull_request\.user\.(id|login)|49699333/);
-  });
+describe("FINDING 4: Preview jobs check their source before exposing credentials", () => {
+  if (github) {
+    it("teardown excludes Dependabot's pull requests", () => {
+      assert.match(github.jobs.teardown.if, /dependabot|49699333/);
+    });
+    it("deploy excludes them by the pull request's author, not the triggering actor", () => {
+      assert.match(github.jobs.deploy.if, /pull_request\.user\.(id|login)|49699333/);
+    });
+  }
+  if (gitlab) {
+    for (const name of ["preview:deploy", "preview:teardown"]) {
+      it(name + " accepts only merge requests from this project", () => {
+        const { rules } = gitlab[name];
+        assert.equal(rules.length, 1);
+        assert.equal(
+          rules[0].if,
+          '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_PROJECT_ID && $PREVIEW_CLOUDFLARE_ACCOUNT_ID',
+        );
+      });
+    }
+  }
 });
 
 describe("FINDING 5 (low): the guarded production commands do not refuse KIT_PREVIEW_OWNER", () => {
