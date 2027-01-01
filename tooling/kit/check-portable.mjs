@@ -1,16 +1,17 @@
 // Fails when a vendored baseline package depends on anything outside its own folder.
 //   vp run baseline:portable
 //
-// Another monorepo vendors packages/{ui,app-worker,baseline-check} verbatim by tag, so each
+// Another monorepo vendors the five baseline packages verbatim by tag, so each
 // package must type-check and test with only its own folder and its declared dependencies. The check
 // is static: tsconfig paths and relative imports must resolve inside the package, dependency specs
 // must be `workspace:*` (another baseline package) or `catalog:`, and every `types` entry and bare
-// import at the start of a line must be declared in the package's package.json (imports inside
-// string literals, such as the fixtures baseline-check writes, are not code).
+// literal module request in JavaScript or TypeScript must be declared in the package's manifest.
+// The parser reads code without executing it. Computed module names still need runtime tests.
 import { builtinModules } from "node:module";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseSync } from "vite-plus";
 
 /** Folders under `packages/` that the baseline vendors. */
 export const vendoredPackageFolders = [
@@ -21,20 +22,11 @@ export const vendoredPackageFolders = [
   "create-app",
 ];
 
-const sourceExtensions = [".ts", ".tsx", ".mts", ".mjs", ".css"];
+const sourceExtensions = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".css"];
 // `template` holds a byte copy of the template app (packages/create-app); it is data the generator
 // writes into other repositories, not code that runs in this package.
 const skippedFolders = new Set(["node_modules", "fixtures", "template", "dist", ".cloudflare"]);
 const nodeBuiltins = new Set(builtinModules);
-
-const importPatterns = [
-  /\b(?:import|export)\b[^"'`;]*?\bfrom\s*["']([^"']+)["']/g,
-  /\bimport\s*["']([^"']+)["']/g,
-  /\bimport\s*\(\s*["']([^"']+)["']/g,
-  /\brequire\s*\(\s*["']([^"']+)["']/g,
-  /@import\s+(?:url\()?["']([^"']+)["']/g,
-  /new\s+URL\(\s*["']([^"']+)["']\s*,\s*import\.meta\.url/g,
-];
 
 /** Removes comments and trailing commas from JSONC text, leaving string contents untouched. */
 function stripJsonc(text) {
@@ -53,7 +45,7 @@ function readJson(path) {
 
 function isInside(folder, path) {
   const from = relative(folder, path);
-  return from === "" || (!from.startsWith("..") && !from.startsWith(sep));
+  return from !== ".." && !from.startsWith(`..${sep}`) && !isAbsolute(from);
 }
 
 function* walk(folder) {
@@ -120,32 +112,99 @@ function checkManifest(manifest, label, baselineNames) {
   return violations;
 }
 
-/** True when only whitespace precedes `index` on its line, so the match is code and not a string. */
-function startsLine(text, index) {
-  return text.slice(text.lastIndexOf("\n", index - 1) + 1, index).trim() === "";
+function literal(node) {
+  if (node?.type === "Literal" && typeof node.value === "string") return node.value;
+  if (node?.type === "TemplateLiteral" && node.expressions.length === 0) {
+    return node.quasis[0].value.cooked;
+  }
+}
+
+function isImportMeta(node) {
+  return (
+    node.type === "MetaProperty" && node.meta.name === "import" && node.property.name === "meta"
+  );
+}
+
+function memberName(node) {
+  return node.computed ? literal(node.property) : node.property.name;
+}
+
+function isRequire(node) {
+  return node.type === "Identifier" && node.name === "require";
+}
+
+function isResolver(node) {
+  return (
+    node.type === "MemberExpression" &&
+    memberName(node) === "resolve" &&
+    (isImportMeta(node.object) || isRequire(node.object))
+  );
+}
+
+function isModuleUrl(node) {
+  return (
+    node?.type === "MemberExpression" && isImportMeta(node.object) && memberName(node) === "url"
+  );
+}
+
+/** Visit only syntax, so code examples in fixtures, comments and string literals stay data. */
+function visitRequests(node, check) {
+  if (!node || typeof node !== "object") return;
+  switch (node.type) {
+    case "ImportDeclaration":
+    case "ExportNamedDeclaration":
+    case "ExportAllDeclaration":
+    case "ImportExpression":
+    case "TSImportType":
+      check(literal(node.source));
+      break;
+    case "TSExternalModuleReference":
+      check(literal(node.expression));
+      break;
+    case "CallExpression":
+      if (isRequire(node.callee) || isResolver(node.callee)) {
+        check(literal(node.arguments[0]));
+      }
+      break;
+    case "NewExpression":
+      if (
+        node.callee.type === "Identifier" &&
+        node.callee.name === "URL" &&
+        isModuleUrl(node.arguments[1])
+      ) {
+        check(literal(node.arguments[0]), true);
+      }
+      break;
+  }
+  for (const child of Object.values(node)) visitRequests(child, check);
 }
 
 function checkSource(folder, file, declared, label, ownName) {
   const violations = [];
   const text = readFileSync(file, "utf8");
   const where = `${label}/${relative(folder, file).split(sep).join("/")}`;
-  for (const pattern of importPatterns) {
-    for (const match of text.matchAll(pattern)) {
-      const specifier = match[1];
-      if (specifier.startsWith(".")) {
-        if (!isInside(folder, resolve(dirname(file), specifier))) {
-          violations.push(`${where}: "${specifier}" resolves outside the package folder`);
-        }
-        continue;
+  function check(specifier, pathOnly = false) {
+    if (!specifier || specifier.startsWith("/") || /^[a-z][a-z0-9+.-]*:/i.test(specifier)) return;
+    if (pathOnly || specifier.startsWith(".")) {
+      if (!isInside(folder, resolve(dirname(file), specifier))) {
+        violations.push(`${where}: "${specifier}" resolves outside the package folder`);
       }
-      if (file.endsWith(".css") || specifier.includes(":") || specifier.startsWith("/")) continue;
-      if (pattern === importPatterns[5] || !startsLine(text, match.index)) continue;
-      const name = packageNameOf(specifier);
-      if (nodeBuiltins.has(name) || name === ownName || declared.has(name)) continue;
-      violations.push(`${where}: imports "${specifier}", which package.json does not declare`);
+      return;
     }
+    const name = packageNameOf(specifier);
+    if (nodeBuiltins.has(name) || name === ownName || declared.has(name)) return;
+    violations.push(`${where}: imports "${specifier}", which package.json does not declare`);
   }
-  return violations;
+  if (file.endsWith(".css")) {
+    for (const match of text.matchAll(/@import\s+(?:url\()?["']([^"']+)["']/g)) {
+      check(match[1], true);
+    }
+  } else {
+    const { program, errors } = parseSync(file, text);
+    if (errors.length) return [`${where}: could not parse source (${errors[0].message})`];
+    visitRequests(program, check);
+  }
+  return [...new Set(violations)];
 }
 
 /**

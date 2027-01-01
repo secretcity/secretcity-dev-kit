@@ -73,7 +73,9 @@ test("references, extends, relative imports and URL reads outside the package fa
     "packages/app-worker/src/leak.test.ts":
       'const doc = new URL("../../../docs/kumo.md", import.meta.url);\nexport { doc };\n',
   });
-  expect(findPortabilityViolations(root, ["app-worker"]).sort()).toEqual([
+  expect(
+    findPortabilityViolations(root, ["app-worker"]).sort((a, b) => a.localeCompare(b, "en")),
+  ).toEqual([
     'packages/app-worker/src/leak.test.ts: "../../../docs/kumo.md" resolves outside the package folder',
     'packages/app-worker/src/leak.ts: "../../ui/src/x.ts" resolves outside the package folder',
     'packages/app-worker/tsconfig.json: "../../tsconfig.base.json" points outside the package folder',
@@ -97,5 +99,105 @@ test("undeclared types, undeclared imports and non-catalog dependency specs fail
     'packages/app-worker/package.json: dependencies.jose is "^6.0.0"; use "catalog:" or "workspace:*" for a baseline package',
     'packages/app-worker/tsconfig.json: types entry "@cloudflare/workers-types" is not declared in package.json',
     'packages/app-worker/src/index.ts: imports "zod", which package.json does not declare',
+  ]);
+});
+
+test("checks literal imports in expressions, type queries and the recorder generator", () => {
+  const root = layout({
+    ...appWorkerFiles,
+    "packages/app-worker/src/check.ts": [
+      'const real = await import("@alchemy.run/cloudflare");',
+      'type Service = import("contracts/service").Service;',
+      'export const reader = () => require("driver/io");',
+      'import legacy = require("legacy");',
+      'export { name } from "tools";',
+      'const fixtures = import.meta.resolve("@secretcity/app-worker-fixture/package.json");',
+      'const helper = require.resolve("helper");',
+      "export const lazy = () => import(`parser`);",
+    ].join("\n"),
+    "packages/app-worker/src/generate.mjs": 'export const real = () => import("provider");',
+  });
+  const messages = findPortabilityViolations(root, ["app-worker"]);
+  for (const dependency of [
+    "@alchemy.run/cloudflare",
+    "contracts/service",
+    "driver/io",
+    "legacy",
+    "tools",
+    "parser",
+    "provider",
+    "helper",
+    "@secretcity/app-worker-fixture/package.json",
+  ]) {
+    expect(
+      messages.some((message) => message.includes(`imports "${dependency}"`)),
+      dependency,
+    ).toBe(true);
+  }
+  expect(messages).toHaveLength(9);
+});
+
+test("checks real requests inside template expressions and ignores source examples", () => {
+  const root = layout({
+    ...appWorkerFiles,
+    "packages/app-worker/src/fixture.ts": [
+      "const example = `",
+      'import { example } from "mock";',
+      'const link = new URL("../../outside.txt", import.meta.url);',
+      "`;",
+      "/*",
+      'export * from "mock";',
+      "*/",
+      'const fromCode = `answer ${await import("actual")}`;',
+      'const builtin = require("node:fs");',
+      'const declared = await import("jose/subpath");',
+    ].join("\n"),
+  });
+  expect(findPortabilityViolations(root, ["app-worker"])).toEqual([
+    'packages/app-worker/src/fixture.ts: imports "actual", which package.json does not declare',
+  ]);
+});
+
+test("resolves paths in typed imports, re-exports and module-relative URLs", () => {
+  const root = layout({
+    ...appWorkerFiles,
+    "packages/app-worker/src/page.tsx": [
+      "const el = <span>Example</span>;",
+      'type Model = import("../../types/model").Model;',
+      'export * from "../../other/entry";',
+      "const ref = new URL(`../../data.json`, import.meta.url);",
+    ].join("\n"),
+  });
+  expect(
+    findPortabilityViolations(root, ["app-worker"]).sort((a, b) => a.localeCompare(b, "en")),
+  ).toEqual(
+    ["../../data.json", "../../other/entry", "../../types/model"].map(
+      (path) => `packages/app-worker/src/page.tsx: "${path}" resolves outside the package folder`,
+    ),
+  );
+});
+
+test("does not report an unparseable file as portable", () => {
+  const root = layout({
+    ...appWorkerFiles,
+    "packages/app-worker/src/truncated.ts": "const partial = import(",
+  });
+  expect(findPortabilityViolations(root, ["app-worker"])).toEqual([
+    expect.stringContaining("packages/app-worker/src/truncated.ts: could not parse"),
+  ]);
+});
+
+test("checks module-relative resource paths even without a leading dot", () => {
+  const root = layout({
+    ...appWorkerFiles,
+    "packages/app-worker/src/paths.mjs": [
+      'const asset = new URL("assets/../../../other/file", import.meta.url);',
+      'const local = new URL("../..assets/data.json", import.meta.url);',
+      'const example = new URL("https://example.invalid/a", import.meta.url);',
+      'const ordinary = other.resolve("not-a-dependency");',
+    ].join("\n"),
+  });
+  expect(findPortabilityViolations(root, ["app-worker"])).toEqual([
+    'packages/app-worker/src/paths.mjs: "assets/../../../other/file" resolves outside the package folder',
   ]);
 });
