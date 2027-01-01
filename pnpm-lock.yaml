@@ -167,6 +167,12 @@ catalogs:
     '@alchemy.run/cloudflare':
       specifier: 2.0.0-beta.85
       version: 2.0.0-beta.85
+    '@babel/parser':
+      specifier: 7.29.13
+      version: 7.29.13
+    '@babel/traverse':
+      specifier: 7.29.13
+      version: 7.29.13
     '@cloudflare/kumo':
       specifier: 2.22.0
       version: 2.22.0
@@ -597,6 +603,12 @@ importers:
 
   tooling/kit:
     devDependencies:
+      '@babel/parser':
+        specifier: 'catalog:'
+        version: 7.29.13
+      '@babel/traverse':
+        specifier: 'catalog:'
+        version: 7.29.13(supports-color@10.2.2)
       '@secretcity/baseline-check':
         specifier: workspace:*
         version: link:../../packages/baseline-check

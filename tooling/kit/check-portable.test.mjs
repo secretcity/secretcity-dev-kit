@@ -201,3 +201,75 @@ test("checks module-relative resource paths even without a leading dot", () => {
     'packages/app-worker/src/paths.mjs: "assets/../../../other/file" resolves outside the package folder',
   ]);
 });
+
+test("distinguishes CommonJS loaders from parameters and local functions", () => {
+  const root = layout({
+    ...appWorkerFiles,
+    "packages/app-worker/src/load.cjs": [
+      'module.require("fixture-driver");',
+      'module?.require("optional-driver");',
+      'require?.("optional-loader");',
+      "function validate(require, module) {",
+      '  require("a name is required");',
+      '  module.require("not a module");',
+      "}",
+      "function nested() {",
+      '  require.resolve("key");',
+      "  const require = { resolve: (key) => key };",
+      "}",
+      'require.resolve("outer");',
+    ].join("\n"),
+  });
+  expect(findPortabilityViolations(root, ["app-worker"])).toEqual([
+    'packages/app-worker/src/load.cjs: imports "fixture-driver", which package.json does not declare',
+    'packages/app-worker/src/load.cjs: imports "optional-driver", which package.json does not declare',
+    'packages/app-worker/src/load.cjs: imports "optional-loader", which package.json does not declare',
+    'packages/app-worker/src/load.cjs: imports "outer", which package.json does not declare',
+  ]);
+});
+
+test("follows a Node loader created in an ES module", () => {
+  const root = layout({
+    ...appWorkerFiles,
+    "packages/app-worker/src/load.mts": [
+      'import { createRequire as makeLoader } from "node:module";',
+      "const load = makeLoader(import.meta.url);",
+      'const driver = load("local-driver");',
+      'const path = load.resolve("adapters/foo");',
+      'const internals = makeLoader(import.meta.url)("addons");',
+    ].join("\n"),
+  });
+  expect(findPortabilityViolations(root, ["app-worker"])).toEqual([
+    'packages/app-worker/src/load.mts: imports "local-driver", which package.json does not declare',
+    'packages/app-worker/src/load.mts: imports "adapters/foo", which package.json does not declare',
+    'packages/app-worker/src/load.mts: imports "addons", which package.json does not declare',
+  ]);
+});
+
+test("rejects absolute and file references outside the package without treating web URLs as files", () => {
+  const root = layout({
+    ...appWorkerFiles,
+    "packages/app-worker/src/external.js": [
+      'import "/shared/config.js";',
+      'const url = new URL("file:///tmp/assets.css", import.meta.url);',
+      'const escape = new URL("../%2e%2e/file", import.meta.url);',
+      'const sql = new URL("file:///shared/migrations.sql");',
+      'import("C:/shared/config.js");',
+      'const web = new URL("https://example.invalid/other", import.meta.url);',
+      'function make(URL) { return new URL("../../not-a-url", import.meta.url); }',
+    ].join("\n"),
+    "packages/app-worker/src/style.css": '@import "/shared/base.css";',
+  });
+  expect(findPortabilityViolations(root, ["app-worker"])).toEqual(
+    [
+      "/shared/config.js",
+      "file:///tmp/assets.css",
+      "../%2e%2e/file",
+      "file:///shared/migrations.sql",
+      "C:/shared/config.js",
+    ].map(
+      (path) =>
+        `packages/app-worker/src/external.js: "${path}" resolves outside the package folder`,
+    ),
+  );
+});

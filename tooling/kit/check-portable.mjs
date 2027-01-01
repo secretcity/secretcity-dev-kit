@@ -9,9 +9,13 @@
 // The parser reads code without executing it. Computed module names still need runtime tests.
 import { builtinModules } from "node:module";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
-import { parseSync } from "vite-plus";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { parse } from "@babel/parser";
+import babelTraverse from "@babel/traverse";
+
+// Node loads Babel 7's CommonJS wrapper. Vitest unwraps it.
+const traverse = babelTraverse.default ?? babelTraverse;
 
 /** Folders under `packages/` that the baseline vendors. */
 export const vendoredPackageFolders = [
@@ -113,70 +117,84 @@ function checkManifest(manifest, label, baselineNames) {
 }
 
 function literal(node) {
-  if (node?.type === "Literal" && typeof node.value === "string") return node.value;
+  if (node?.type === "StringLiteral") return node.value;
   if (node?.type === "TemplateLiteral" && node.expressions.length === 0) {
     return node.quasis[0].value.cooked;
   }
 }
 
-function isImportMeta(node) {
+function isNodeLoader(path) {
+  if (!path.isCallExpression()) return false;
+  const factory = path.get("callee");
   return (
-    node.type === "MetaProperty" && node.meta.name === "import" && node.property.name === "meta"
+    factory.referencesImport("node:module", "createRequire") ||
+    factory.referencesImport("module", "createRequire")
   );
 }
 
-function memberName(node) {
-  return node.computed ? literal(node.property) : node.property.name;
-}
-
-function isRequire(node) {
-  return node.type === "Identifier" && node.name === "require";
-}
-
-function isResolver(node) {
+function isRequire(path) {
+  if (!path.isIdentifier()) return isNodeLoader(path);
+  const binding = path.scope.getBinding(path.node.name);
+  if (!binding) return path.node.name === "require";
   return (
-    node.type === "MemberExpression" &&
-    memberName(node) === "resolve" &&
-    (isImportMeta(node.object) || isRequire(node.object))
+    binding.constant &&
+    binding.path.isVariableDeclarator() &&
+    isNodeLoader(binding.path.get("init"))
   );
 }
 
-function isModuleUrl(node) {
+function loadsModule(callee) {
+  if (isRequire(callee)) return true;
+  if (!callee.isMemberExpression() && !callee.isOptionalMemberExpression()) return false;
+  const { computed, property } = callee.node;
+  const name = computed ? literal(property) : property.name;
+  const owner = callee.get("object");
+  if (name === "require")
+    return owner.isIdentifier({ name: "module" }) && !owner.scope.getBinding("module");
   return (
-    node?.type === "MemberExpression" && isImportMeta(node.object) && memberName(node) === "url"
+    name === "resolve" &&
+    (isRequire(owner) || (owner.isMetaProperty() && owner.node.meta.name === "import"))
   );
 }
 
-/** Visit only syntax, so code examples in fixtures, comments and string literals stay data. */
-function visitRequests(node, check) {
-  if (!node || typeof node !== "object") return;
-  switch (node.type) {
-    case "ImportDeclaration":
-    case "ExportNamedDeclaration":
-    case "ExportAllDeclaration":
-    case "ImportExpression":
-    case "TSImportType":
+function isUrlConstructor(path) {
+  return (
+    (path.isIdentifier({ name: "URL" }) && !path.scope.getBinding("URL")) ||
+    path.referencesImport("node:url", "URL") ||
+    path.referencesImport("url", "URL")
+  );
+}
+
+/** Check syntax and lexical bindings without running the source or loading project config. */
+function visitRequests(file, text, check) {
+  const plugins = [];
+  if (/\.[cm]?tsx?$/.test(file)) plugins.push(["typescript", { dts: /\.d\.[cm]?ts$/.test(file) }]);
+  if (/\.[tj]sx$/.test(file)) plugins.push("jsx");
+  const ast = parse(text, { sourceType: "unambiguous", createImportExpressions: true, plugins });
+  traverse(ast, {
+    "ImportDeclaration|ExportNamedDeclaration|ExportAllDeclaration|ImportExpression"({ node }) {
       check(literal(node.source));
-      break;
-    case "TSExternalModuleReference":
+    },
+    TSImportType({ node }) {
+      check(literal(node.argument));
+    },
+    TSExternalModuleReference({ node }) {
       check(literal(node.expression));
-      break;
-    case "CallExpression":
-      if (isRequire(node.callee) || isResolver(node.callee)) {
-        check(literal(node.arguments[0]));
-      }
-      break;
-    case "NewExpression":
+    },
+    "CallExpression|OptionalCallExpression"(path) {
+      if (loadsModule(path.get("callee"))) check(literal(path.node.arguments[0]));
+    },
+    NewExpression(path) {
+      if (!isUrlConstructor(path.get("callee"))) return;
+      const specifier = literal(path.node.arguments[0]);
       if (
-        node.callee.type === "Identifier" &&
-        node.callee.name === "URL" &&
-        isModuleUrl(node.arguments[1])
+        specifier &&
+        (/^file:/i.test(specifier) || path.get("arguments.1")?.matchesPattern("import.meta.url"))
       ) {
-        check(literal(node.arguments[0]), true);
+        check(specifier, true);
       }
-      break;
-  }
-  for (const child of Object.values(node)) visitRequests(child, check);
+    },
+  });
 }
 
 function checkSource(folder, file, declared, label, ownName) {
@@ -184,11 +202,19 @@ function checkSource(folder, file, declared, label, ownName) {
   const text = readFileSync(file, "utf8");
   const where = `${label}/${relative(folder, file).split(sep).join("/")}`;
   function check(specifier, pathOnly = false) {
-    if (!specifier || specifier.startsWith("/") || /^[a-z][a-z0-9+.-]*:/i.test(specifier)) return;
-    if (pathOnly || specifier.startsWith(".")) {
-      if (!isInside(folder, resolve(dirname(file), specifier))) {
-        violations.push(`${where}: "${specifier}" resolves outside the package folder`);
+    if (!specifier) return;
+    if (specifier.startsWith("/") && file.endsWith(".css")) return;
+    const drive = /^[a-z]:[\\/]/i.test(specifier);
+    const fileUrl = /^file:/i.test(specifier);
+    if (!drive && !fileUrl && /^[a-z][a-z0-9+.-]*:/i.test(specifier)) return;
+    if (pathOnly || specifier.startsWith(".") || isAbsolute(specifier) || drive || fileUrl) {
+      try {
+        const target = fileURLToPath(new URL(specifier, pathToFileURL(file)));
+        if (isInside(folder, target)) return;
+      } catch {
+        // A malformed local URL cannot establish that it stays in this package.
       }
+      violations.push(`${where}: "${specifier}" resolves outside the package folder`);
       return;
     }
     const name = packageNameOf(specifier);
@@ -200,9 +226,12 @@ function checkSource(folder, file, declared, label, ownName) {
       check(match[1], true);
     }
   } else {
-    const { program, errors } = parseSync(file, text);
-    if (errors.length) return [`${where}: could not parse source (${errors[0].message})`];
-    visitRequests(program, check);
+    try {
+      visitRequests(file, text, check);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      return [`${where}: could not parse source (${error.message})`];
+    }
   }
   return [...new Set(violations)];
 }
