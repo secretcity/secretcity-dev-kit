@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -272,4 +273,61 @@ test("rejects absolute and file references outside the package without treating 
         `packages/app-worker/src/external.js: "${path}" resolves outside the package folder`,
     ),
   );
+});
+
+test.each([
+  ["index.cjs", "if (module.parent) return;"],
+  ["controller.ts", "@sealed export class Controller {}"],
+  ["injected.ts", "class Service { constructor(@inject input: string) {} }"],
+])("checks requests in %s without rejecting valid syntax", (name, source) => {
+  const file = `packages/app-worker/src/${name}`;
+  const root = layout({
+    ...appWorkerFiles,
+    [file]: `${source}\nrequire("jose");`,
+  });
+  expect(findPortabilityViolations(root, ["app-worker"])).toEqual([]);
+
+  writeFileSync(join(root, file), `${source}\nrequire("missing");`);
+  expect(findPortabilityViolations(root, ["app-worker"])).toEqual([
+    `${file}: imports "missing", which package.json does not declare`,
+  ]);
+});
+
+test("a vendored checker finds fixture migrations through its installed Worker", () => {
+  const packages = fileURLToPath(new URL("../../packages/", import.meta.url));
+  const checker = join(packages, "baseline-check");
+  const manifest = readFileSync(join(checker, "package.json"), "utf8");
+  const root = layout({
+    "package.json": manifest,
+    "src/fixture-project.ts": readFileSync(join(checker, "src/fixture-project.ts")),
+    "fixtures/passing-web/apps/web/index.txt": "web",
+    "fixtures/passing-service/apps/ingest/index.txt": "service",
+    "node_modules/@secretcity/app-worker/package.json": readFileSync(
+      join(packages, "app-worker/package.json"),
+    ),
+    "node_modules/@secretcity/app-worker/migrations/sample.sql": "SELECT 1;",
+  });
+
+  // A fresh Node process must resolve against this copy, with no sibling checkout.
+  const probe = `
+    import { createFixtureProject } from "./src/fixture-project.ts";
+    import { readFileSync } from "node:fs";
+    import { join } from "node:path";
+    for (const kind of ["passing-web", "passing-service"]) {
+      const project = createFixtureProject(kind);
+      try {
+        const source = join(project.root, "packages/app-worker/migrations/sample.sql");
+        console.log(readFileSync(source, "utf8"));
+      } finally {
+        project.dispose();
+      }
+    }
+  `;
+  const result = execFileSync(process.execPath, ["--input-type=module", "-e", probe], {
+    cwd: root,
+    env: { TMPDIR: root, TEMP: root, TMP: root },
+    encoding: "utf8",
+  });
+  expect(result.trim().split(/\r?\n/)).toEqual(["SELECT 1;", "SELECT 1;"]);
+  expect(JSON.parse(manifest).devDependencies["@secretcity/app-worker"]).toBe("workspace:*");
 });

@@ -165,13 +165,27 @@ function isUrlConstructor(path) {
   );
 }
 
+function parseSource(file, text) {
+  const plugins = ["decoratorAutoAccessors", "deprecatedImportAssert"];
+  const typed = /\.[cm]?tsx?$/.test(file);
+  if (typed) plugins.push(["typescript", { dts: /\.d\.[cm]?ts$/.test(file) }]);
+  if (/\.[tj]sx$/.test(file)) plugins.push("jsx");
+  const options = {
+    sourceType: file.endsWith(".cjs") ? "commonjs" : "unambiguous",
+    createImportExpressions: true,
+  };
+  try {
+    return parse(text, { ...options, plugins: [...plugins, "decorators"] });
+  } catch (error) {
+    // Parameter decorators use TypeScript's older decorator syntax.
+    if (!typed || error.reasonCode !== "UnsupportedParameterDecorator") throw error;
+    return parse(text, { ...options, plugins: [...plugins, "decorators-legacy"] });
+  }
+}
+
 /** Check syntax and lexical bindings without running the source or loading project config. */
 function visitRequests(file, text, check) {
-  const plugins = [];
-  if (/\.[cm]?tsx?$/.test(file)) plugins.push(["typescript", { dts: /\.d\.[cm]?ts$/.test(file) }]);
-  if (/\.[tj]sx$/.test(file)) plugins.push("jsx");
-  const ast = parse(text, { sourceType: "unambiguous", createImportExpressions: true, plugins });
-  traverse(ast, {
+  traverse(parseSource(file, text), {
     "ImportDeclaration|ExportNamedDeclaration|ExportAllDeclaration|ImportExpression"({ node }) {
       check(literal(node.source));
     },
