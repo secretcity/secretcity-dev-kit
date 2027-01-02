@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -77,6 +78,37 @@ describe.skipIf(!existsSync(kitApp))(
     afterAll(() => {
       if (monorepo) rmSync(monorepo, { recursive: true, force: true });
     });
+
+    test.each([undefined, "1"])(
+      "complete options write a local app even with VP_CREATE_INTERACTIVE=%s",
+      (interactive) => {
+        const name = interactive === undefined ? "direct" : "with-flags";
+        const args = [
+          CREATE_APP_BIN,
+          "--name",
+          name,
+          "--tile",
+          "d",
+          "--description",
+          "A desk.",
+          "--offline",
+          "--skip-requests",
+          "--skip-scripts",
+        ];
+        const env = { VP_CREATE_INTERACTIVE: interactive };
+        const folder = join(monorepo, "apps", name);
+        run(process.execPath, [...args, "--skip-files"], monorepo, env);
+        expect(existsSync(folder)).toBe(false);
+        expect(run(process.execPath, args, monorepo, env)).toContain(folder);
+        const font = "public/fonts/Inter-Variable.woff2";
+        expect(readFileSync(join(folder, font)).equals(readFileSync(join(kitApp, font)))).toBe(
+          true,
+        );
+        expect(() => run(process.execPath, args, monorepo, env)).toThrow(
+          /Directory already exists/,
+        );
+      },
+    );
 
     test("refuses to overwrite an existing folder", () => {
       mkdirSync(join(monorepo, "apps/taken"), { recursive: true });

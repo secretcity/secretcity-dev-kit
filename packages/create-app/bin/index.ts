@@ -23,8 +23,14 @@ async function loadGenerator() {
 }
 
 async function main(): Promise<number> {
+  // A fully specified local app needs neither a repository prompt nor a separate Git setup.
+  // Vite+ may set its interactive flag even when all three required options were supplied.
+  const args = process.argv.slice(2);
+  const complete = ["--name", "--tile", "--description"].every((flag) =>
+    args.some((arg) => arg === flag || arg.startsWith(`${flag}=`)),
+  );
   if (
-    process.env.VP_CREATE_INTERACTIVE !== "0" ||
+    (!complete && process.env.VP_CREATE_INTERACTIVE !== "0") ||
     process.argv.includes("--help") ||
     process.argv.includes("--version")
   ) {
