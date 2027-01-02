@@ -8,6 +8,8 @@ catalogMode: prefer
 
 catalog:
   "@ai-sdk/react": ^4.0.169
+  "@babel/parser": 7.29.13
+  "@babel/traverse": 7.29.13
   "@cloudflare/kumo": 2.22.0
   "@cloudflare/think": ^0.23.0
   "@cloudflare/vite-plugin": 2.0.0-beta.v.12

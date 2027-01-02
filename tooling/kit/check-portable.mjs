@@ -1,16 +1,21 @@
 // Fails when a vendored baseline package depends on anything outside its own folder.
 //   vp run baseline:portable
 //
-// Another monorepo vendors packages/{ui,app-worker,baseline-check} verbatim by tag, so each
+// Another monorepo vendors the five baseline packages verbatim by tag, so each
 // package must type-check and test with only its own folder and its declared dependencies. The check
 // is static: tsconfig paths and relative imports must resolve inside the package, dependency specs
 // must be `workspace:*` (another baseline package) or `catalog:`, and every `types` entry and bare
-// import at the start of a line must be declared in the package's package.json (imports inside
-// string literals, such as the fixtures baseline-check writes, are not code).
+// literal module request in JavaScript or TypeScript must be declared in the package's manifest.
+// The parser reads code without executing it. Computed module names still need runtime tests.
 import { builtinModules } from "node:module";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { parse } from "@babel/parser";
+import babelTraverse from "@babel/traverse";
+
+// Node loads Babel 7's CommonJS wrapper. Vitest unwraps it.
+const traverse = babelTraverse.default ?? babelTraverse;
 
 /** Folders under `packages/` that the baseline vendors. */
 export const vendoredPackageFolders = [
@@ -21,20 +26,11 @@ export const vendoredPackageFolders = [
   "create-app",
 ];
 
-const sourceExtensions = [".ts", ".tsx", ".mts", ".mjs", ".css"];
+const sourceExtensions = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".css"];
 // `template` holds a byte copy of the template app (packages/create-app); it is data the generator
 // writes into other repositories, not code that runs in this package.
 const skippedFolders = new Set(["node_modules", "fixtures", "template", "dist", ".cloudflare"]);
 const nodeBuiltins = new Set(builtinModules);
-
-const importPatterns = [
-  /\b(?:import|export)\b[^"'`;]*?\bfrom\s*["']([^"']+)["']/g,
-  /\bimport\s*["']([^"']+)["']/g,
-  /\bimport\s*\(\s*["']([^"']+)["']/g,
-  /\brequire\s*\(\s*["']([^"']+)["']/g,
-  /@import\s+(?:url\()?["']([^"']+)["']/g,
-  /new\s+URL\(\s*["']([^"']+)["']\s*,\s*import\.meta\.url/g,
-];
 
 /** Removes comments and trailing commas from JSONC text, leaving string contents untouched. */
 function stripJsonc(text) {
@@ -53,7 +49,7 @@ function readJson(path) {
 
 function isInside(folder, path) {
   const from = relative(folder, path);
-  return from === "" || (!from.startsWith("..") && !from.startsWith(sep));
+  return from !== ".." && !from.startsWith(`..${sep}`) && !isAbsolute(from);
 }
 
 function* walk(folder) {
@@ -120,32 +116,138 @@ function checkManifest(manifest, label, baselineNames) {
   return violations;
 }
 
-/** True when only whitespace precedes `index` on its line, so the match is code and not a string. */
-function startsLine(text, index) {
-  return text.slice(text.lastIndexOf("\n", index - 1) + 1, index).trim() === "";
+function literal(node) {
+  if (node?.type === "StringLiteral") return node.value;
+  if (node?.type === "TemplateLiteral" && node.expressions.length === 0) {
+    return node.quasis[0].value.cooked;
+  }
+}
+
+function isNodeLoader(path) {
+  if (!path.isCallExpression()) return false;
+  const factory = path.get("callee");
+  return (
+    factory.referencesImport("node:module", "createRequire") ||
+    factory.referencesImport("module", "createRequire")
+  );
+}
+
+function isRequire(path) {
+  if (!path.isIdentifier()) return isNodeLoader(path);
+  const binding = path.scope.getBinding(path.node.name);
+  if (!binding) return path.node.name === "require";
+  return (
+    binding.constant &&
+    binding.path.isVariableDeclarator() &&
+    isNodeLoader(binding.path.get("init"))
+  );
+}
+
+function loadsModule(callee) {
+  if (isRequire(callee)) return true;
+  if (!callee.isMemberExpression() && !callee.isOptionalMemberExpression()) return false;
+  const { computed, property } = callee.node;
+  const name = computed ? literal(property) : property.name;
+  const owner = callee.get("object");
+  if (name === "require")
+    return owner.isIdentifier({ name: "module" }) && !owner.scope.getBinding("module");
+  return (
+    name === "resolve" &&
+    (isRequire(owner) || (owner.isMetaProperty() && owner.node.meta.name === "import"))
+  );
+}
+
+function isUrlConstructor(path) {
+  return (
+    (path.isIdentifier({ name: "URL" }) && !path.scope.getBinding("URL")) ||
+    path.referencesImport("node:url", "URL") ||
+    path.referencesImport("url", "URL")
+  );
+}
+
+function parseSource(file, text) {
+  const plugins = ["decoratorAutoAccessors", "deprecatedImportAssert"];
+  const typed = /\.[cm]?tsx?$/.test(file);
+  if (typed) plugins.push(["typescript", { dts: /\.d\.[cm]?ts$/.test(file) }]);
+  if (/\.[tj]sx$/.test(file)) plugins.push("jsx");
+  const options = {
+    sourceType: file.endsWith(".cjs") ? "commonjs" : "unambiguous",
+    createImportExpressions: true,
+  };
+  try {
+    return parse(text, { ...options, plugins: [...plugins, "decorators"] });
+  } catch (error) {
+    // Parameter decorators use TypeScript's older decorator syntax.
+    if (!typed || error.reasonCode !== "UnsupportedParameterDecorator") throw error;
+    return parse(text, { ...options, plugins: [...plugins, "decorators-legacy"] });
+  }
+}
+
+/** Check syntax and lexical bindings without running the source or loading project config. */
+function visitRequests(file, text, check) {
+  traverse(parseSource(file, text), {
+    "ImportDeclaration|ExportNamedDeclaration|ExportAllDeclaration|ImportExpression"({ node }) {
+      check(literal(node.source));
+    },
+    TSImportType({ node }) {
+      check(literal(node.argument));
+    },
+    TSExternalModuleReference({ node }) {
+      check(literal(node.expression));
+    },
+    "CallExpression|OptionalCallExpression"(path) {
+      if (loadsModule(path.get("callee"))) check(literal(path.node.arguments[0]));
+    },
+    NewExpression(path) {
+      if (!isUrlConstructor(path.get("callee"))) return;
+      const specifier = literal(path.node.arguments[0]);
+      if (
+        specifier &&
+        (/^file:/i.test(specifier) || path.get("arguments.1")?.matchesPattern("import.meta.url"))
+      ) {
+        check(specifier, true);
+      }
+    },
+  });
 }
 
 function checkSource(folder, file, declared, label, ownName) {
   const violations = [];
   const text = readFileSync(file, "utf8");
   const where = `${label}/${relative(folder, file).split(sep).join("/")}`;
-  for (const pattern of importPatterns) {
-    for (const match of text.matchAll(pattern)) {
-      const specifier = match[1];
-      if (specifier.startsWith(".")) {
-        if (!isInside(folder, resolve(dirname(file), specifier))) {
-          violations.push(`${where}: "${specifier}" resolves outside the package folder`);
-        }
-        continue;
+  function check(specifier, pathOnly = false) {
+    if (!specifier) return;
+    if (specifier.startsWith("/") && file.endsWith(".css")) return;
+    const drive = /^[a-z]:[\\/]/i.test(specifier);
+    const fileUrl = /^file:/i.test(specifier);
+    if (!drive && !fileUrl && /^[a-z][a-z0-9+.-]*:/i.test(specifier)) return;
+    if (pathOnly || specifier.startsWith(".") || isAbsolute(specifier) || drive || fileUrl) {
+      try {
+        const target = fileURLToPath(new URL(specifier, pathToFileURL(file)));
+        if (isInside(folder, target)) return;
+      } catch {
+        // A malformed local URL cannot establish that it stays in this package.
       }
-      if (file.endsWith(".css") || specifier.includes(":") || specifier.startsWith("/")) continue;
-      if (pattern === importPatterns[5] || !startsLine(text, match.index)) continue;
-      const name = packageNameOf(specifier);
-      if (nodeBuiltins.has(name) || name === ownName || declared.has(name)) continue;
-      violations.push(`${where}: imports "${specifier}", which package.json does not declare`);
+      violations.push(`${where}: "${specifier}" resolves outside the package folder`);
+      return;
+    }
+    const name = packageNameOf(specifier);
+    if (nodeBuiltins.has(name) || name === ownName || declared.has(name)) return;
+    violations.push(`${where}: imports "${specifier}", which package.json does not declare`);
+  }
+  if (file.endsWith(".css")) {
+    for (const match of text.matchAll(/@import\s+(?:url\()?["']([^"']+)["']/g)) {
+      check(match[1], true);
+    }
+  } else {
+    try {
+      visitRequests(file, text, check);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      return [`${where}: could not parse source (${error.message})`];
     }
   }
-  return violations;
+  return [...new Set(violations)];
 }
 
 /**

@@ -11,9 +11,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const FIXTURES = join(import.meta.dirname, "..", "fixtures");
-const APP_WORKER_MIGRATIONS = join(import.meta.dirname, "..", "..", "app-worker", "migrations");
+// A consumer may install the Worker anywhere in its workspace.
+const APP_WORKER_MIGRATIONS = fileURLToPath(
+  new URL("./migrations/", import.meta.resolve("@secretcity/app-worker/package.json")),
+);
 
 /** A throwaway copy of the passing fixture that tests edit to break one rule at a time. */
 export interface FixtureProject {
