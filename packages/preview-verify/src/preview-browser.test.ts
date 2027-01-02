@@ -202,3 +202,19 @@ test.skipIf(chrome === undefined)(
   },
   120_000,
 );
+
+test.skipIf(chrome === undefined)(
+  "each mode and fragment visit gets a document response",
+  async () => {
+    const statuses = [];
+    for (const path of ["/article#start", "/article#end"]) {
+      for (const mode of ["light", "dark"] as const) {
+        const visit = await browser?.visit(path, mode);
+        statuses.push(visit?.status);
+        expect(visit?.finalUrl).toBe(previewUrl + path);
+      }
+    }
+    expect(statuses).toEqual([200, 200, 200, 200]);
+  },
+  120_000,
+);
