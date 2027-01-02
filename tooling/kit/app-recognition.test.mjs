@@ -3,7 +3,6 @@
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -14,8 +13,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { isLocalTemplateEntry } from "../../packages/create-app/src/template-files.ts";
+import { dirname, join } from "node:path";
+import { listTemplateFiles } from "../../packages/create-app/src/template-files.ts";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
 import { resolveAppSecret } from "../../packages/app-worker/src/app-secret.mjs";
@@ -109,15 +108,24 @@ describe("probe 2: fixtureDrift", () => {
   );
 });
 
+function copyTemplateInputs(from, to) {
+  mkdirSync(to, { recursive: true });
+  for (const file of listTemplateFiles(from)) {
+    const target = join(to, file);
+    mkdirSync(dirname(target), { recursive: true });
+    copyFileSync(join(from, file), target);
+  }
+}
+
 /** A copy of what sync-create-app-template.mjs reads, in the system temporary folder: a folder in the kit root raced the snapshot test. */
 function syncCopy({ kitApp, copierAnswers }) {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), "probe-sync-")));
   // (realpath: on macOS the temporary folder is a link, and the script compares its own path with argv)
   // The script imports `yaml`; Node finds it through this link to the kit's packages.
   symlinkSync(join(root, "node_modules"), join(folder, "node_modules"));
-  const skip = (path) => !isLocalTemplateEntry(basename(path));
-  cpSync(join(root, "apps/web"), join(folder, "apps/web"), { recursive: true, filter: skip });
-  cpSync(join(root, "migrations"), join(folder, "migrations"), { recursive: true, filter: skip });
+  for (const input of ["apps/web", "migrations"]) {
+    copyTemplateInputs(join(root, input), join(folder, input));
+  }
   mkdirSync(join(folder, "infra"));
   mkdirSync(join(folder, "tooling/kit/fixtures"), { recursive: true });
   mkdirSync(join(folder, "packages/create-app/src"), { recursive: true });
@@ -158,10 +166,23 @@ describe("probe 3: create-app:sync-template never copies an app's infra/app.ts i
     const { folder, run } = syncCopy({ kitApp: true });
     try {
       const template = join(folder, "packages/create-app/template/app");
-      writeFileSync(join(folder, "apps/web/.dev.vars.preview"), "local fixture");
+      const web = join(folder, "apps/web");
+      mkdirSync(join(web, ".vscode"), { recursive: true });
+      mkdirSync(join(web, ".claude/worktrees/local"), { recursive: true });
+      writeFileSync(join(web, ".vscode/launch.json"), "local fixture");
+      writeFileSync(join(web, ".vscode/extensions.json"), "shared fixture");
+      writeFileSync(join(web, ".claude/worktrees/local/note"), "local fixture");
+      const probe = join(folder, "copied inputs");
+      copyTemplateInputs(web, probe);
+      writeFileSync(join(web, ".dev.vars.preview"), "local fixture");
       writeFileSync(join(folder, "migrations/.env.test"), "local fixture");
       const sync = run();
       expect(sync.status, sync.stderr).toBe(0);
+      for (const dir of [probe, template]) {
+        expect(existsSync(join(dir, ".vscode/launch.json"))).toBe(false);
+        expect(existsSync(join(dir, ".claude/worktrees"))).toBe(false);
+        expect(readFileSync(join(dir, ".vscode/extensions.json"), "utf8")).toBe("shared fixture");
+      }
       expect(existsSync(join(template, ".dev.vars.preview"))).toBe(false);
       expect(existsSync(join(template, "migrations/.env.test"))).toBe(false);
       expect(run("--check").status).toBe(0);
