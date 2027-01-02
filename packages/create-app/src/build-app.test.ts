@@ -43,8 +43,70 @@ describe("options", () => {
   });
 });
 
+describe("copying template files", () => {
+  test.each(["web", "service"] as const)(
+    "preserves %s assets independent of their extension",
+    (kind) => {
+      const binaries = new Map([
+        ["data/badge.PNG", Uint8Array.of(1, 2)],
+        ["data/worker.wasm", Uint8Array.of(0, 97, 115, 109)],
+        ["data/cover.jpg", Uint8Array.of(255, 216, 255)],
+        ["data/opaque", Uint8Array.of(65, 0, 66)],
+        ["data/unknown", Uint8Array.of(195, 40)],
+      ]);
+      const files = new Map(binaries);
+      const note = "\uFEFFcafé\r\n";
+      files.set("data/note.txt", new TextEncoder().encode(note));
+      const web = new Map(readTemplateFiles());
+      const generated =
+        kind === "web"
+          ? buildApp(choresWeb, new Map([...web, ...files]))
+          : buildApp({ ...choresWeb, kind }, web, files);
+      for (const [path, bytes] of binaries) {
+        expect(generated.binary.get(path), path).toEqual(bytes);
+        expect(generated.text.has(path), path).toBe(false);
+      }
+      expect(generated.text.get("data/note.txt")).toBe(note);
+      expect(generated.binary.has("data/note.txt")).toBe(false);
+    },
+  );
+
+  test("refuses damaged text that the generator must rewrite", () => {
+    const files = new Map(readTemplateFiles());
+    files.set("index.html", Uint8Array.of(255));
+    expect(() => buildApp(choresWeb, files)).toThrow(/index\.html.*UTF-8/);
+  });
+});
+
 describe("a generated web app", () => {
   const built = buildApp(choresWeb, readTemplateFiles());
+
+  test("keeps literal titles and descriptions in HTML and JSON without changing other fields", () => {
+    const files = new Map(readTemplateFiles());
+    const template = JSON.parse(new TextDecoder().decode(files.get("public/site.webmanifest")));
+    // The copied app's old name may also appear outside the two display fields.
+    template.description = template.name;
+    files.set("public/site.webmanifest", new TextEncoder().encode(JSON.stringify(template)));
+    const title = 'Desk "North" \\ $1 $$';
+    const description = "A $1 ($2) $$ $& <desk>";
+    const generated = buildApp({ ...choresWeb, title, description }, files);
+    expect(JSON.parse(generated.text.get("public/site.webmanifest") ?? "{}")).toEqual({
+      ...template,
+      name: title,
+      short_name: title,
+    });
+    const page = generated.text.get("index.html");
+    expect(page).toContain("<title>Desk &#34;North&#34; \\ $1 $$</title>");
+    expect(page).toContain('content="A $1 ($2) $$ $&#38; &#60;desk&#62;"');
+  });
+
+  test("refuses to silently rename a mismatched manifest", () => {
+    const files = new Map(readTemplateFiles());
+    const template = JSON.parse(new TextDecoder().decode(files.get("public/site.webmanifest")));
+    template.short_name = "Another project";
+    files.set("public/site.webmanifest", new TextEncoder().encode(JSON.stringify(template)));
+    expect(() => buildApp(choresWeb, files)).toThrow(/public\/site\.webmanifest/);
+  });
 
   test("carries the new identity and no trace of the kit's", () => {
     const service = built.text.get("service.yaml") ?? "";

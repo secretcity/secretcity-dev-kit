@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { isMap, isScalar, parseDocument } from "yaml";
 import type { AppIdentity } from "./options.ts";
 
@@ -9,9 +10,6 @@ export interface BuiltApp {
   readonly text: ReadonlyMap<string, string>;
   readonly binary: ReadonlyMap<string, Uint8Array>;
 }
-
-const BINARY_FILE = /\.(?:png|ico|woff2|wasm)$/;
-const decoder = new TextDecoder();
 
 /** Local state and secret files every baseline app keeps out of Git (BL-705), whatever the root ignores. */
 const GITIGNORE_BASELINE_STATE = `
@@ -28,6 +26,24 @@ const GITIGNORE_BASELINE_STATE = `
 
 /** The kit's identity record, stored under a name that is not `service.yaml` (see the sync script). */
 const SERVICE_YAML_TEMPLATE = "service.yaml.tmpl";
+
+// Bingo writes strings. Keep opaque files out of its text tree, including assets with no suffix.
+const BINARY_FILE = /\.(?:png|ico|woff2|wasm)$/i;
+const decoder = new TextDecoder("utf-8", { fatal: true });
+const verbatim = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+function copyFiles(files: TemplateFiles, text: Map<string, string>): BuiltApp {
+  const binary = new Map<string, Uint8Array>();
+  for (const [path, bytes] of files) {
+    if (path === SERVICE_YAML_TEMPLATE || text.has(path)) continue;
+    if (BINARY_FILE.test(path) || bytes.includes(0) || !isUtf8(bytes)) {
+      binary.set(path, bytes);
+    } else {
+      text.set(path, verbatim.decode(bytes));
+    }
+  }
+  return { text, binary };
+}
 
 /**
  * The template's own `brand` block (the kit's, or a copy's with its own theme, family and credit).
@@ -59,6 +75,9 @@ function textOf(template: TemplateFiles, path: string): string {
     throw new Error(
       `create-app: the template has no ${path}; run vp run create-app:sync-template.`,
     );
+  if (bytes.includes(0) || !isUtf8(bytes)) {
+    throw new Error(`create-app: ${path} must be UTF-8 text.`);
+  }
   return decoder.decode(bytes);
 }
 
@@ -69,8 +88,11 @@ function replaceExpected(source: string, from: string | RegExp, to: string, wher
   return typeof from === "string" ? source.replaceAll(from, to) : source.replace(from, to);
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
+// The description shares a replacement string with HTML capture groups.
+function htmlReplacement(value: string): string {
+  return value
+    .replaceAll("$", () => "$$")
+    .replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
 }
 
 /**
@@ -324,7 +346,6 @@ export function buildApp(
   service: TemplateFiles = new Map(),
 ): BuiltApp {
   const text = new Map<string, string>();
-  const binary = new Map<string, Uint8Array>();
   const kitServiceYaml = textOf(template, SERVICE_YAML_TEMPLATE);
 
   text.set("service.yaml", serviceYaml(identity, kitServiceYaml));
@@ -335,17 +356,7 @@ export function buildApp(
     text.set(".gitignore", `node_modules\ndist\n${GITIGNORE_BASELINE_STATE}`);
     text.set("dev.mjs", textOf(template, "dev.mjs"));
     text.set("local-dev.mjs", textOf(template, "local-dev.mjs"));
-    for (const [path, bytes] of service) text.set(path, decoder.decode(bytes));
-    return { text, binary };
-  }
-
-  for (const [path, bytes] of template) {
-    if (path === SERVICE_YAML_TEMPLATE) continue;
-    if (BINARY_FILE.test(path)) {
-      binary.set(path, bytes);
-      continue;
-    }
-    text.set(path, decoder.decode(bytes));
+    return copyFiles(service, text);
   }
 
   text.set("package.json", packageJson(identity, textOf(template, "package.json")));
@@ -377,22 +388,19 @@ export function buildApp(
       replaceExpected(
         textOf(template, "index.html"),
         /<title>.*<\/title>/,
-        `<title>${escapeHtml(identity.title)}</title>`,
+        `<title>${htmlReplacement(identity.title)}</title>`,
         "index.html",
       ),
       /(<meta\s+name="description"\s+content=")[^"]*(")/,
-      `$1${escapeHtml(identity.description)}$2`,
+      `$1${htmlReplacement(identity.description)}$2`,
       "index.html",
     ),
   );
-  text.set(
-    "public/site.webmanifest",
-    replaceExpected(
-      textOf(template, "public/site.webmanifest"),
-      kitBrand.name,
-      identity.title,
-      "public/site.webmanifest",
-    ),
-  );
-  return { text, binary };
+  const manifest = JSON.parse(textOf(template, "public/site.webmanifest"));
+  if (manifest?.name !== kitBrand.name || manifest.short_name !== kitBrand.name) {
+    throw new Error("create-app: public/site.webmanifest no longer matches the brand name.");
+  }
+  manifest.name = manifest.short_name = identity.title;
+  text.set("public/site.webmanifest", JSON.stringify(manifest, null, 2) + "\n");
+  return copyFiles(template, text);
 }
