@@ -236,7 +236,7 @@ describe.skipIf(!existsSync(templateApp))("the generator and the template app ca
   function appFiles(folder: string, prefix = ""): string[] {
     const found: string[] = [];
     for (const entry of readdirSync(join(folder, prefix), { withFileTypes: true })) {
-      if (isLocalTemplateEntry(entry.name)) continue;
+      if (isLocalTemplateEntry(entry.name, prefix)) continue;
       const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) found.push(...appFiles(folder, relative));
       else found.push(relative);

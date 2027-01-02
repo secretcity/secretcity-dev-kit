@@ -19,6 +19,16 @@ const localEntries = new Set([
   ".vite",
   ".vite-hooks",
   ".ds_store",
+  ".envrc",
+  ".npmrc",
+  ".netrc",
+  ".idea",
+  ".ok",
+  ".pi",
+  ".opencode",
+  ".mcp.json",
+  "opencode.json",
+  "claude.local.md",
   "node_modules",
   "dist",
   "dist-ssr",
@@ -26,12 +36,17 @@ const localEntries = new Set([
 ]);
 
 /** Use the same exclusions during sync and when consuming an older template. */
-export function isLocalTemplateEntry(name: string): boolean {
+export function isLocalTemplateEntry(name: string, prefix = ""): boolean {
+  const parent = prefix.slice(prefix.lastIndexOf("/") + 1).toLowerCase();
+  if (parent === ".vscode") return name !== "extensions.json";
+  if (parent === ".claude" && /^(?:worktrees|settings\.local\.json)$/i.test(name)) return true;
   if (name === ".env.example" || name === ".dev.vars.example") return false;
   const lower = name.toLowerCase();
   return (
     localEntries.has(lower) ||
     /^\.(?:env|dev\.vars)(?:\.|$)/.test(lower) ||
+    /^(?:(?:npm|pnpm|lerna|yarn)-debug|yarn-error)\.log/.test(lower) ||
+    /\.(?:suo|ntvs.*|njsproj|sln|sw.)$/.test(lower) ||
     lower.endsWith(".local") ||
     lower.endsWith(".log")
   );
@@ -43,7 +58,7 @@ export function listTemplateFiles(folder: string, onLocal?: (path: string) => vo
   function visit(prefix: string) {
     for (const entry of readdirSync(join(folder, prefix), { withFileTypes: true })) {
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
-      if (isLocalTemplateEntry(entry.name)) onLocal?.(path);
+      if (isLocalTemplateEntry(entry.name, prefix)) onLocal?.(path);
       else if (entry.isDirectory()) visit(path);
       else if (entry.isFile()) found.push(path);
     }

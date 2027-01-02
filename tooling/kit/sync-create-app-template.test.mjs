@@ -14,7 +14,8 @@ function onDisk(folder, prefix = "") {
   const files = new Map();
   for (const name of readdirSync(join(folder, prefix))) {
     const relative = prefix ? `${prefix}/${name}` : name;
-    if (isLocalTemplateEntry(name)) throw new Error(`Unexpected local template entry: ${relative}`);
+    if (isLocalTemplateEntry(name, prefix))
+      throw new Error(`Unexpected local template entry: ${relative}`);
     if (statSync(join(folder, relative)).isDirectory()) {
       for (const [path, bytes] of onDisk(folder, relative)) files.set(path, bytes);
     } else {
