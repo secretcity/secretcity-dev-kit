@@ -184,6 +184,8 @@ describe("small helpers", () => {
     expect(parsePagePaths("/, /profile,/profile")).toEqual(["/", "/profile"]);
     expect(() => parsePagePaths("profile")).toThrow(/not a path/);
     expect(() => parsePagePaths("//evil.test")).toThrow(/not a path/);
+    expect(() => parsePagePaths("/\\other.test")).toThrow(/not a path/);
+    expect(() => parsePagePaths(" , ")).toThrow(/--pages/);
   });
 
   test("pageSlug makes file-name-safe names", () => {

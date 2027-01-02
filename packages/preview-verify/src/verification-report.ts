@@ -43,8 +43,10 @@ export interface Screenshot {
 export interface PageVerification {
   /** Path from the Preview origin, e.g. `/profile`. */
   readonly path: string;
-  /** HTTP status of the navigation, or `undefined` when it never completed. */
+  /** Light navigation. A missing status means the visit did not complete. */
   readonly status: number | undefined;
+  /** Dark navigation. Null when incomplete, omitted in older reports. */
+  readonly darkStatus?: number | null;
   readonly consoleErrors: readonly string[];
   readonly failedRequests: readonly FailedRequest[];
   /** Contrast issues per colour mode, measured at the desktop width. */
@@ -98,9 +100,22 @@ export function formatReportHeading(text: string): string {
   return `## ${heading}`;
 }
 
+function loaded(status: number | undefined | null): boolean {
+  return status != null && status >= 200 && status < 400;
+}
+
+function navigationDetail(status: number | undefined | null): string {
+  return status == null ? "navigation did not complete" : `HTTP ${status}`;
+}
+
 function pageChecks(page: PageVerification): readonly CheckResult[] {
   const contrastCount = page.contrastIssues.light.length + page.contrastIssues.dark.length;
-  const loaded = page.status !== undefined && page.status >= 200 && page.status < 400;
+  const bothLoaded =
+    loaded(page.status) && (page.darkStatus === undefined || loaded(page.darkStatus));
+  const detail =
+    page.darkStatus === undefined || page.darkStatus === page.status
+      ? navigationDetail(page.status)
+      : `light ${navigationDetail(page.status)}, dark ${navigationDetail(page.darkStatus)}`;
   const timeout = page.timedOut;
   return [
     ...(timeout === undefined
@@ -114,8 +129,8 @@ function pageChecks(page: PageVerification): readonly CheckResult[] {
         ]),
     {
       name: `${page.path} loads`,
-      status: loaded ? "pass" : "fail",
-      detail: page.status === undefined ? "navigation did not complete" : `HTTP ${page.status}`,
+      status: bothLoaded ? "pass" : "fail",
+      detail,
     },
     {
       name: `${page.path} has no console errors`,

@@ -89,26 +89,35 @@ export async function runCommandLine(
     return 2;
   }
   try {
-    const pagePaths = values.pages
-      ? parsePagePaths(values.pages)
-      : values.site
-        ? DEFAULT_SITE_PAGE_PATHS
-        : DEFAULT_PAGE_PATHS;
+    const pagePaths =
+      values.pages !== undefined
+        ? parsePagePaths(values.pages)
+        : values.site
+          ? DEFAULT_SITE_PAGE_PATHS
+          : DEFAULT_PAGE_PATHS;
     const identity = readAppIdentity(appDirectory);
     const outDirectory = resolve(
       workingDirectory,
       values.out ?? join(appDirectory, ".cloudflare", "preview-verify"),
     );
-    const browser = await launchPreviewBrowser({
-      executablePath: findChromeExecutable({ env, platform: process.platform, exists: existsSync }),
-      previewUrl: values.url,
-      expectUnboundTahanan: values["expect-unbound-tahanan"] === true,
-      credentials,
-    });
+    const kind = values.site ? "site" : identity.kind;
+    const browser =
+      kind === "service"
+        ? undefined
+        : await launchPreviewBrowser({
+            executablePath: findChromeExecutable({
+              env,
+              platform: process.platform,
+              exists: existsSync,
+            }),
+            previewUrl: values.url,
+            expectUnboundTahanan: values["expect-unbound-tahanan"] === true,
+            credentials,
+          });
     try {
       const report = await verifyPreview({
-        ...identity,
-        ...(values.site ? { kind: "site" as const } : {}),
+        app: identity.app,
+        kind,
         heading,
         previewUrl: values.url,
         pagePaths,
@@ -120,6 +129,7 @@ export async function runCommandLine(
         fetchHealth: async (url, headers) => {
           const response = await fetch(url, {
             headers: { ...headers, accept: "application/json" },
+            redirect: "manual",
           });
           return { status: response.status, body: await response.json().catch(() => undefined) };
         },
@@ -132,7 +142,7 @@ export async function runCommandLine(
       );
       return report.outcome === "pass" ? 0 : 1;
     } finally {
-      await browser.close();
+      await browser?.close();
     }
   } catch (error) {
     console.error(

@@ -41,7 +41,8 @@ export interface VerifyPreviewOptions {
   readonly healthPath?: string;
   readonly outDirectory: string;
   readonly credentials: AccessCredentials;
-  readonly browser: PreviewBrowser;
+  /** Services run without a browser. */
+  readonly browser: PreviewBrowser | undefined;
   readonly fetchHealth: (
     url: string,
     headers: Readonly<Record<string, string>>,
@@ -57,10 +58,16 @@ export interface VerifyPreviewOptions {
 async function checkHealth(options: VerifyPreviewOptions): Promise<CheckResult> {
   const healthPath = options.healthPath ?? DEFAULT_HEALTH_PATH;
   try {
-    const response = await options.fetchHealth(
-      new URL(healthPath, options.previewUrl).href,
-      options.credentials.headers,
-    );
+    const preview = new URL(options.previewUrl);
+    const health = new URL(healthPath, preview);
+    if (health.origin !== preview.origin || !["https:", "http:"].includes(health.protocol)) {
+      return {
+        name: "health route",
+        status: "fail",
+        detail: "expected a route on the Preview origin",
+      };
+    }
+    const response = await options.fetchHealth(health.href, options.credentials.headers);
     return evaluateHealthResponse(healthPath, response.status, response.body);
   } catch (error) {
     return {
@@ -101,14 +108,18 @@ const TIMED_OUT = Symbol("timed out");
 async function verifyPage(
   options: VerifyPreviewOptions,
   path: string,
+  slug: string,
   shellChecks: CheckResult[] | undefined,
 ): Promise<PageVerification> {
+  const { browser } = options;
+  if (!browser) throw new Error("preview-verify: pages require a browser.");
   const timeoutMs = options.pageTimeoutMs ?? PAGE_TIMEOUT_MS;
   const consoleErrors = new Set<string>();
   const failedRequests = new Map<string, PageVerification["failedRequests"][number]>();
   const contrast: Record<ColorMode, readonly ContrastIssue[]> = { light: [], dark: [] };
   const screenshots: Screenshot[] = [];
   let status: number | undefined;
+  let darkStatus: number | null = null;
   let step = "starting";
   let mode: ColorMode = "light";
   // Set when the deadline fires: the abandoned work stops at its next step and records nothing more.
@@ -118,26 +129,27 @@ async function verifyPage(
     for (const currentMode of COLOR_MODES) {
       mode = currentMode;
       step = "visit";
-      const visit = await options.browser.visit(path, currentMode);
+      const visit = await browser.visit(path, currentMode);
       if (!live()) return;
       if (currentMode === "light") status = visit.status;
+      else darkStatus = visit.status ?? null;
       for (const error of visit.consoleErrors) consoleErrors.add(error);
       for (const request of visit.failedRequests)
         failedRequests.set(`${request.url} ${request.reason}`, request);
       if (currentMode === "light" && shellChecks?.length === 0) {
         step = "shell check";
-        const shell = await options.browser.readShell();
+        const shell = await browser.readShell();
         if (!live()) return;
         shellChecks.push(evaluateShell(shell));
       }
       step = "contrast audit";
-      const issues = await options.browser.auditContrast();
+      const issues = await browser.auditContrast();
       if (!live()) return;
       contrast[currentMode] = issues;
       for (const width of SCREENSHOT_WIDTHS) {
         step = `screenshot ${width}px`;
-        const file = join("screenshots", `${pageSlug(path)}-${currentMode}-${width}.png`);
-        await options.browser.screenshot(join(options.outDirectory, file), width);
+        const file = join("screenshots", `${slug}-${currentMode}-${width}.png`);
+        await browser.screenshot(join(options.outDirectory, file), width);
         if (!live()) return;
         screenshots.push({ file, mode: currentMode, width });
       }
@@ -154,7 +166,7 @@ async function verifyPage(
       timedOut = { mode, step, afterMs: timeoutMs };
       // Leave the stuck page behind so it cannot poison the next page.
       await raceDeadline(
-        Promise.resolve().then(() => options.browser.recover?.()),
+        Promise.resolve().then(() => browser.recover?.()),
         RECOVER_TIMEOUT_MS,
       ).catch(() => {});
     }
@@ -166,6 +178,7 @@ async function verifyPage(
   return {
     path,
     status,
+    darkStatus,
     consoleErrors: [...consoleErrors].map((error) =>
       redactSecrets(error, options.credentials.secrets),
     ),
@@ -188,6 +201,14 @@ export async function verifyPreview(options: VerifyPreviewOptions): Promise<Veri
   mkdirSync(join(options.outDirectory, "screenshots"), { recursive: true });
   const checks: CheckResult[] = [];
   const pages: PageVerification[] = [];
+  // A slug can be shared by distinct routes. pageSlug never emits two consecutive dashes.
+  const counts = new Map<string, number>();
+  function nextSlug(path: string): string {
+    const slug = pageSlug(path);
+    const count = (counts.get(slug) ?? 0) + 1;
+    counts.set(slug, count);
+    return count === 1 ? slug : `${slug}--${count}`;
+  }
   if (options.kind === "site") {
     checks.push(
       {
@@ -201,7 +222,11 @@ export async function verifyPreview(options: VerifyPreviewOptions): Promise<Veri
         detail: "a static site has no signed-in shell",
       },
     );
-    for (const path of options.pagePaths) pages.push(await verifyPage(options, path, undefined));
+    if (options.pagePaths.length === 0) {
+      checks.push({ name: "site pages", status: "fail", detail: "no page was checked" });
+    }
+    for (const path of options.pagePaths)
+      pages.push(await verifyPage(options, path, nextSlug(path), undefined));
   } else if (options.kind === "service") {
     checks.push(await checkHealth(options), {
       name: SKIPPED_SHELL_CHECK_NAME,
@@ -212,7 +237,7 @@ export async function verifyPreview(options: VerifyPreviewOptions): Promise<Veri
     checks.push(await checkHealth(options));
     const shellChecks: CheckResult[] = [];
     for (const path of options.pagePaths) {
-      pages.push(await verifyPage(options, path, shellChecks));
+      pages.push(await verifyPage(options, path, nextSlug(path), shellChecks));
     }
     checks.push(
       ...(shellChecks.length > 0

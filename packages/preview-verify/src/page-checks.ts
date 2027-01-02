@@ -36,8 +36,9 @@ export function parsePagePaths(list: string): readonly string[] {
     .split(",")
     .map((path) => path.trim())
     .filter((path) => path !== "");
+  if (paths.length === 0) throw new Error("preview-verify: --pages needs at least one path.");
   for (const path of paths) {
-    if (!path.startsWith("/") || path.startsWith("//") || /\s/.test(path)) {
+    if (!path.startsWith("/") || path.startsWith("//") || /[\\\s]/.test(path)) {
       throw new Error(`preview-verify: --pages entry "${path}" is not a path starting with "/".`);
     }
   }

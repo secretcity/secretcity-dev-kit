@@ -176,6 +176,11 @@ export async function launchPreviewBrowser(options: {
 
   return {
     async visit(path, mode) {
+      // A fragment change within the current document returns no HTTP response. Leave the
+      // previous page before changing its theme or collecting events for the next visit.
+      if (page.url() !== "about:blank") {
+        await page.goto("about:blank", { timeout: NAVIGATION_TIMEOUT_MS });
+      }
       consoleErrors = new Set();
       observed = [];
       probe = options.expectUnboundTahanan ? unboundTahananProbe(previewUrl) : undefined;

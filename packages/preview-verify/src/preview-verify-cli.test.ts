@@ -81,3 +81,36 @@ test("a non-positive --page-timeout is a usage error", async () => {
   expect(code).toBe(2);
   expect(String(error.mock.calls[0]?.[0])).toContain("--page-timeout must be a positive number");
 });
+
+test("a service checks the declared health route without Chrome or a redirect", async () => {
+  folder = mkdtempSync(join(tmpdir(), "preview-verify-"));
+  writeFileSync(join(folder, "service.yaml"), "app: chores\nkind: service\n");
+  const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const get = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json({ status: "ok" }))
+    .mockResolvedValueOnce(Response.redirect("https://elsewhere.test/"));
+  const env = { CHROME_PATH: "/no/such/chrome" };
+  const args = ["--url", "https://preview.test", "--app-dir", ".", "--health", "/ready", "--json"];
+  expect(await runCommandLine(args, folder, env)).toBe(0);
+  expect(get).toHaveBeenCalledWith(
+    "https://preview.test/ready",
+    expect.objectContaining({ redirect: "manual" }),
+  );
+  expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({ outcome: "pass", pages: [] });
+  expect(await runCommandLine(args, folder, env)).toBe(1);
+  expect(get).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(String(log.mock.calls[1]?.[0]))).toMatchObject({ outcome: "fail", pages: [] });
+});
+
+test("an explicit empty page list fails before Chrome starts", async () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const code = await runCommandLine(
+    ["--url", "https://preview.test", "--app-dir", ".", "--site", "--pages", " , "],
+    "/tmp",
+    { CHROME_PATH: "/no/such/chrome" },
+  );
+  expect(code).toBe(2);
+  expect(String(error.mock.calls[0]?.[0])).toContain("--pages");
+});

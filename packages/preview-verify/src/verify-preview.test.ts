@@ -261,3 +261,87 @@ test("a browser call that throws fails that page only", async () => {
     "page /bad (light) failed in visit: target closed",
   );
 });
+
+test.each([undefined, 403, 500])(
+  "a dark navigation returning %s fails even without a console or request error",
+  async (status) => {
+    const base = fakeBrowser({});
+    const browser: PreviewBrowser = {
+      ...base,
+      async visit(path, mode) {
+        const visit = await base.visit(path, mode);
+        return mode === "dark" && path === "/" ? { ...visit, status } : visit;
+      },
+    };
+    const report = await verifyPreview(options(browser));
+    expect(report.outcome).toBe("fail");
+    const loads = listAllChecks(report).filter((check) => check.name.endsWith(" loads"));
+    expect(loads.map((check) => check.status)).toEqual(["fail", "pass"]);
+    expect(loads[0]?.detail).toContain(
+      status === undefined ? "dark navigation did not complete" : `dark HTTP ${status}`,
+    );
+    expect(report.pages[1]?.screenshots).toHaveLength(4);
+  },
+);
+
+test("a good dark visit cannot replace a failed light navigation", async () => {
+  const base = fakeBrowser({});
+  const browser: PreviewBrowser = {
+    ...base,
+    async visit(path, mode) {
+      const visit = await base.visit(path, mode);
+      return mode === "light" ? { ...visit, status: 503 } : visit;
+    },
+  };
+  const report = await verifyPreview(options(browser));
+  expect(report.outcome).toBe("fail");
+  expect(listAllChecks(report).find((check) => check.name === "/ loads")?.detail).toContain(
+    "light HTTP 503",
+  );
+});
+
+test("each page keeps its own screenshots even when the file names would coincide", async () => {
+  const browser = fakeBrowser({});
+  const pagePaths = [
+    "/",
+    "/home",
+    "/admin/users",
+    "/admin-users",
+    "/ADMIN/Users",
+    "/admin-users-2",
+  ];
+  const report = await verifyPreview(options(browser, { pagePaths }));
+  const files = report.pages.flatMap((page) => page.screenshots.map((shot) => shot.file));
+  expect(report.outcome).toBe("pass");
+  expect(new Set(files).size).toBe(4 * pagePaths.length);
+  expect(new Set(browser.shots).size).toBe(files.length);
+  expect(files).toContain("screenshots/home-light-1280.png");
+  expect(files).toContain("screenshots/admin-users-2-dark-390.png");
+});
+
+test("a static site requires at least one page", async () => {
+  const report = await verifyPreview(options(fakeBrowser({}), { kind: "site", pagePaths: [] }));
+  expect(report.outcome).toBe("fail");
+  expect(
+    listAllChecks(report).some(
+      (check) => check.status === "fail" && check.detail === "no page was checked",
+    ),
+  ).toBe(true);
+});
+
+test("only the Preview origin can supply the service health result", async () => {
+  const calls: string[] = [];
+  const report = await verifyPreview(
+    options(fakeBrowser({}), {
+      kind: "service",
+      healthPath: "https://elsewhere.test/health",
+      credentials: { headers: {}, secrets: [] },
+      fetchHealth: async (url) => {
+        calls.push(url);
+        return { status: 200, body: { status: "ok" } };
+      },
+    }),
+  );
+  expect(calls).toEqual([]);
+  expect(report.outcome).toBe("fail");
+});
