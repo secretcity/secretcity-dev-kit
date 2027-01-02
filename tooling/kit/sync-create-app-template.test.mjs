@@ -1,4 +1,5 @@
 import { expect, test } from "vite-plus/test";
+import { isLocalTemplateEntry } from "../../packages/create-app/src/template-files.ts";
 import { computeTemplate, describeDrift, templateDrift } from "./sync-create-app-template.mjs";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,6 +14,8 @@ function onDisk(folder, prefix = "") {
   const files = new Map();
   for (const name of readdirSync(join(folder, prefix))) {
     const relative = prefix ? `${prefix}/${name}` : name;
+    if (isLocalTemplateEntry(name, prefix))
+      throw new Error(`Unexpected local template entry: ${relative}`);
     if (statSync(join(folder, relative)).isDirectory()) {
       for (const [path, bytes] of onDisk(folder, relative)) files.set(path, bytes);
     } else {

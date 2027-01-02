@@ -7,9 +7,10 @@
 // monorepo needs beside `apps/web` come from the kit root (the Alchemy stack, the identity record,
 // the baseline migrations and the app-owned stack extension).
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { listTemplateFiles } from "../../packages/create-app/src/template-files.ts";
 import { parseDocument } from "yaml";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -24,20 +25,6 @@ const defaultAppPath = join(root, defaultAppRelative);
 // file; the kit itself has only `.copier-answers.yml.jinja`.
 const isApp = (folder = root) =>
   existsSync(join(folder, "kit-app.json")) || existsSync(join(folder, ".copier-answers.yml"));
-const skipped = new Set(["node_modules", ".cloudflare", ".wrangler", "dist", ".alchemy"]);
-
-/** Every file under `directory` as a path relative to it, with forward slashes. */
-function listFiles(directory) {
-  const found = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (skipped.has(entry.name)) continue;
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) found.push(...listFiles(path).map((file) => `${entry.name}/${file}`));
-    else if (entry.isFile()) found.push(entry.name);
-  }
-  return found.sort((left, right) => left.localeCompare(right));
-}
-
 /**
  * service.yaml with the `access` values of this app emptied (the team domain, the people, the
  * groups and the login method), comments kept, so the template never carries one app's sign-in.
@@ -97,7 +84,7 @@ export function adaptDevScript(source) {
 export function computeTemplate() {
   const files = new Map();
   const appFolder = join(root, "apps/web");
-  for (const file of listFiles(appFolder)) {
+  for (const file of listTemplateFiles(appFolder)) {
     files.set(file, readFileSync(join(appFolder, file)));
   }
   files.set("alchemy.run.ts", readFileSync(join(root, "alchemy.run.ts")));
@@ -109,7 +96,7 @@ export function computeTemplate() {
     Buffer.from(withoutSignInSettings(readFileSync(join(root, "service.yaml"), "utf8"))),
   );
   const migrationsFolder = join(root, "migrations");
-  for (const file of listFiles(migrationsFolder)) {
+  for (const file of listTemplateFiles(migrationsFolder)) {
     files.set(`migrations/${file}`, readFileSync(join(migrationsFolder, file)));
   }
   // Local development: the credential-free command (local-dev.mjs) and its runner, run from the
@@ -129,7 +116,9 @@ export function computeTemplate() {
 function currentTemplate() {
   const files = new Map();
   if (!existsSync(templateRoot)) return files;
-  for (const file of listFiles(templateRoot)) {
+  // Keep stale local entries visible to --check, even though the reader never copies them.
+  const paths = listTemplateFiles(templateRoot, (name) => files.set(name, Buffer.alloc(0)));
+  for (const file of paths) {
     files.set(file, readFileSync(join(templateRoot, file)));
   }
   return files;

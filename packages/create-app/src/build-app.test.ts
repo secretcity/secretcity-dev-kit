@@ -3,7 +3,11 @@ import { join, resolve } from "node:path";
 import { describe, expect, test } from "vite-plus/test";
 import { buildApp } from "./build-app.ts";
 import { optionsShape, resolveIdentity } from "./options.ts";
-import { readServiceTemplateFiles, readTemplateFiles } from "./template-files.ts";
+import {
+  isLocalTemplateEntry,
+  readServiceTemplateFiles,
+  readTemplateFiles,
+} from "./template-files.ts";
 import { parseDocument } from "yaml";
 import { z } from "zod";
 
@@ -232,7 +236,7 @@ describe.skipIf(!existsSync(templateApp))("the generator and the template app ca
   function appFiles(folder: string, prefix = ""): string[] {
     const found: string[] = [];
     for (const entry of readdirSync(join(folder, prefix), { withFileTypes: true })) {
-      if (["node_modules", ".cloudflare", ".wrangler", "dist"].includes(entry.name)) continue;
+      if (isLocalTemplateEntry(entry.name, prefix)) continue;
       const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) found.push(...appFiles(folder, relative));
       else found.push(relative);

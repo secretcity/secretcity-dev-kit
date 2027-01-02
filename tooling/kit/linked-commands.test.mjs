@@ -26,6 +26,11 @@ symlinkSync(fixture, join(tmp, "linked fixture"), "dir");
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 // Keep the tools and dependencies, omit their required inputs.
+mkdirSync(join(fixture, "packages/create-app/src"), { recursive: true });
+copyFileSync(
+  join(source, "packages/create-app/src/template-files.ts"),
+  join(fixture, "packages/create-app/src/template-files.ts"),
+);
 const checks = [
   ["design-system/generate-tokens", "service.yaml"],
   ["brand/generate-brand", "service.yaml"],
