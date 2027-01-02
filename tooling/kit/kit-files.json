@@ -386,7 +386,7 @@
     "packages/preview-verify/src/preview-browser.test.ts": {"sha256":"41fe1be967a93b007f490380a0cd36199fcdb60202e67bd6d78c092703339408"},
     "packages/preview-verify/src/preview-browser.ts": {"sha256":"a66059ce6ce18f8027749aeb7f63b426a36c03aec63a82f1b46f16fccf909e2a"},
     "packages/preview-verify/src/preview-verify-cli.test.ts": {"sha256":"3d84922d56bf0e5160f71c39d2b3a1d7f180d5f97282c56eac1038fcf869d08b"},
-    "packages/preview-verify/src/preview-verify-cli.ts": {"sha256":"0398d7f27133f790c21039585322d6919119c557806e789ac306f824fc3920d5"},
+    "packages/preview-verify/src/preview-verify-cli.ts": {"sha256":"12db9c6969294b9d0792168b295a624f590f6c4e0390682b9ca5e1e5b034316a"},
     "packages/preview-verify/src/preview-verify-smoke.test.ts": {"sha256":"034aafbe3ca2788fe56afe1a063c5e9508934f23e990bc8893fe201dabbea511"},
     "packages/preview-verify/src/verification-report.test.ts": {"sha256":"903bc3b1492b11fff3986e8c0c3f372d0c44e30ea210ebdbe1b19b4acd48b60d"},
     "packages/preview-verify/src/verification-report.ts": {"sha256":"afbcced5ccb737dc577c281a635da67ecb02fbf85a467cdfa22013797ae5da3a"},

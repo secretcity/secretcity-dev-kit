@@ -116,7 +116,7 @@ export async function runCommandLine(
           });
     try {
       const report = await verifyPreview({
-        app: identity.app,
+        ...identity,
         kind,
         heading,
         previewUrl: values.url,
