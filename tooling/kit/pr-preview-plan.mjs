@@ -7,7 +7,6 @@
 // Started only by tooling/kit/pr-preview.mjs, with the guards' environment: `node
 // tooling/kit/pr-preview-plan.mjs pr-<n> [--teardown]`. It refuses to start without CI=true and a preview owner.
 import { stampedMode } from "alchemy/ProviderMode";
-import { fileURLToPath } from "node:url";
 import {
   PREVIEW_STATE_STORE,
   chosenStoreProblem,
@@ -318,7 +317,7 @@ export async function runPlanCheck({
   }
 }
 
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (import.meta.main) {
   const teardown = process.argv[3] === "--teardown";
   if (process.argv.length !== (teardown ? 4 : 3)) process.exit(EXIT.usage);
   const env = process.env;

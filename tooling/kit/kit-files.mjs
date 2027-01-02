@@ -328,7 +328,7 @@ export function runKitFiles({
   return 0;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   process.exit(
     runKitFiles({
       root: fileURLToPath(new URL("../../", import.meta.url)),

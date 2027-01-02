@@ -474,7 +474,7 @@ export function runAgentsIndex({ root, argv, write = console.log, warn = console
   return 0;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   process.exit(
     runAgentsIndex({
       root: fileURLToPath(new URL("../../", import.meta.url)),

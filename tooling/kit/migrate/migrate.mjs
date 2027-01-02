@@ -16,6 +16,7 @@
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  realpathSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -1154,7 +1155,15 @@ export function tagFor({ answers, kit }) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// This standalone command can run before the app takes the kit's pinned Node.
+function legacyEntry() {
+  const file = process.argv[1];
+  if (!file || file === "-" || !existsSync(file)) return false;
+  if (process.execArgv.some((arg) => /^(?:-[ep]|--(?:eval|print)(?:=|$))/.test(arg))) return false;
+  return realpathSync(file) === realpathSync(fileURLToPath(import.meta.url));
+}
+
+if (import.meta.main ?? legacyEntry()) {
   const [stage, ...rest] = process.argv.slice(2);
   const kitIndex = rest.indexOf("--kit");
   const kit = kitIndex === -1 ? undefined : resolve(rest[kitIndex + 1] ?? "");

@@ -12,7 +12,7 @@
 //       answer the check does not trust. Nothing is assumed missing
 //   2   usage error
 import { readFileSync } from "node:fs";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import {
   CHECK_EXIT,
   checkExitCode,
@@ -76,7 +76,7 @@ export async function main({
   return checkExitCode(result);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   // Defence in depth: anything this process could start sees CI=true, so Alchemy would refuse to
   // create or upgrade a store. The check starts nothing today.
   process.env.CI = "true";

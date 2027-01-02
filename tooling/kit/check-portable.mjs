@@ -279,7 +279,7 @@ export function findPortabilityViolations(repositoryRoot, folders = vendoredPack
   return violations;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   const root = fileURLToPath(new URL("../../", import.meta.url));
   const violations = findPortabilityViolations(root);
   if (violations.length > 0) {
