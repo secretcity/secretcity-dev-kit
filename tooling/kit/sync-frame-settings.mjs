@@ -10,7 +10,6 @@
 // `frame.assistant.enabled`, when set, locks the panel on or off in code; the admin switch then
 // shows as locked. The older `frame.dockOrigin` is still read when `frame.assistant` is absent.
 import { readFileSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { parseDocument } from "yaml";
 
 const root = new URL("../../", import.meta.url);
@@ -181,4 +180,4 @@ function run() {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) run();
+if (import.meta.main) run();

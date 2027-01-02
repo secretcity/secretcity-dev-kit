@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseDocument } from "yaml";
 
 const ignoredDirectories = new Set([
@@ -914,6 +913,6 @@ async function main() {
   console.log(`Validated ${manifestPaths.length} service manifest(s). ${originNote}`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+if (import.meta.main) {
   await main();
 }

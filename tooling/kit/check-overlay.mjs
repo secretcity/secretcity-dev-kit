@@ -234,12 +234,18 @@ export function outgoingProblems({ files, addedLines }, overlay) {
   return problems;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { runCheck } = await import("./check-upstream.mjs");
-  process.exit(
-    runCheck({
-      root: fileURLToPath(new URL("../../", import.meta.url)),
-      argv: process.argv.slice(2),
-    }),
-  );
+if (import.meta.main) {
+  // The upstream checker imports these rules. Let this module finish evaluating
+  // before it runs, or the two modules wait for each other.
+  process.exitCode = 2;
+  void import("./check-upstream.mjs")
+    .then(({ runCheck }) => {
+      process.exitCode = runCheck({
+        root: fileURLToPath(new URL("../../", import.meta.url)),
+        argv: process.argv.slice(2),
+      });
+    })
+    .catch(() => {
+      console.error("Could not run the kit overlay check.");
+    });
 }

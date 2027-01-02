@@ -1,6 +1,6 @@
 // Tests of the 1.x to 2.0 migration scripts, on fixture apps: a tiny kit with a "v1.2.0" release and a
 // later commit, and apps made from it. No network, no Copier, no Cloudflare.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -77,6 +77,25 @@ const tmp = (name) => {
   folders.push(folder);
   return folder;
 };
+
+test("the standalone migration checks linked input and stays inert on import", () => {
+  const cwd = tmp("linked");
+  const link = join(cwd, "linked migration.mjs");
+  symlinkSync(join(here, "migrate.mjs"), link);
+  const run = (...args) =>
+    spawnSync(process.execPath, args, {
+      cwd,
+      encoding: "utf8",
+      env: { HOME: cwd, PATH: process.env.PATH },
+      timeout: 10000,
+    });
+  const invalid = run(link, "--invalid");
+  expect(invalid.status).toBe(2);
+  expect(invalid.stderr).toContain("usage: migrate.mjs");
+  const imported = run("--input-type=module", "--eval", "await import(process.argv[1])", link);
+  expect(imported.status).toBe(0);
+  expect(imported.stdout + imported.stderr).toBe("");
+});
 
 const RELEASE = {
   "service.yaml": 'id: kit-demo\nbrand:\n  name: "Kit demo"\n',

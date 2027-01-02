@@ -565,7 +565,7 @@ async function teardown({
 }
 
 // Started as a script (not imported by a test).
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (import.meta.main) {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
   main({ argv: process.argv.slice(2), env: process.env, root, deps: realDeps() }).then(
     (code) => process.exit(code),

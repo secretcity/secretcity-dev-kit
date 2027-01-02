@@ -1144,7 +1144,7 @@ export function runCheck({
   return result.exitCode;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   process.exit(
     runCheck({
       root: fileURLToPath(new URL("../../", import.meta.url)),

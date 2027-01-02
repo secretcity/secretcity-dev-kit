@@ -14,7 +14,6 @@
 //   icon(context)  returns the SVG the favicons and app icons are drawn from (default: the dark tile)
 //   manifest       { theme_color, background_color } for site.webmanifest (default: black)
 import { readFileSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
 import * as fontkit from "fontkit";
 import { decompress } from "wawoff2";
@@ -291,4 +290,4 @@ async function run() {
   console.log(`Wrote the "${brand.tile}." tile, favicons, icons and manifest for ${brand.name}.`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await run();
+if (import.meta.main) await run();
