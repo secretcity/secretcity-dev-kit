@@ -14,7 +14,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { isLocalTemplateEntry } from "../../packages/create-app/src/template-files.ts";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
 import { resolveAppSecret } from "../../packages/app-worker/src/app-secret.mjs";
@@ -114,12 +115,12 @@ function syncCopy({ kitApp, copierAnswers }) {
   // (realpath: on macOS the temporary folder is a link, and the script compares its own path with argv)
   // The script imports `yaml`; Node finds it through this link to the kit's packages.
   symlinkSync(join(root, "node_modules"), join(folder, "node_modules"));
-  const skip = (path) =>
-    !/[\\/](node_modules|dist|\.alchemy|\.cloudflare|\.wrangler)([\\/]|$)/.test(path);
+  const skip = (path) => !isLocalTemplateEntry(basename(path));
   cpSync(join(root, "apps/web"), join(folder, "apps/web"), { recursive: true, filter: skip });
-  cpSync(join(root, "migrations"), join(folder, "migrations"), { recursive: true });
+  cpSync(join(root, "migrations"), join(folder, "migrations"), { recursive: true, filter: skip });
   mkdirSync(join(folder, "infra"));
   mkdirSync(join(folder, "tooling/kit/fixtures"), { recursive: true });
+  mkdirSync(join(folder, "packages/create-app/src"), { recursive: true });
   for (const file of [
     "alchemy.run.ts",
     "service.yaml",
@@ -128,6 +129,7 @@ function syncCopy({ kitApp, copierAnswers }) {
     "tooling/kit/local-dev.mjs",
     "tooling/kit/dev.mjs",
     "tooling/kit/sync-create-app-template.mjs",
+    "packages/create-app/src/template-files.ts",
     FIXTURE,
   ]) {
     copyFileSync(join(root, file), join(folder, file));
@@ -152,6 +154,27 @@ function syncCopy({ kitApp, copierAnswers }) {
 }
 
 describe("probe 3: create-app:sync-template never copies an app's infra/app.ts into kit files", () => {
+  test("sync excludes local inputs and check detects stale copies", () => {
+    const { folder, run } = syncCopy({ kitApp: true });
+    try {
+      const template = join(folder, "packages/create-app/template/app");
+      writeFileSync(join(folder, "apps/web/.dev.vars.preview"), "local fixture");
+      writeFileSync(join(folder, "migrations/.env.test"), "local fixture");
+      const sync = run();
+      expect(sync.status, sync.stderr).toBe(0);
+      expect(existsSync(join(template, ".dev.vars.preview"))).toBe(false);
+      expect(existsSync(join(template, "migrations/.env.test"))).toBe(false);
+      expect(run("--check").status).toBe(0);
+      writeFileSync(join(template, ".env"), "older copy");
+      const stale = run("--check");
+      expect(stale.status).toBe(1);
+      expect(stale.stderr).toContain("extra    .env");
+      expect(stale.stderr).not.toContain("older copy");
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   test("in an app (kit-app.json): the fixture and the template keep the shipped default", () => {
     const { folder, run } = syncCopy({ kitApp: true });
     try {
